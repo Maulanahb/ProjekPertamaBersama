@@ -6,9 +6,6 @@
     <style>
         @page { margin: 20px 24px; }
         body { font-family: "DejaVu Sans", sans-serif; font-size: 10px; color: #0f172a; line-height: 1.4; }
-        .kop { border-bottom: 2px solid #1d4ed8; padding-bottom: 8px; margin-bottom: 12px; }
-        .brand { font-size: 14px; font-weight: bold; color: #1d4ed8; }
-        .addr { font-size: 9px; color: #475569; margin-top: 2px; }
         .meta { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
         .meta td { padding: 2px 4px; font-size: 9.5px; }
         table.items { width: 100%; border-collapse: collapse; }
@@ -20,10 +17,10 @@
     </style>
 </head>
 <body>
-    <div class="kop">
-        <div class="brand">PT MAS &mdash; SUPPLIER BAHAN MAKANAN RUMAH SAKIT</div>
-        <div class="addr">Ruko Griya Maharaja AR5 &middot; Bocek - Karangploso - Kabupaten Malang &middot; Hp : +62 81 25 25 5334</div>
-    </div>
+    @include('pdf.partials.ptmas-kop', [
+        'subtitle' => 'PT MAS Supply — Supplier Bahan Makanan Rumah Sakit',
+        'docTitle' => 'DAFTAR HARGA KONTRAK',
+    ])
 
     <table class="meta">
         <tr>

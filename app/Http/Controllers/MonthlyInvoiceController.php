@@ -7,6 +7,7 @@ use App\Models\MonthlyInvoice;
 use App\Models\SupplyOrder;
 use App\Models\User;
 use App\Services\PtMas\MonthlyInvoiceService;
+use App\Services\PtMas\OwnerSignatureService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -437,7 +438,8 @@ class MonthlyInvoiceController extends Controller
         };
     }
 
-    public function pdf(Request $request, MonthlyInvoice $monthlyInvoice): Response
+    /** @return array{invoice: MonthlyInvoice, printedAt: Carbon, ownerSignatureDataUri: string|null} */
+    private function invoiceDocumentData(Request $request, MonthlyInvoice $monthlyInvoice): array
     {
         /** @var User $user */
         $user = $request->user();
@@ -462,12 +464,32 @@ class MonthlyInvoiceController extends Controller
             'supplyOrders.items',
         ]);
 
-        $pdf = Pdf::loadView('pdf.ptmas-invoice', [
+        return [
             'invoice' => $monthlyInvoice,
             'printedAt' => now(),
-        ])->setPaper('a4', 'portrait');
+            'ownerSignatureDataUri' => $monthlyInvoice->isDraft() ? null : app(OwnerSignatureService::class)->resolveDataUri(),
+        ];
+    }
 
-        return $pdf->stream($monthlyInvoice->invoice_number.'.pdf');
+    public function pdf(Request $request, MonthlyInvoice $monthlyInvoice): Response
+    {
+        $data = $this->invoiceDocumentData($request, $monthlyInvoice);
+        $pdf = Pdf::loadView('pdf.ptmas-invoice', $data)->setPaper('a4', 'portrait');
+
+        return $pdf->stream($monthlyInvoice->invoice_number.'.pdf')->header('Cache-Control', 'private, no-store');
+    }
+
+    public function print(Request $request, MonthlyInvoice $monthlyInvoice): Response
+    {
+        $user = $request->user();
+        $data = $this->invoiceDocumentData($request, $monthlyInvoice);
+        $data['canPersistOwnerSig'] = ! $monthlyInvoice->isDraft()
+            && (method_exists($user, 'isSuperAdmin') ? $user->isSuperAdmin() : $user->isAdmin());
+        $data['backUrl'] = $user->isCustomer()
+            ? route('portal.invoices.index')
+            : route('monthly-invoices.show', $monthlyInvoice);
+
+        return response()->view('reports.invoice-print', $data)->header('Cache-Control', 'private, no-store');
     }
 
     /**

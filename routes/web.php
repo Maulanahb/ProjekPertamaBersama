@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\AccountRequestController as AdminAccountRequestController;
+use App\Http\Controllers\Admin\OwnerSignatureController;
 use App\Http\Controllers\Admin\PasswordResetRequestController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\CustomerController;
@@ -87,6 +88,10 @@ Route::middleware(['auth', 'active', 'role:super_admin'])->prefix('admin')->name
     Route::get('/margin', [MarginDashboardController::class, 'index'])->name('margin.index');
     Route::post('/market-prices', [MarginDashboardController::class, 'updateMarketPrice'])->name('market-prices.update');
     Route::post('/expenses', [MarginDashboardController::class, 'storeExpense'])->name('expenses.store');
+
+    // Tanda Tangan Permanen Pemilik (Opt-In — Kosong Default Untuk Tinta Basah)
+    Route::post('/owner-signature', [OwnerSignatureController::class, 'store'])->name('owner-signature.store');
+    Route::delete('/owner-signature', [OwnerSignatureController::class, 'destroy'])->name('owner-signature.destroy');
 });
 
 // 2. Staff Gudang & Pengiriman (khusus Super Admin & Gudang)
@@ -315,6 +320,10 @@ Route::middleware(['auth', 'active', 'role:super_admin,admin,gudang,customer'])
     ->get('/supply-orders/{supplyOrder}/nota-pdf', [SupplyOrderController::class, 'notaPdf'])
     ->name('supply-orders.nota-pdf');
 
+Route::middleware(['auth', 'active', 'role:super_admin,admin,gudang,customer'])
+    ->get('/supply-orders/{supplyOrder}/nota-print', [SupplyOrderController::class, 'notaPrint'])
+    ->name('supply-orders.nota-print');
+
 // 3. Monthly Invoices (Rekap Bulanan Anti-Duplikat — Super Admin & Admin kelola; verifikasi lunas khusus Super Admin; Customer pemilik unduh PDF final)
 Route::middleware(['auth', 'active', 'role:super_admin,admin'])->prefix('monthly-invoices')->name('monthly-invoices.')->group(function () {
     Route::get('/', [MonthlyInvoiceController::class, 'index'])->name('index');
@@ -336,6 +345,10 @@ Route::middleware(['auth', 'active', 'role:super_admin'])
 Route::middleware(['auth', 'active', 'role:super_admin,admin,customer'])
     ->get('/monthly-invoices/{monthlyInvoice}/pdf', [MonthlyInvoiceController::class, 'pdf'])
     ->name('monthly-invoices.pdf');
+
+Route::middleware(['auth', 'active', 'role:super_admin,admin,customer'])
+    ->get('/monthly-invoices/{monthlyInvoice}/print', [MonthlyInvoiceController::class, 'print'])
+    ->name('monthly-invoices.print');
 
 // 4. Portal Web Customer Rumah Sakit (Isolasi ketat berbasis user.customer_id)
 Route::middleware(['auth', 'active', 'role:customer'])->prefix('portal')->name('portal.')->group(function () {

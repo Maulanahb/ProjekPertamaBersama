@@ -9,11 +9,13 @@ use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
 use App\Services\PtMas\OrderRevisionService;
+use App\Services\PtMas\OwnerSignatureService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Closure;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -737,7 +739,8 @@ class SupplyOrderController extends Controller
         return back()->with('success', 'Qty timbang aktual dan status pengiriman berhasil disimpan.');
     }
 
-    public function notaPdf(Request $request, SupplyOrder $supplyOrder): Response
+    /** @return array{draft: bool, version: int|null, internal: bool, order: SupplyOrder, showPrices: bool, printedAt: Carbon, ownerSignatureDataUri: string|null} */
+    private function notaDocumentData(Request $request, SupplyOrder $supplyOrder): array
     {
         /** @var User $user */
         $user = $request->user();
@@ -766,16 +769,25 @@ class SupplyOrderController extends Controller
         $supplyOrder->load(['customer', 'items.ingredient']);
         $version = $draft ? app(OrderRevisionService::class)->version($supplyOrder) : null;
 
-        $pdf = Pdf::loadView('pdf.ptmas-nota', [
+        $showPrices = ! $user->isGudang();
+
+        return [
             'draft' => $draft,
             'version' => $version,
             'internal' => ! $user->isCustomer(),
             'order' => $supplyOrder,
-            'showPrices' => ! $user->isGudang(),
+            'showPrices' => $showPrices,
+            'ownerSignatureDataUri' => $showPrices && ! $draft ? app(OwnerSignatureService::class)->resolveDataUri() : null,
             'printedAt' => now(),
-        ])->setPaper('a4', 'portrait');
+        ];
+    }
 
-        $prefix = $draft ? "DRAF-v{$version}-" : '';
+    public function notaPdf(Request $request, SupplyOrder $supplyOrder): Response
+    {
+        $data = $this->notaDocumentData($request, $supplyOrder);
+        $pdf = Pdf::loadView('pdf.ptmas-nota', $data)->setPaper('a4', 'portrait');
+
+        $prefix = $data['draft'] ? "DRAF-v{$data['version']}-" : '';
         $filename = $prefix.$supplyOrder->nota_number.'.pdf';
         $response = $request->boolean('download')
             ? $pdf->download($filename)
@@ -783,6 +795,19 @@ class SupplyOrderController extends Controller
         $response->headers->set('Cache-Control', 'private, no-store');
 
         return $response;
+    }
+
+    public function notaPrint(Request $request, SupplyOrder $supplyOrder): Response
+    {
+        $user = $request->user();
+        $data = $this->notaDocumentData($request, $supplyOrder);
+        $data['canPersistOwnerSig'] = ! $data['draft'] && $data['showPrices']
+            && (method_exists($user, 'isSuperAdmin') ? $user->isSuperAdmin() : $user->isAdmin());
+        $data['backUrl'] = $user->isCustomer()
+            ? route('portal.orders.show', $supplyOrder)
+            : route('supply-orders.show', $supplyOrder);
+
+        return response()->view('reports.nota-print', $data)->header('Cache-Control', 'private, no-store');
     }
 
     public function updateBillingDispute(Request $request, SupplyOrder $supplyOrder): RedirectResponse
