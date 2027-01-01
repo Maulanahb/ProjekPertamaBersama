@@ -22,6 +22,18 @@ export default function GuestLayout({
     const currentYear = new Date().getFullYear();
 
     if (login) {
+        const workflow = (
+            <details className="mx-auto max-w-sm text-sm">
+                <summary className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-current px-5 font-semibold hover:underline">
+                    Lihat Alur Kerja
+                </summary>
+                <p className="mt-3 leading-relaxed">
+                    Unggah PO atau tempel pesan, periksa rincian draf, lalu kirim ke admin.
+                    Pantau verifikasi dan pengiriman di Dashboard. Unduh nota di Riwayat dan cek tagihan di Invoice Bulanan.
+                </p>
+            </details>
+        );
+
         return (
             <div data-portal="rs" className="grid min-h-dvh bg-white lg:grid-cols-2">
                 <Head title={title} />
@@ -37,10 +49,7 @@ export default function GuestLayout({
                         </h2>
                         <p className="mt-4 text-base font-semibold">PT. Manggala Areta Solusindo</p>
                         <p className="mt-1 text-sm text-blue-100">Mitra Distribusi Pangan Rumah Sakit</p>
-                        <AppLink href={route('workflow.index')} routeName="workflow.index"
-                            className="mt-7 inline-flex min-h-11 items-center gap-3 rounded-full border border-white/30 bg-white/10 px-6 text-sm font-semibold transition-colors hover:bg-white/20">
-                            Lihat Alur Kerja <span aria-hidden="true">&rarr;</span>
-                        </AppLink>
+                        <div className="mt-7">{workflow}</div>
                     </div>
                 </aside>
                 <main className="flex min-h-dvh flex-col px-6 sm:px-10">
@@ -60,7 +69,7 @@ export default function GuestLayout({
                         {children}
                     </div>
                     <footer className="py-6 text-center text-xs text-muted">
-                        <AppLink href={route('workflow.index')} routeName="workflow.index" className="mb-3 block py-3 font-semibold text-blue-700 lg:hidden">Lihat Alur Kerja</AppLink>
+                        <div className="mb-3 text-blue-700 lg:hidden">{workflow}</div>
                         &copy; {currentYear} PT. Manggala Areta Solusindo
                     </footer>
                 </main>
