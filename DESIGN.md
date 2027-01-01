@@ -127,3 +127,5 @@ Setiap perubahan pada `resources/js/` atau `resources/css/` wajib melalui:
 2. `npm run typecheck` (0 error TypeScript).
 3. `npm run build` (build Vite bersih).
 4. Uji fitur Inertia (`php artisan test --compact`) serta pengecekan tampilan desktop & mobile.
+
+Portal RS dan halaman masuk memakai palet biru. Dashboard RS menampilkan dua kartu dan lima pesanan terbaru.

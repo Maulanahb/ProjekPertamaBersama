@@ -36,21 +36,21 @@ class PricePeriodTest extends TestCase
             'customer_id' => $rs->id, 'source_type' => 'manual', 'nota_category' => 'Dapur Utara',
         ])->assertSessionHasNoErrors();
         $draft = OrderIntake::sole();
-        $this->assertSame('PO-011226-HPSN', $draft->parsed_payload['po_number']);
+        $this->assertSame('011226-HPSN', $draft->parsed_payload['po_number']);
         $this->assertNull($draft->delivery_date);
-        $this->assertSame('PO-021226-HPSN', OrderIntake::poNumber($rs));
-        $this->assertSame('PO-011226-HKPN', OrderIntake::poNumber($other));
+        $this->assertSame('021226-HPSN', OrderIntake::poNumber($rs));
+        $this->assertSame('011226-HKPN', OrderIntake::poNumber($other));
         $this->post(route('order-intakes.approve', $draft), [
             'delivery_date' => '2026-12-23', 'order_date' => '2026-12-01', 'nota_category' => 'Dapur Barat',
             'items' => [['raw_name' => $item->name, 'ingredient_id' => $item->id, 'unit' => 'kg', 'quantity' => 1]],
         ])->assertSessionHasNoErrors();
         $order = SupplyOrder::sole();
-        $this->assertSame('PO-011226-HPSN', $order->order_number);
+        $this->assertSame('011226-HPSN', $order->order_number);
         $this->assertSame('011226-HPSN-Dapur-Barat', $order->nota_number);
         $this->assertSame('Dapur Barat', $order->nota_category);
         $this->assertSame('2026-12-22', $order->order_date->toDateString());
         $this->travelTo('2027-01-01 10:00:00');
-        $this->assertSame('PO-010127-HPSN', OrderIntake::poNumber($rs));
+        $this->assertSame('010127-HPSN', OrderIntake::poNumber($rs));
     }
 
     public function test_admin_can_fill_a_missing_po_price_without_overwriting_the_contract(): void

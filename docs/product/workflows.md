@@ -60,9 +60,9 @@ Pada tampilan Gabungan, Admin memilih PO lalu menekan **Simpan pilihan untuk Gud
 
 ## FR-06 · Realisasi pengiriman
 
-Draf PO tetap tersedia melalui Lihat Semua Pesanan. Beranda RS menampilkan maksimal lima PO dalam verifikasi dan sepuluh pesanan terbaru. Riwayat dapat difilter menurut tanggal kirim. Katalog dan invoice dapat difilter per bulan.
+Draf PO tetap tersedia melalui Lihat Semua Pesanan. Dashboard RS menampilkan lima pesanan terbaru. Riwayat memuat sepuluh pesanan per halaman. Duplikasi PO diperiksa untuk tanggal kirim yang sama. Riwayat dapat difilter menurut tanggal kirim. Katalog dan invoice dapat difilter per bulan.
 
-Di portal RS, buka **Beranda → Lihat Semua Pesanan → Detail pesanan → Unduh Draf Nota PDF** saat Confirmed atau Preparing. Draf memakai jumlah PO yang disetujui dan nomor versi. Unduh ulang setelah revisi disetujui. Saat Delivered, tombol berubah menjadi **Unduh Nota PDF** dengan jumlah realisasi. Hanya nota final yang dapat direkap.
+Di portal RS, buka **Dashboard → Lihat Semua Pesanan → Detail pesanan → Unduh Draf Nota PDF** saat Confirmed atau Preparing. Draf memakai jumlah PO yang disetujui dan nomor versi. Unduh ulang setelah revisi disetujui. Saat Delivered, tombol berubah menjadi **Unduh Nota PDF** dengan jumlah realisasi. Hanya nota final yang dapat direkap.
 
 Kolom aktual yang belum diperiksa mulai kosong. Isi hasil timbang atau gunakan **Sesuai PO** untuk mengisi baris kosong tanpa menimpa angka yang sudah ada. Angka nol berarti barang tidak dikirim. **Simpan Draf Timbang** menerima isian parsial hingga tiga desimal tanpa memotong stok. Untuk finalisasi dan koreksi, isi setiap baris dengan maksimal dua desimal. Sistem tidak membulatkan hasil timbang otomatis.
 

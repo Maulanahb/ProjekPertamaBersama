@@ -75,7 +75,7 @@ class PortalController extends Controller
             ->with('monthlyInvoice:id,invoice_number,status')
             ->latest('created_at')
             ->latest('id')
-            ->limit(10)
+            ->limit(5)
             ->get()
             ->map(static function (SupplyOrder $o): array {
                 $finalInvoice = $o->monthlyInvoice?->isFinal() ? $o->monthlyInvoice : null;
@@ -532,6 +532,7 @@ class PortalController extends Controller
 
         $isDuplicate = OrderIntake::query()
             ->where('customer_id', $customer->id)
+            ->whereDate('delivery_date', $validated['delivery_date'])
             ->where('status', '!=', 'customer_draft')
             ->where(function ($q) use ($fileHash, $externalPo): void {
                 $q->where('file_hash', $fileHash);
@@ -542,6 +543,7 @@ class PortalController extends Controller
             ->exists()
             || ($externalPo !== null && $externalPo !== '' && SupplyOrder::query()
                 ->where('customer_id', $customer->id)
+                ->whereDate('delivery_date', $validated['delivery_date'])
                 ->where('external_po_number', $externalPo)
                 ->exists());
 
@@ -838,6 +840,7 @@ class PortalController extends Controller
 
             $isDuplicate = OrderIntake::query()
                 ->where('customer_id', $customer->id)
+                ->whereDate('delivery_date', $validated['delivery_date'])
                 ->where('id', '!=', $locked->id)
                 ->where('status', '!=', 'customer_draft')
                 ->where(function ($q) use ($locked, $externalPo): void {
@@ -849,6 +852,7 @@ class PortalController extends Controller
                 ->exists()
                 || ($externalPo !== null && SupplyOrder::query()
                     ->where('customer_id', $customer->id)
+                    ->whereDate('delivery_date', $validated['delivery_date'])
                     ->where('external_po_number', $externalPo)
                     ->exists());
 

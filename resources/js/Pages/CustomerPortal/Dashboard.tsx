@@ -62,7 +62,7 @@ interface Props {
     }>;
 }
 
-export default function CustomerPortalDashboard({ customer, stats, actionQueue = [], recentOrders, draftIntakes = [], pendingIntakes }: Props) {
+export default function CustomerPortalDashboard({ customer, stats, actionQueue = [], recentOrders, draftIntakes = [] }: Props) {
     const safeActionQueue = Array.isArray(actionQueue) ? actionQueue.filter(item => !item.id.startsWith('portal-pending-')) : [];
     const queuedDraftIds = new Set(
         safeActionQueue
@@ -72,7 +72,7 @@ export default function CustomerPortalDashboard({ customer, stats, actionQueue =
     const remainingDraftIntakes = draftIntakes.filter((it) => !queuedDraftIds.has(it.id));
 
     return (
-        <ErpLayout title="Beranda">
+        <ErpLayout title="Dashboard">
             <PageHeader
                 eyebrow={`Portal Klien RS · ${customer.city ?? 'Jawa Timur & Bali'}`}
                 title={customer.name}
@@ -160,30 +160,7 @@ export default function CustomerPortalDashboard({ customer, stats, actionQueue =
                 </div>
             )}
 
-            {pendingIntakes.length > 0 && (
-                <div className="mb-6 rounded-card border border-amber-200/90 bg-amber-50/40 p-4 shadow-card">
-                    <div className="mb-2.5 flex items-center gap-2 text-sm font-semibold text-amber-900">
-                        <Icon name="clock" className="h-4 w-4 text-amber-600" />
-                        <span>{`Dokumen PO Sedang Diverifikasi Admin PT MAS (${pendingIntakes.length})`}</span>
-                    </div>
-                    <div className="grid gap-2.5">
-                        {pendingIntakes.map((it) => (
-                            <AppLink
-                                key={it.id}
-                                href={route('portal.intakes.review', it.id)}
-                                routeName="portal.intakes.review"
-                                className="bento-interactive min-h-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/90 bg-white px-3.5 py-2.5 text-xs shadow-card hover:border-amber-300"
-                            >
-                                <div className="min-w-0 flex-1">
-                                    <span className="font-semibold text-ink tabular-nums">{it.external_po_number || `Draf #${it.id}`}</span>
-                                    <span className="ml-2 break-words text-muted [overflow-wrap:anywhere]">{it.original_filename || formatSourceType(it.source_type)}</span>
-                                </div>
-                                <Badge variant="warning">Lihat Status</Badge>
-                            </AppLink>
-                        ))}
-                    </div>
-                </div>
-            )}
+
 
             <div className="bento-card overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-4">

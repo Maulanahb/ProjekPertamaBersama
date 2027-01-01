@@ -58,14 +58,34 @@ class CustomerPortalIsolationTest extends TestCase
         }
 
         $this->get(route('portal.dashboard'))->assertInertia(fn (Assert $page) => $page
-            ->has('recentOrders', 10)->where('recentOrders.0.order_number', 'SO-11')
-            ->where('recentOrders.9.order_number', 'SO-2')
+            ->has('recentOrders', 5)->where('recentOrders.0.order_number', 'SO-11')
+            ->where('recentOrders.4.order_number', 'SO-7')
             ->has('pendingIntakes', 5)->where('pendingIntakes.0.external_po_number', 'PO-11')
             ->where('pendingIntakes.4.external_po_number', 'PO-7')
             ->component('CustomerPortal/Dashboard'));
 
         $this->get(route('portal.orders.index'))->assertInertia(fn (Assert $page) => $page
             ->has('orders', 11)->where('orders.0.order_number', 'SO-11'));
+    }
+
+    public function test_matching_po_only_warns_for_the_same_delivery_date(): void
+    {
+        config(['services.gemini.api_key' => '']);
+        $customer = Customer::factory()->create();
+        $this->actingAs(User::factory()->customer($customer->id)->create());
+        foreach ([0, 1, 0] as $index => $offset) {
+            $date = today()->addDays($offset)->toDateString();
+            $this->post(route('portal.orders.store-intake'), [
+                'source_type' => 'text', 'raw_text' => '1. Ayam 10 kg', 'delivery_date' => $date,
+            ])->assertSessionHasNoErrors();
+            $draft = OrderIntake::latest('id')->firstOrFail();
+            $this->assertSame($index === 2, (bool) $draft->is_duplicate);
+            $this->post(route('portal.intakes.submit', $draft), [
+                'delivery_date' => $date,
+                'items' => [['raw_name' => 'Ayam', 'quantity' => 10, 'unit' => 'kg']],
+            ])->assertSessionHasNoErrors();
+            $this->assertSame($index === 2, (bool) $draft->refresh()->is_duplicate);
+        }
     }
 
     public function test_missing_unit_requires_customer_input_but_mapping_can_wait_for_admin(): void
@@ -593,7 +613,7 @@ class CustomerPortalIsolationTest extends TestCase
                 ->where('intake.submitted_at', fn ($val): bool => is_string($val) && $val !== '')
                 ->missing('matchedItems.0.cost_price')
                 ->where('navigation.groups.0.items.1.active', false)
-                ->where('navigation.groups.0.items.0.label', 'Beranda')
+                ->where('navigation.groups.0.items.0.label', 'Dashboard')
                 ->where('navigation.groups.0.items.0.active', true)
                 ->where('navBadges', ['portal.invoices.index' => 1])
             );

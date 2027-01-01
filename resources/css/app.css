@@ -595,3 +595,33 @@ progress.mas-progress::-moz-progress-bar {
         transition: none;
     }
 }
+
+[data-portal="rs"] {
+    --color-sidebar-start: #151e2d;
+    --color-sidebar-end: #151e2d;
+    --color-sidebar-surface: #151e2d;
+    --color-sidebar-active: #305991;
+    --color-sidebar-hover: #22324b;
+    --color-sidebar-muted: #cad8ed;
+    --color-sidebar-text: #fff;
+    --color-pine-dark: #151e2d;
+    --color-pine-mid: #305991;
+    --color-lime-soft: #deebff;
+    --color-lime-tint: #edf4ff;
+    --color-lime-surface: #edf4ff;
+    --color-lime-border: #c6d9f5;
+    --color-lime-pill: #deebff;
+    --color-lime-ink: #203f70;
+    --color-mas-green: #3d66a5;
+    --color-mas-green-dark: #24477c;
+    --color-mas-green-soft: #edf4ff;
+    --color-primary: #3d66a5;
+    --color-primary-dark: #284d86;
+    --color-primary-container: #eaf2ff;
+    --color-primary-soft: #edf4ff;
+    --color-secondary: #3d66a5;
+    --color-secondary-dark: #24477c;
+    --color-secondary-soft: #edf4ff;
+    --color-secondary-container: #edf4ff;
+    --color-canvas: #f4f6f9;
+}

@@ -340,6 +340,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
     };
 
     const toggleReview = () => {
+        if (!reviewRows) jumpToFirstPortalIssue();
         setReviewRows(reviewRows ? null : new Set(rows.flatMap((row, idx) =>
             !row.unit.trim() || !row.ingredient_id || !row.raw_name.trim() || !(parseLocaleDecimal(row.quantity) > 0) ? [idx] : [],
         )));
@@ -391,9 +392,9 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
     const isPdf = intake.mime_type === 'application/pdf' || intake.source_type === 'pdf';
     const pageMeta = isEditable
         ? {
-              headTitle: `Periksa Ulang Tabel PO #${intake.id}`,
+              headTitle: `Periksa rincian pesanan PO #${intake.id}`,
               eyebrow: `Portal ${intake.customer_name} · Langkah 2 dari 2`,
-              title: 'Periksa Ulang dan Perbaiki Tabel Pesanan',
+              title: 'Cocokkan nama bahan, jumlah, dan satuan dengan PO Anda',
               subtitle:
                   'Periksa hasil pembacaan otomatis sebelum dikirim ke PT MAS. Anda bebas mengedit jumlah, memilih barang katalog, menambah baris yang terlewat, atau menghapus baris yang salah.',
           }
@@ -456,7 +457,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                             className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
                         >
                             <Icon name="arrow-left" className="h-3.5 w-3.5" />
-                            <span>Beranda</span>
+                            <span>Dashboard</span>
                         </AppLink>
                     </div>
                 }
@@ -481,20 +482,20 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                 </div>
                 <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-4">
                     <div>
-                        <dt className="text-mas-green-dark/80">Tanggal dokumen RS</dt>
+                        <dt className="text-base font-semibold text-ink">Tanggal dokumen RS</dt>
                         <dd className="font-semibold tabular-nums">
                             {intake.document_order_date ? formatCompactDate(intake.document_order_date) : 'Tidak tercantum'}
                         </dd>
                     </div>
                     <div>
-                        <dt className="text-mas-green-dark/80">Tanggal PO otomatis</dt>
+                        <dt className="text-base font-semibold text-ink">Tanggal PO otomatis</dt>
                         <dd className="font-semibold tabular-nums">
                             {intake.input_date ? formatCompactDate(intake.input_date) : '-'}
                         </dd>
                     </div>
                     <div>
                         <dt className="text-mas-green-dark/80">Acuan Harga</dt>
-                        <dd className="font-semibold tabular-nums">{formatCompactDate(orderDate)}</dd>
+                        <dd className="text-lg font-semibold tabular-nums">{formatCompactDate(orderDate)}</dd>
                     </div>
                     <div>
                         <dt className="text-mas-green-dark/80">Jadwal Kirim</dt>
@@ -515,7 +516,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                     }`}
                 >
                     <Icon name={isEditable ? 'pencil' : 'check'} className="h-4 w-4" />
-                    2. Periksa Ulang Tabel
+                    2. Periksa rincian pesanan
                 </span>
                 <Icon name="chevron-right" className="h-3.5 w-3.5 text-muted" />
                 <span className={`inline-flex items-center gap-1.5 font-semibold ${!isEditable ? 'text-mas-green' : 'text-muted'}`}>
@@ -723,7 +724,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                 </p>
                             </div>
                             <div>
-                                <label htmlFor="delivery_date" className="mb-1 block text-xs font-semibold text-ink">
+                                <label htmlFor="delivery_date" className="mb-1 block text-base font-semibold text-ink">
                                     Tanggal Kirim
                                     {isEditable && (
                                         <>
@@ -745,7 +746,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                 />
                             </div>
                             <div>
-                                <label htmlFor="intake_notes" className="mb-1 block text-xs font-semibold text-ink">
+                                <label htmlFor="intake_notes" className="mb-1 block text-base font-semibold text-ink">
                                     Catatan Pengiriman
                                 </label>
                                 <input

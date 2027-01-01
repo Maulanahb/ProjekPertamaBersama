@@ -34,6 +34,7 @@ export default function CustomerPortalOrdersIndex({
     draftIntakes = [],
     pendingIntakes = [],
 }: Props) {
+    const [page, setPage] = useState(1);
     const [search, setSearch] = useState('');
     const [deliveryDate, setDeliveryDate] = useState('');
     const [newestFirst, setNewestFirst] = useState(true);
@@ -48,6 +49,10 @@ export default function CustomerPortalOrdersIndex({
     if (!newestFirst) {
         visibleOrders.reverse();
     }
+
+    const pageCount = Math.max(1, Math.ceil(visibleOrders.length / 10));
+    const currentPage = Math.min(page, pageCount);
+    const pageOrders = visibleOrders.slice((currentPage - 1) * 10, currentPage * 10);
 
     return (
         <ErpLayout title="Riwayat Pesanan & Nota">
@@ -135,21 +140,22 @@ export default function CustomerPortalOrdersIndex({
                     aria-label="Cari nomor pesanan, PO, atau nota"
                     placeholder="Cari nomor pesanan, PO, atau nota"
                     value={search}
-                    onChange={(event) => setSearch(event.target.value)}
+                    onChange={(event) => { setSearch(event.target.value); setPage(1); }}
                 />
                 <div>
                     <label htmlFor="delivery-date" className="mb-1 block text-sm font-medium text-ink">Tanggal kirim</label>
-                    <DateInput id="delivery-date" value={deliveryDate} onChange={setDeliveryDate} />
+                    <DateInput id="delivery-date" value={deliveryDate} onChange={value => { setDeliveryDate(value); setPage(1); }} />
                 </div>
                 <label className="grid gap-1 text-sm font-medium text-ink">
                     Urutkan pesanan
                     <select className="rounded-lg border-line text-sm" value={newestFirst ? 'desc' : 'asc'}
-                        onChange={(event) => setNewestFirst(event.target.value === 'desc')}>
+                        onChange={(event) => { setNewestFirst(event.target.value === 'desc'); setPage(1); }}>
                         <option value="desc">Terbaru</option>
                         <option value="asc">Terlama</option>
                     </select>
                 </label>
                 <Button variant="outline" onClick={() => {
+                    setPage(1);
                     setSearch('');
                     setDeliveryDate('');
                     setNewestFirst(true);
@@ -164,7 +170,7 @@ export default function CustomerPortalOrdersIndex({
                             {query ? 'Pesanan tidak ditemukan. Coba nomor lain atau hapus pencarian.' : 'Belum ada pesanan tercatat.'}
                         </p>
                     ) : (
-                        visibleOrders.map((order) => {
+                        pageOrders.map((order) => {
                             const meta = getSupplyOrderStatus(order.status);
                             return (
                                 <div key={order.id} className="space-y-2.5 p-4 text-xs">
@@ -234,7 +240,7 @@ export default function CustomerPortalOrdersIndex({
                                     </td>
                                 </tr>
                             ) : (
-                                visibleOrders.map((order) => {
+                                pageOrders.map((order) => {
                                     const meta = getSupplyOrderStatus(order.status);
                                     return (
                                         <tr key={order.id} className="hover:bg-surface-low/50">
@@ -283,6 +289,13 @@ export default function CustomerPortalOrdersIndex({
                     </table>
                 </div>
             </div>
+            {pageCount > 1 && (
+                <nav aria-label="Halaman pesanan" className="mt-4 flex flex-wrap items-center justify-center gap-3 text-sm">
+                    <Button variant="outline" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Sebelumnya</Button>
+                    <span aria-live="polite">Halaman {currentPage} dari {pageCount}</span>
+                    <Button variant="outline" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>Berikutnya</Button>
+                </nav>
+            )}
         </ErpLayout>
     );
 }

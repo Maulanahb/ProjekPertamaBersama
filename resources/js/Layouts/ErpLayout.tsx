@@ -497,7 +497,7 @@ export default function ErpLayout({ title, children }: ErpLayoutProps) {
         <>
             {title && <Head title={title} />}
 
-            <div className="flex min-h-screen">
+            <div className="flex min-h-screen" data-portal={user?.role === 'customer' ? 'rs' : undefined}>
                 <a
                     href="#main-content"
                     inert={isMobileViewport && sidebarOpen}

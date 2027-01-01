@@ -139,19 +139,14 @@ export default function Login({
 
     return (
         <GuestLayout
-            title="Masuk Dasbor — PT. Manggala Areta Solusindo"
+            title="Masuk ke Sistem PT MAS — PT. Manggala Areta Solusindo"
             intro={
                 <div>
-                    <img
-                        src="/images/logo-ptmas.png"
-                        alt="PT. Manggala Areta Solusindo"
-                        className="mb-5 h-12 w-auto object-contain object-left"
-                    />
                     <h1 className="font-sans text-2xl font-bold tracking-tight text-ink">
-                        Masuk Dasbor
+                        Masuk ke Sistem PT MAS
                     </h1>
-                    <p className="mt-1 text-xs text-muted">
-                        Portal operasional pasokan pangan &amp; distribusi rumah sakit.
+                    <p className="mt-1 text-sm text-muted">
+                        Kirim pesanan bahan makanan, pantau pengiriman, dan unduh nota serta invoice rumah sakit.
                     </p>
                 </div>
             }
@@ -462,7 +457,7 @@ export default function Login({
                     </svg>
                     <span>Masuk dengan Akun Google</span>
                 </a>
-                <p className="text-center text-[11px] text-muted">
+                <p className="text-center text-sm text-muted">
                     Khusus akun Google yang sudah didaftarkan oleh Admin PT MAS.
                 </p>
             </form>

@@ -145,7 +145,7 @@ export default function CustomerCreateOrder({ poNumber, today, customer }: Props
 
     const intakeSubmit = (
         <div className="space-y-2 border-t border-line pt-4">
-            <p className="text-xs font-semibold text-ink">3. Lanjut Periksa Ulang Tabel</p>
+            <p className="text-xs font-semibold text-ink">3. Lanjut Periksa rincian pesanan</p>
             <div className="flex flex-wrap items-center justify-between gap-3">
                 {!isIntakeValid ? (
                     <p id="intake-requirements" role="status" className="text-xs font-medium text-amber-800">
@@ -201,14 +201,14 @@ export default function CustomerCreateOrder({ poNumber, today, customer }: Props
                     </li>
                     <li className="inline-flex items-center gap-2 text-muted">
                         <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-line bg-surface-low text-xs font-semibold text-muted">3</span>
-                        <span>Lanjut Periksa Ulang Tabel</span>
+                        <span>Lanjut Periksa rincian pesanan</span>
                     </li>
                 </ol>
             </nav>
 
             {/* 2 Mode Tabs (Unggah Berkas & Tempel Teks WA — Integrasi SIMRS dihapus sesuai arahan Pak Iwan) */}
             <p className="mb-2.5 text-sm font-semibold text-ink">
-                1. Pilih Cara Kirim PO <span className="font-normal text-muted">&middot; Tanggal input sistem {formatCompactDate(todayIso)}</span>
+                1. Pilih Cara Kirim PO <span className="mt-2 block text-lg font-semibold text-ink">Tanggal pesanan {formatCompactDate(todayIso)}</span>
             </p>
             <div className="mb-5 grid gap-3 sm:grid-cols-2">
                 {[
@@ -263,11 +263,11 @@ export default function CustomerCreateOrder({ poNumber, today, customer }: Props
                 <form onSubmit={handleSubmitIntake} className="bento-card space-y-4 p-5 sm:p-6">
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div>
-                            <label htmlFor="file-po-number" className="mb-1 block text-xs font-semibold text-ink">Nomor PO otomatis</label>
+                            <label htmlFor="file-po-number" className="mb-1 block text-base font-semibold text-ink">Nomor PO otomatis</label>
                             <input id="file-po-number" readOnly value={poNumber} className="w-full rounded-lg border border-outline bg-slate-50 font-mono text-sm" />
                         </div>
                         <div>
-                            <label htmlFor="file-date" className="mb-1 block text-xs font-semibold text-ink">
+                            <label htmlFor="file-date" className="mb-1 block text-base font-semibold text-ink">
                                 Tanggal Kirim{' '}
                                 <span aria-hidden="true" className="text-danger-text">*</span>
                                 <span className="sr-only"> (wajib diisi)</span>
@@ -280,7 +280,7 @@ export default function CustomerCreateOrder({ poNumber, today, customer }: Props
                         </div>
                     </div>
                     <div>
-                        <span id="po-file-label" className="mb-1 block text-xs font-semibold text-ink">
+                        <span id="po-file-label" className="mb-1 block text-base font-semibold text-ink">
                             Unggah Berkas PO (.pdf, .xlsx, .csv, .jpg, .png){' '}
                             <span aria-hidden="true" className="text-danger-text">*</span>
                             <span className="sr-only"> (wajib diisi)</span>
@@ -334,11 +334,11 @@ export default function CustomerCreateOrder({ poNumber, today, customer }: Props
                 <form onSubmit={handleSubmitIntake} className="bento-card space-y-4 p-5 sm:p-6">
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div>
-                            <label htmlFor="text-po-number" className="mb-1 block text-xs font-semibold text-ink">Nomor PO otomatis</label>
+                            <label htmlFor="text-po-number" className="mb-1 block text-base font-semibold text-ink">Nomor PO otomatis</label>
                             <input id="text-po-number" readOnly value={poNumber} className="w-full rounded-lg border border-outline bg-slate-50 font-mono text-sm" />
                         </div>
                         <div>
-                            <label htmlFor="text-date" className="mb-1 block text-xs font-semibold text-ink">
+                            <label htmlFor="text-date" className="mb-1 block text-base font-semibold text-ink">
                                 Tanggal Kirim{' '}
                                 <span aria-hidden="true" className="text-danger-text">*</span>
                                 <span className="sr-only"> (wajib diisi)</span>
@@ -351,7 +351,7 @@ export default function CustomerCreateOrder({ poNumber, today, customer }: Props
                         </div>
                     </div>
                     <div>
-                        <label htmlFor="po-text" className="mb-1 block text-xs font-semibold text-ink">
+                        <label htmlFor="po-text" className="mb-1 block text-base font-semibold text-ink">
                             Tempel Daftar Belanja / Pesan WA{' '}
                             <span aria-hidden="true" className="text-danger-text">*</span>
                             <span className="sr-only"> (wajib diisi)</span>

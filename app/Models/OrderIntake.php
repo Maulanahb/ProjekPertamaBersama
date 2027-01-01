@@ -57,7 +57,7 @@ class OrderIntake extends Model
             }
             $number = (int) $sequence->value('last_number') + ($reserve ? 0 : 1);
 
-            return sprintf('PO-%02d%s', $number, $suffix);
+            return sprintf('%02d%s', $number, $suffix);
         });
     }
 
