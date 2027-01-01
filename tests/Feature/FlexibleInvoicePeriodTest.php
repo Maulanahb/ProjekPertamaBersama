@@ -94,6 +94,17 @@ class FlexibleInvoicePeriodTest extends TestCase
         $this->post(route('monthly-invoices.issue', $draft))->assertSessionHas('success');
         $this->assertSame(MonthlyInvoice::STATUS_ISSUED, $draft->refresh()->status);
 
+        $this->withoutVite();
+        $this->get(route('monthly-invoices.print', $draft))
+            ->assertOk()
+            ->assertSee('20 Nov 2026 s.d. 19 Des 2026');
+        $pdfHtml = view('pdf.ptmas-invoice', [
+            'invoice' => $draft->load(['customer', 'supplyOrders.items']),
+            'printedAt' => now(),
+            'ownerSignatureDataUri' => null,
+        ])->render();
+        $this->assertStringContainsString('20 Nov 2026 s.d. 19 Des 2026', $pdfHtml);
+
         $this->actingAs(User::factory()->customer($customer->id)->create());
         $this->get(route('portal.invoices.index'))->assertInertia(fn (Assert $page) => $page
             ->has('invoices', 1)

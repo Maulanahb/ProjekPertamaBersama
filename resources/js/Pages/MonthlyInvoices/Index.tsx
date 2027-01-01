@@ -29,6 +29,7 @@ interface Props {
         billing_period: string;
         period_start?: string;
         period_end?: string;
+        is_custom_period?: boolean;
         status: string;
     };
     billingSummary: MonthlyInvoiceBillingSummary;
@@ -123,7 +124,7 @@ function DisputeForm({ order }: { order: BillingCandidateOrder }) {
 }
 
 function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Props, 'customers' | 'defaultPeriod' | 'filters' | 'selection'>) {
-    const appliedIsCustom = Boolean(selection.is_custom_period || (filters.period_start && filters.period_end));
+    const appliedIsCustom = Boolean(selection.is_custom_period ?? filters.is_custom_period);
     const appliedPeriodStart = selection.period_start || filters.period_start || '';
     const appliedPeriodEnd = selection.period_end || filters.period_end || '';
     const initialBounds = getMonthBounds(filters.billing_period || defaultPeriod);
@@ -441,6 +442,7 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
               ].some((v) => v?.toLowerCase().includes(invoiceNeedle)),
           )
         : invoices;
+    const appliedIsCustom = Boolean(selection.is_custom_period ?? filters.is_custom_period);
     const metrics = [
         { label: 'Piutang Aktif', total: billingSummary.receivable_total, count: billingSummary.receivable_count, color: 'text-primary' },
         { label: 'Lewat Jatuh Tempo', total: billingSummary.overdue_total, count: billingSummary.overdue_count, color: 'text-danger-text' },
@@ -467,7 +469,7 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                 </dl>
 
                 <NotaSelection
-                    key={`${selection.customer_id}-${selection.billing_period}-${selection.period_start ?? filters.period_start ?? ''}-${selection.period_end ?? filters.period_end ?? ''}`}
+                    key={`${selection.customer_id}-${selection.billing_period}-${appliedIsCustom ? 'custom' : 'monthly'}-${selection.period_start ?? filters.period_start ?? ''}-${selection.period_end ?? filters.period_end ?? ''}`}
                     customers={customers} defaultPeriod={defaultPeriod} filters={filters} selection={selection}
                 />
 
@@ -491,8 +493,8 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                 const params = new URLSearchParams({
                                     customer_id: filters.customer_id,
                                     billing_period: filters.billing_period,
-                                    ...(filters.period_start ? { period_start: filters.period_start } : {}),
-                                    ...(filters.period_end ? { period_end: filters.period_end } : {}),
+                                    ...(appliedIsCustom && filters.period_start ? { period_start: filters.period_start } : {}),
+                                    ...(appliedIsCustom && filters.period_end ? { period_end: filters.period_end } : {}),
                                     status,
                                 });
                                 return (
@@ -514,7 +516,7 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                 size="sm"
                                 onClick={() => {
                                     setInvoiceSearch('');
-                                    if (filters.status) {
+                                    if (filters.status || appliedIsCustom) {
                                         router.get('/monthly-invoices', {}, { preserveScroll: true });
                                     }
                                 }}

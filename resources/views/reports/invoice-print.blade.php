@@ -94,7 +94,7 @@
                 @if ($invoice->customer?->city)<p class="text-muted">{{ $invoice->customer->city }}</p>@endif
             </div>
             <div class="space-y-0.5">
-                <p><strong>Periode tagihan:</strong> {{ $invoice->billing_period }}</p>
+                <p><strong>Periode tagihan:</strong> {{ $invoice->periodLabel() }}</p>
                 <p><strong>{{ $invoice->isDraft() ? 'Rencana terbit' : 'Tanggal terbit' }}:</strong> {{ $invoice->issue_date?->format('d/m/Y') ?? '-' }}</p>
                 <p><strong>Termin:</strong> TOP {{ $invoice->resolvedPaymentTermDays() }} hari kalender sejak terbit</p>
                 <p><strong>Jatuh tempo:</strong> {{ $invoice->due_date?->format('d/m/Y') ?? '-' }}</p>
