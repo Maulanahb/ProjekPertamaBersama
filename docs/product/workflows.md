@@ -68,20 +68,21 @@ Periksa ketersediaan setelah cadangan PO lain. Pilih Isi sesuai PO atau koreksi 
 
 ## 1. Matriks Akses Modul per Role
 
-| Modul / Alur | Admin | Gudang | Customer (Portal RS) |
-|---|---|---|---|
-| Dashboard Margin & Analitik BI (`/admin/margin`) | Penuh | Tidak | Tidak |
-| Manajemen Pengguna, Reset Password & Pengajuan Akun | Penuh | Tidak | Tidak |
-| Master Rumah Sakit & Harga Kontrak (`/customers`) | Penuh | Tidak | Lihat katalog kontrak sendiri (`/portal/catalog`) |
-| Master Bahan Baku / SKU (`/ingredients`) | Penuh + `selling_price`, `standard_price`, Impor CSV | Lihat katalog dan stok (**tanpa harga beli & tanpa impor CSV**) | Tidak |
-| Master Vendor / Pasar (`/suppliers`) | Penuh | Lihat daftar & detail | Tidak |
-| Purchase Order Vendor (`/purchase-orders`) | Penuh | Tidak | Tidak |
-| Penerimaan Fisik Bahan (`/material-receipts`) | Buat/edit/batal draft + lihat | Konfirmasi / Tolak penerimaan fisik (**tanpa harga beli**) | Tidak |
-| Kartu Stok & Penyesuaian (`/stock-cards`, `/stock-adjustments`) | Lihat kartu stok | Lihat kartu stok + catat penyesuaian opname | Tidak |
-| Intake PO Multi-Format (`/order-intakes` & `/portal/intakes`) | Input, review, approve, reject | Tidak | Unggah PO, crosscheck/revisi draft, submit, batal draft |
-| Pesanan Suplai & Nota PDF (`/supply-orders` & `/portal/orders`) | Lihat, konfirmasi, tandai kirim, unduh Nota PDF | Lihat, tandai kirim, unduh surat jalan tanpa harga | Lihat pesanan sendiri + unduh Nota PDF sendiri |
-| Invoice Bulanan (`/monthly-invoices` & `/portal/invoices`) | Seleksi nota, siapkan/rekap ulang draf, terbitkan, tandai terkirim, koreksi audit, verifikasi pelunasan & bukti privat, tandai nota berselisih | Tidak | Lihat & unduh Invoice PDF final milik RS sendiri (tanpa draf/bukti internal) |
-| Ekspor Data (`/export/{module}/{format}`) | `customers`, `ingredients` (+harga beli), `suppliers` | `ingredients` (**tanpa harga beli**), `suppliers` | Tidak |
+| Modul / Alur | Super Admin (Pemilik) | Admin Operasional | Gudang | Customer (Portal RS) |
+|---|---|---|---|---|
+| Dashboard Margin & Analitik BI (`/admin/margin`) | Penuh | Dasbor operasional (`/admin/dashboard`, tanpa HPP/laba) | Tidak | Tidak |
+| Manajemen Pengguna, Reset Password & Pengajuan Akun | Penuh | Tidak | Tidak | Tidak |
+| Harga Beli Harian & Catatan Pasar (`/admin/purchase-prices`) | Penuh | Tidak | Tidak | Tidak |
+| Master Rumah Sakit & Harga Kontrak (`/customers`, `/admin/price-periods`) | Penuh + publikasi kontrak | Kelola RS & draf kontrak (**tanpa publikasi**) | Tidak | Lihat katalog kontrak sendiri (`/portal/catalog`) |
+| Master Bahan Baku / SKU (`/ingredients`) | Penuh + stok, `standard_price`, Impor CSV | Metadata SKU & Impor CSV (**tanpa stok & harga beli**) | Lihat katalog & stok (**tanpa harga beli & impor CSV**) | Tidak |
+| Master Vendor / Pasar (`/suppliers`) | Penuh | Tidak | Lihat daftar & detail | Tidak |
+| Purchase Order Vendor (`/purchase-orders`) | Penuh | Tidak | Tidak | Tidak |
+| Penerimaan Fisik Bahan (`/material-receipts`) | Buat/edit/batal + konfirmasi/tolak + harga | Tidak | Buat/konfirmasi/tolak fisik (**tanpa harga beli & PO**) | Tidak |
+| Kartu Stok & Penyesuaian (`/stock-cards`, `/stock-adjustments`) | Lihat kartu stok | Tidak | Lihat kartu stok + catat penyesuaian opname | Tidak |
+| Intake PO Multi-Format (`/order-intakes` & `/portal/intakes`) | Input, review, tambah SKU kontrak, approve, reject | Input, review, approve, reject (**tanpa tambah SKU ke kontrak**) | Tidak | Unggah PO, crosscheck/revisi draft, submit, batal draft |
+| Pesanan Suplai, Nota PDF & Cetak Web (`/supply-orders` & `/portal/orders`) | Penuh + margin + TTD permanen pemilik | Lihat, konfirmasi, nota PDF/cetak web (**tanpa margin & TTD pemilik**) | Lihat, timbang/kirim, surat jalan tanpa harga/TTD digital | Lihat pesanan sendiri + unduh Nota PDF/cetak web (tanpa catatan internal) |
+| Invoice Penagihan (`/monthly-invoices` & `/portal/invoices`) | Penuh + verifikasi pelunasan (`mark-paid`) + TTD pemilik | Seleksi periode bulanan/kustom, draf, terbit, kirim, koreksi, bukti bayar (**tanpa `mark-paid`**) | Tidak | Lihat, filter bulan/rentang tanggal & unduh Invoice PDF final RS sendiri |
+| Ekspor Data (`/export/{module}/{format}`) | `customers`, `ingredients` (+harga beli & stok), `suppliers` | `customers`, `ingredients` (**tanpa stok & harga beli**) | `ingredients` (**tanpa harga beli**), `suppliers` | Tidak |
 
 ---
 
@@ -165,7 +166,7 @@ Transisi status `SupplyOrder` dijaga dengan `DB::transaction()` dan `lockForUpda
 
 ## 6. Alur Inti 4: Rekap Invoice Bulanan (FR-07) & Dashboard Margin BI
 
-1. **Seleksi Nota & Draf Invoice** (`GET /monthly-invoices`, `POST /monthly-invoices/generate`, dan jadwal otomatis akhir bulan `ptmas:generate-monthly-invoice-drafts`): Admin memilih RS dan bulan realisasi (`delivered_at`, cadangan `delivery_date` berlabel jadwal lama untuk nota Delivered tanpa realisasi, format `YYYY-MM`). Sistem mengelompokkan pesanan menjadi **Siap Ditagih**, **Nota Batal**, **Sudah Tertagih**, **Masih Berselisih** (`supply_orders.billing_dispute_reason`), dan **Belum Terkirim**. Rekap ulang hanya menarik nota layak baru tanpa membuat invoice kosong atau duplikasi. Hitungan siap ditagih mencakup nota terkirim untuk RS aktif yang belum masuk invoice dan bebas sengketa. Daftar pesanan memakai bulan berjalan, sedangkan dasbor mengikuti bulan pilihan.
+1. **Seleksi Nota & Draf Invoice** (`GET /monthly-invoices`, `POST /monthly-invoices/generate`, dan jadwal otomatis akhir bulan `ptmas:generate-monthly-invoice-drafts`): Admin memilih RS dengan mode **Bulanan** (`YYYY-MM`) maupun **Rentang Tanggal** fleksibel (`period_start` s.d. `period_end`, inklusif maks. 366 hari, mendukung pecah bulan maupun lintas bulan) berdasarkan tanggal realisasi (`delivered_at`, cadangan `delivery_date`). Sistem mengelompokkan pesanan menjadi **Siap Ditagih**, **Nota Batal**, **Sudah Tertagih**, **Masih Berselisih** (`supply_orders.billing_dispute_reason`), dan **Belum Terkirim**. Rekap ulang hanya menarik nota layak baru yang belum memiliki `monthly_invoice_id`, mencegah invoice kosong maupun duplikasi penagihan meski rentang saling tumpang tindih. Cetak web (`/monthly-invoices/{id}/print`) dan PDF menampilkan label periode aktual (`periodLabel()`) dengan tanda tangan pemilik opt-in.
 2. **Siklus Status & Penerbitan** (`Draf` -> `Diterbitkan` -> `Terkirim` -> `Lunas`):
    - `POST /monthly-invoices/{id}/refresh-draft`: menyinkronkan ulang nota pada draf (melepas nota batal/berselisih dan menarik nota layak baru, serta menolak bila hasil kosong/negatif). Jika tidak ada lagi nota layak tersisa, Admin dapat membuang draf melalui `DELETE /monthly-invoices/{id}/draft` untuk melepas seluruh nota terkait secara atomik.
    - `POST /monthly-invoices/{id}/issue`: memeriksa ulang kelayakan setiap nota dalam transaksi terkunci, menetapkan tanggal terbit, termin RS saat terbit (default 30 hari, minimal 0), dan jatuh tempo berdasarkan tanggal terbit ditambah termin dalam hari kalender. Nilai draf hanya estimasi. Sistem menyimpan termin final, lalu mencatat piutang satu kali. Kolom `notes` bersifat catatan internal Admin dan tidak dicetak pada PDF RS.
