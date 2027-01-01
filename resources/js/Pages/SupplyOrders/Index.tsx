@@ -12,7 +12,7 @@ import ErpLayout from '@/Layouts/ErpLayout';
 import type { SupplyOrderSummaryRow } from '@/types/ptmas';
 
 interface Props {
-    orders: SupplyOrderSummaryRow[];
+    orders: (SupplyOrderSummaryRow & { nota_pdf_url?: string | null })[];
     canViewFinancials: boolean;
     canViewMargin?: boolean;
     today?: string;
@@ -167,6 +167,10 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, canViewMa
                                 const meta = getSupplyOrderStatus(order.status);
                                 const closed = order.status === 'delivered' || order.status === 'cancelled';
                                 const canPrepare = order.status === 'confirmed' || order.status === 'preparing';
+                                const canPrintNota = order.nota_pdf_url === undefined
+                                    ? order.nota_number && (canPrepare || order.status === 'delivered')
+                                    : Boolean(order.nota_pdf_url);
+                                const canSignNota = canViewFinancials && order.status === 'delivered';
                                 const overdue = closed ? 0 : daysOverdue(order.delivery_date, today);
                                 return (
                                     <tr key={order.id} className="hover:bg-slate-50/70">
@@ -233,6 +237,17 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, canViewMa
                                                     >
                                                         <Icon name="printer" className="h-3.5 w-3.5" />
                                                         {canViewFinancials ? 'Nota PDF' : 'Surat Jalan'}
+                                                    </a>
+                                                )}
+                                                {canPrintNota && (
+                                                    <a
+                                                        href={`/supply-orders/${order.id}/nota-print`}
+                                                        target="_blank"
+                                                        rel="noreferrer"
+                                                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1 rounded-full border border-line bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-[#F5F7FA]"
+                                                    >
+                                                        <Icon name={canSignNota ? 'pencil' : 'printer'} className="h-3.5 w-3.5" />
+                                                        {canSignNota ? 'Ttd & Cetak' : 'Cetak Web'}
                                                     </a>
                                                 )}
                                             </div>

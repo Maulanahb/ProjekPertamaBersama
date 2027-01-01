@@ -1,6 +1,6 @@
 import { DateInput } from '@/Components/Forms/FormInputs';
 import { router, useForm, usePage } from '@inertiajs/react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/Components/Ui/Dialog';
 import ItemNote from '@/Components/Forms/ItemNote';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
@@ -14,10 +14,12 @@ import ErpLayout from '@/Layouts/ErpLayout';
 import { getOrderIntakeStatus } from '@/lib/statuses';
 import { formatSourceType } from '@/lib/statuses';
 import { formatCompactDate, formatRupiah } from '@/lib/units';
+import { useFormDraft } from '@/lib/useFormDraft';
 import type { CatalogSkuOption, MatchedIntakeItem } from '@/types/ptmas';
 
 interface IntakeDetail {
     id: number;
+    review_version?: number;
     customer_id: number;
     customer_name: string;
     customer_city?: string | null;
@@ -67,6 +69,10 @@ interface EditableRow {
     candidates: MatchedIntakeItem['candidates'];
 }
 
+function draftRows(rows: EditableRow[]) {
+    return rows.map(({ unit_sell_price, price_discrepancy, ...editable }) => editable);
+}
+
 export default function OrderIntakeReview({ intake, matchedItems, catalog: originalCatalog, periodPricing, geminiEnabled, canAddContractIngredient }: Props) {
     const orderDate = intake.order_date;
     const [priceList, setPriceList] = useState<Record<number, {price:number;unit:string}>>({});
@@ -89,6 +95,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
     const [deliveryDate, setDeliveryDate] = useState(intake.delivery_date);
     const [notes, setNotes] = useState(intake.notes ?? '');
     const [submitting, setSubmitting] = useState(false);
+    const clearDraftRef = useRef<() => void>(() => {});
 
     const skuOptions = useMemo(() => [
         { value: '', label: 'Pilih barang katalog' },
@@ -265,7 +272,12 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                     notes: r.notes || null,
                 })),
             },
-            { onFinish: () => setSubmitting(false) },
+            {
+                onSuccess: ({ props }) => {
+                    if (!props.flash?.error) clearDraftRef.current();
+                },
+                onFinish: () => setSubmitting(false),
+            },
         );
     };
 
@@ -274,7 +286,12 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
         setSubmitting(true);
         router.post(`/order-intakes/${intake.id}/reject`, {
             notes: notes || 'Ditolak pada layar review split-screen',
-        }, { onFinish: () => setSubmitting(false) });
+        }, {
+            onSuccess: ({ props }) => {
+                if (!props.flash?.error) clearDraftRef.current();
+            },
+            onFinish: () => setSubmitting(false),
+        });
     };
 
     const [editing, setEditing] = useState<number | null>(null);
@@ -305,19 +322,56 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
         ingredient.post(`/order-intakes/${intake.id}/ingredient`, {
             preserveScroll: true,
             onSuccess: ({props}) => {
+                if (props.flash?.error) return;
+                clearDraftRef.current();
                 const sku = (props as unknown as Props).catalog.find(item => item.name === ingredient.data.name.trim());
                 if (!sku) return;
                 const price = Number(ingredient.data.selling_price);
                 if (periodPricing) setPriceList(prev => ({...prev, [sku.id]: {price, unit: sku.unit}}));
-                setRows(prev => prev.map((row, idx) => idx !== editing ? row : {
+                const nextRows = rows.map((row, idx) => idx !== editing ? row : {
                     ...row, ingredient_id: sku.id, raw_name: row.raw_name || sku.name, unit: sku.unit,
                     unit_sell_price: String(price),
                     price_discrepancy: row.po_unit_price !== null && Math.abs(row.po_unit_price - price) > 1,
-                }));
+                });
+                setRows(nextRows);
+                setSavedSnapshot(JSON.stringify({ ...reviewDraftData, rows: draftRows(nextRows) }));
                 setEditing(null);
             },
         });
     };
+
+    const reviewDraftData = useMemo(() => ({
+        poNumber: externalPo, notaCategory, deliveryDate, notes, rows: draftRows(rows),
+    }), [externalPo, notaCategory, deliveryDate, notes, rows]);
+    const currentSnapshot = useMemo(() => JSON.stringify(reviewDraftData), [reviewDraftData]);
+    const [savedSnapshot, setSavedSnapshot] = useState(currentSnapshot);
+    const { clearDraft, notice: draftNotice } = useFormDraft({
+        key: `order-intake:review:${intake.id}`,
+        data: reviewDraftData,
+        dirty: currentSnapshot !== savedSnapshot,
+        enabled: !isLocked,
+        version: intake.review_version ?? 1,
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object') return;
+            if (typeof saved.poNumber === 'string') setExternalPo(saved.poNumber);
+            if (typeof saved.notaCategory === 'string') setNotaCategory(saved.notaCategory);
+            if (typeof saved.deliveryDate === 'string') setDeliveryDate(saved.deliveryDate);
+            if (typeof saved.notes === 'string') setNotes(saved.notes);
+            if (Array.isArray(saved.rows)) {
+                setRows(saved.rows.map(row => {
+                    const price = row.ingredient_id
+                        ? periodPricing ? priceList[row.ingredient_id]?.price : catalogById.get(row.ingredient_id)?.contract_price
+                        : undefined;
+                    return {
+                        ...row,
+                        unit_sell_price: String(price ?? (periodPricing ? '' : 0)),
+                        price_discrepancy: price !== undefined && row.po_unit_price !== null && Math.abs(row.po_unit_price - price) > 1,
+                    };
+                }));
+            }
+        },
+    });
+    clearDraftRef.current = clearDraft;
 
     return (
         <ErpLayout title={`Tinjau PO #${intake.id}`}>
@@ -343,6 +397,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                 </div>
                 <span className="text-sm font-medium">{intake.po_number} · {formatCompactDate(orderDate)}</span>
             </div>
+            {draftNotice}
             {/* Alert Peringatan Duplikat & Selisih Harga */}
             <div className="mb-5 space-y-2.5">
                 <ErrorSummary errors={errors} />

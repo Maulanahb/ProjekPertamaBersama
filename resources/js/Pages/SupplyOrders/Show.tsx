@@ -1,7 +1,7 @@
 import OrderRevision from '@/Components/Forms/OrderRevision';
 import { DateInput } from '@/Components/Forms/FormInputs';
 import { router, usePage } from '@inertiajs/react';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
@@ -11,6 +11,7 @@ import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { formatSourceType, getSupplyOrderStatus } from '@/lib/statuses';
 import { formatCompactDate, formatDecimal, formatRupiah } from '@/lib/units';
+import { useFormDraft, useUnsavedChanges } from '@/lib/useFormDraft';
 import type { SupplyOrderItemDetail } from '@/types/ptmas';
 
 interface Props {
@@ -70,6 +71,7 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canViewMargi
     const reviewButton = useRef<HTMLButtonElement>(null);
     const [weightError, setWeightError] = useState('');
     const [reason,setReason]=useState('');
+    const [cancelReason, setCancelReason] = useState('');
     const [realization, setRealization] = useState(order.realization_date ?? order.today);
     const [shareOpen, setShareOpen] = useState(false);
     const [sharingWa, setSharingWa] = useState(false);
@@ -86,6 +88,32 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canViewMargi
     const isCorrection = order.status === 'delivered';
     const quantitiesValid = order.items.every((item) => Number.isFinite(resolveEffectiveQty(item)) && resolveEffectiveQty(item) >= 0);
     const edited = canFulfill && order.items.some((item) => resolveEffectiveQty(item) !== (item.delivered_quantity ?? item.quantity));
+    const fulfillDraftData = useMemo(() => ({ qtyMap, reason, realization }), [qtyMap, reason, realization]);
+    const { clearDraft: clearFulfillDraft, notice: fulfillDraftNotice } = useFormDraft({
+        key: `supply-order:fulfill:${order.id}`,
+        data: fulfillDraftData,
+        enabled: canFulfill,
+        version: order.version,
+        dirty: edited || reason.trim() !== '' || (!isCorrection && realization !== (order.realization_date ?? order.today)),
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object') return;
+            if (saved.qtyMap && typeof saved.qtyMap === 'object') {
+                setQtyMap(prev => {
+                    const next = { ...prev };
+                    for (const { id } of order.items) {
+                        if (typeof saved.qtyMap[id] === 'string') next[id] = saved.qtyMap[id];
+                    }
+                    return next;
+                });
+            }
+            if (typeof saved.reason === 'string') setReason(saved.reason);
+            if (!isCorrection && typeof saved.realization === 'string' && saved.realization !== '') {
+                setRealization(saved.realization);
+            }
+        },
+    });
+    useUnsavedChanges(cancelReason.trim() !== '', 'Alasan pembatalan belum disimpan. Tinggalkan halaman ini?');
+
     const amountLabel = isCorrection ? (edited ? 'Pratinjau koreksi' : 'Tagihan final') : 'Estimasi timbang';
     const orderedSubtotal = (item: SupplyOrderItemDetail) => Math.round(item.quantity * (item.unit_sell_price ?? 0) * 100) / 100;
     const orderedTotal = order.items.reduce((sum, item) => sum + orderedSubtotal(item), 0);
@@ -108,6 +136,7 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canViewMargi
     const totalCost = showMargin ? (previewAmounts ? liveTotalCost : order.total_cost_amount) : null;
     const margin = showMargin ? (previewAmounts ? liveMargin : order.margin_amount) : null;
 
+    const canSignNota = canViewFinancials && order.status === 'delivered';
     const notaDownloadUrl = order.nota_pdf_url
         ? `${order.nota_pdf_url}${order.nota_pdf_url.includes('?') ? '&' : '?'}download=1`
         : null;
@@ -235,7 +264,9 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canViewMargi
                 onError: (errors) => setWeightError(Object.values(errors).flat().join(' ')),
                 onSuccess: (page) => {
                     const flash = (page.props as { flash?: { error?: string } }).flash;
-                    if (nextStatus === 'delivered' && !flash?.error) {
+                    if (flash?.error) return;
+                    clearFulfillDraft();
+                    if (nextStatus === 'delivered') {
                         setReason('');
                         setShareNotice('');
                         setShareOpen(true);
@@ -290,6 +321,17 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canViewMargi
                                 {canViewFinancials ? `Cetak Nota PDF (${order.nota_number})` : 'Cetak Surat Jalan'}
                             </a>
                         )}
+                        {order.nota_pdf_url && (
+                            <a
+                                href={`/supply-orders/${order.id}/nota-print`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
+                            >
+                                <Icon name={canSignNota ? 'pencil' : 'printer'} className="h-4 w-4" />
+                                {canSignNota ? 'Ttd & Cetak' : 'Cetak Web'}
+                            </a>
+                        )}
                         <AppLink
                             href="/supply-orders"
                             routeName="supply-orders.index"
@@ -311,10 +353,16 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canViewMargi
                 <summary className="cursor-pointer font-semibold text-red-700">Batalkan pesanan</summary>
                 <form className="mt-3 space-y-3" onSubmit={e=>{
                     e.preventDefault();
-                    router.post('/supply-orders/'+order.id+'/cancel',{reason: String(new FormData(e.currentTarget).get('reason'))});
+                    router.post(`/supply-orders/${order.id}/cancel`, { reason: cancelReason }, {
+                        onSuccess: ({ props }) => {
+                            if (props.flash?.error) return;
+                            setCancelReason('');
+                            clearFulfillDraft();
+                        },
+                    });
                 }}>
                     <p>Pesanan akan keluar dari daftar belanja dan seluruh cadangannya dilepas. Pembelian tetap tercatat.</p>
-                    <label className="block">Alasan pembatalan <input required maxLength={500} name="reason" className="rounded-lg border-line" /></label>
+                    <label className="block">Alasan pembatalan <input required maxLength={500} name="reason" className="rounded-lg border-line" value={cancelReason} onChange={event => setCancelReason(event.target.value)} /></label>
                     <button className="rounded-lg bg-red-700 px-3 py-2 text-white">Konfirmasi pembatalan PO</button>
                 </form>
             </details>}
@@ -367,6 +415,8 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canViewMargi
                     </div>
                 </div>
             )}
+
+            {fulfillDraftNotice}
 
             <form onSubmit={(event) => {
                 event.preventDefault();
@@ -669,6 +719,17 @@ function SupplyOrderDetail({ order, corrections, canViewFinancials, canViewMargi
                                 >
                                     <Icon name="printer" className="h-4 w-4 text-muted" />
                                     <span>Pratinjau / Cetak PDF</span>
+                                </a>
+                            )}
+                            {order.nota_pdf_url && (
+                                <a
+                                    href={`/supply-orders/${order.id}/nota-print`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex min-h-9 items-center justify-center gap-2 rounded-[20px] border border-line bg-white px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 sm:col-span-2"
+                                >
+                                    <Icon name={canSignNota ? 'pencil' : 'printer'} className="h-4 w-4 text-muted" />
+                                    <span>{canSignNota ? 'Ttd & Cetak' : 'Cetak Web'}</span>
                                 </a>
                             )}
                         </div>

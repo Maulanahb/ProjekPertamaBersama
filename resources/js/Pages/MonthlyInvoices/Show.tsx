@@ -1,5 +1,5 @@
 import { Form, router, useForm, usePage } from '@inertiajs/react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import { DateInput, FormField, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
@@ -12,6 +12,7 @@ import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { getMonthlyInvoiceStatus } from '@/lib/statuses';
 import { formatCompactDate, formatCompactDateTime, formatPeriodMonth, formatRupiah } from '@/lib/units';
+import { useFormDraft } from '@/lib/useFormDraft';
 import type { MonthlyInvoiceAuditEvent, MonthlyInvoiceRow } from '@/types/ptmas';
 
 interface Invoice extends MonthlyInvoiceRow {
@@ -280,6 +281,29 @@ function PaymentForms({ invoice, today }: Props) {
         payment_reference: '',
         payment_proof: null as File | null,
     });
+    const paymentDraftData = useMemo(() => ({
+        paid_date: payment.data.paid_date,
+        paid_amount: payment.data.paid_amount,
+        payment_reference: payment.data.payment_reference,
+    }), [payment.data.paid_date, payment.data.paid_amount, payment.data.payment_reference]);
+    const { clearDraft: clearPaymentDraft, notice: paymentDraftNotice } = useFormDraft({
+        key: `monthly-invoice:payment:${invoice.id}`,
+        data: paymentDraftData,
+        enabled: canMarkPaid && invoice.status === 'sent',
+        dirty: paymentDraftData.paid_date !== today || paymentDraftData.paid_amount !== String(invoice.total_amount)
+            || paymentDraftData.payment_reference !== '',
+        hasFiles: true,
+        version: String(invoice.total_amount),
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object') return;
+            payment.setData(prev => ({
+                ...prev,
+                paid_date: typeof saved.paid_date === 'string' ? saved.paid_date : prev.paid_date,
+                paid_amount: typeof saved.paid_amount === 'string' ? saved.paid_amount : prev.paid_amount,
+                payment_reference: typeof saved.payment_reference === 'string' ? saved.payment_reference : prev.payment_reference,
+            }));
+        },
+    });
 
     return (
         <div className="grid gap-6 border-t border-line pt-5 lg:grid-cols-2">
@@ -318,7 +342,9 @@ function PaymentForms({ invoice, today }: Props) {
                             payment.post(form.action, {
                                 forceFormData: true,
                                 preserveScroll: true,
-                                onSuccess: () => {
+                                onSuccess: ({ props }) => {
+                                    if (props.flash?.error) return;
+                                    clearPaymentDraft();
                                     form.reset();
                                     payment.reset('payment_proof');
                                 },
@@ -326,6 +352,7 @@ function PaymentForms({ invoice, today }: Props) {
                         }}
                     >
                         <h3 id="paid-heading" className="font-semibold text-ink">Verifikasi Dana Masuk</h3>
+                        {paymentDraftNotice}
                         <p className="text-sm text-muted">Cocokkan dana masuk dengan total tagihan. Jika nominal berbeda, invoice tetap belum lunas.</p>
                         <div className="grid gap-3 sm:grid-cols-2">
                             <FormField htmlFor="paid-date" label="Tanggal bayar" required error={payment.errors.paid_date}>
@@ -402,6 +429,19 @@ function PaymentPanel({ invoice, today }: Props) {
 
 function CorrectionForm({ invoice }: { invoice: Invoice }) {
     const [operationId, setOperationId] = useState(createOperationId);
+    const [correction, setCorrection] = useState({ delta_amount: '', reason: '' });
+    const { clearDraft: clearCorrectionDraft, notice: correctionDraftNotice } = useFormDraft({
+        key: `monthly-invoice:correction:${invoice.id}`,
+        data: correction,
+        dirty: correction.delta_amount !== '' || correction.reason !== '',
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object') return;
+            setCorrection({
+                delta_amount: typeof saved.delta_amount === 'string' ? saved.delta_amount : '',
+                reason: typeof saved.reason === 'string' ? saved.reason : '',
+            });
+        },
+    });
 
     return (
         <Card className="space-y-3">
@@ -409,12 +449,17 @@ function CorrectionForm({ invoice }: { invoice: Invoice }) {
             <p id="delta-help" className="text-sm text-muted">
                 Masukkan angka positif (+) untuk menambah tagihan atau negatif (-) untuk menguranginya. Nilai koreksi tidak boleh nol.
             </p>
+            {correctionDraftNotice}
             <Form
                 method="post"
                 action={`/monthly-invoices/${invoice.id}/corrections`}
                 aria-labelledby="correction-heading"
-                resetOnSuccess
-                onSuccess={() => setOperationId(createOperationId())}
+                onSuccess={({ props }) => {
+                    if (props.flash?.error) return;
+                    clearCorrectionDraft();
+                    setCorrection({ delta_amount: '', reason: '' });
+                    setOperationId(createOperationId());
+                }}
             >
                 {({ processing, errors }) => (
                     <div className="grid items-end gap-4 lg:grid-cols-[1fr_2fr_auto]">
@@ -422,6 +467,8 @@ function CorrectionForm({ invoice }: { invoice: Invoice }) {
                         <FormField htmlFor="delta" label="Nominal koreksi (Rp)" required error={errors.delta_amount}>
                             <TextInput
                                 id="delta" name="delta_amount" type="number" step="0.01" required aria-describedby="delta-help"
+                                value={correction.delta_amount}
+                                onChange={event => setCorrection({ ...correction, delta_amount: event.target.value })}
                                 onInput={(event) => {
                                     const input = event.currentTarget;
                                     input.setCustomValidity(input.valueAsNumber === 0 ? 'Nominal koreksi tidak boleh nol.' : '');
@@ -429,7 +476,8 @@ function CorrectionForm({ invoice }: { invoice: Invoice }) {
                             />
                         </FormField>
                         <FormField htmlFor="reason" label="Alasan koreksi" required error={errors.reason}>
-                            <TextareaInput id="reason" name="reason" required rows={2} minLength={3} maxLength={500} />
+                            <TextareaInput id="reason" name="reason" required rows={2} minLength={3} maxLength={500}
+                                value={correction.reason} onChange={event => setCorrection({ ...correction, reason: event.target.value })} />
                         </FormField>
                         <Button type="submit" variant="outline" className="min-h-11" loading={processing}>Simpan Koreksi</Button>
                     </div>
@@ -481,17 +529,22 @@ export default function MonthlyInvoiceShow({ invoice, today }: Props) {
     return (
         <ErpLayout title={`Invoice ${invoice.invoice_number}`}>
             <PageHeader
-                eyebrow={`Invoice Bulanan / ${formatPeriodMonth(invoice.billing_period)}`}
+                eyebrow={`Invoice Bulanan / ${invoice.period_label || formatPeriodMonth(invoice.billing_period)}`}
                 title={invoice.invoice_number}
                 subtitle={[invoice.customer_name, invoice.customer_address, invoice.customer_city].filter(Boolean).join(', ')}
                 actions={
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                        {invoice.is_custom_period && <Badge variant="neutral">Kustom</Badge>}
                         <Button variant="outline" href="/monthly-invoices" routeName="monthly-invoices.index">
                             <Icon name="arrow-left" className="h-4 w-4" /> Kembali
                         </Button>
                         <a href={invoice.pdf_url} target="_blank" rel="noreferrer"
                             className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary">
                             <Icon name="printer" className="h-4 w-4" /> Unduh PDF
+                        </a>
+                        <a href={`/monthly-invoices/${invoice.id}/print`} target="_blank" rel="noreferrer"
+                            className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary">
+                            <Icon name={draft ? 'printer' : 'pencil'} className="h-4 w-4" /> {draft ? 'Cetak Web' : 'Ttd & Cetak'}
                         </a>
                     </div>
                 }

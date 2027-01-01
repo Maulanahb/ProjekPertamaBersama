@@ -572,6 +572,10 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                                     className="inline-flex min-h-8 items-center rounded-lg border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary">
                                                     Unduh PDF
                                                 </a>
+                                                <a href={`/monthly-invoices/${inv.id}/print`} target="_blank" rel="noreferrer"
+                                                    className="inline-flex min-h-8 items-center rounded-lg border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-primary">
+                                                    {inv.status === 'draft' ? 'Cetak Web' : 'Ttd & Cetak'}
+                                                </a>
                                             </div>
                                         </td>
                                     </tr>
