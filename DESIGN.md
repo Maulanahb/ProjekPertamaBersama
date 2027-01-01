@@ -130,4 +130,4 @@ Setiap perubahan pada `resources/js/` atau `resources/css/` wajib melalui:
 
 Portal RS dan halaman masuk memakai palet biru. Panel masuk menampilkan simbol putih di atas gradasi biru bergerak pada desktop dan simbol berwarna pada ponsel. Logo bergerak naik turun dan gelombang biru bergerak di bagian bawah panel desktop. Animasi mengikuti preferensi pengurangan gerak. Tanggal pesanan disorot di samping judul langkah pertama dan di bawahnya pada ponsel. Dashboard RS menampilkan dua kartu dan lima pesanan terbaru.
 
-Pada formulir PO, tanggal pesanan disorot biru. Pemberitahuan di atas ringkasan mengarahkan pengguna ke baris pertama yang perlu diperiksa.
+Pada formulir PO, tanggal pesanan disorot biru. Pemberitahuan di atas ringkasan mengarahkan pengguna ke baris pertama yang perlu diperiksa. Harga kontrak per satuan tampil di bawah nama barang pada tabel PO. Tombol Hapus muncul di samping catatan jika ada beberapa baris.

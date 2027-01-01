@@ -808,7 +808,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                         </div>
 
                         <div role="region" aria-label="Tabel item PO" tabIndex={0} className="relative overflow-x-auto">
-                            <table className="w-full min-w-[840px] text-left text-xs">
+                            <table className="w-full min-w-[640px] text-left text-xs">
                                 <thead className="border-b border-line bg-surface-low/70 text-xs font-semibold uppercase tracking-wider text-muted">
                                     <tr>
                                         <th className="px-3 py-2.5">
@@ -821,7 +821,6 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                 </>
                                             )}
                                         </th>
-                                        <th className="w-28 px-3 py-2.5 text-right">Harga Kontrak</th>
                                         <th className="px-3 py-2.5">SKU katalog</th>
                                         <th className="w-24 px-3 py-2.5 text-right">
                                             Jumlah
@@ -844,13 +843,13 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                             )}
                                         </th>
                                         <th className="w-28 px-3 py-2.5 text-right">Subtotal</th>
-                                        {isEditable && <th className="w-24 px-2 py-2.5 text-right">Aksi</th>}
                                     </tr>
                                 </thead>
                                 {rows.map((row, idx) => {
                                     const qtyNum = parseLocaleDecimal(row.quantity);
                                     const price = linePrices[idx];
                                     const listedPrice = periodPricing && row.ingredient_id ? prices[row.ingredient_id] : undefined;
+                                    const displayPrice = listedPrice?.price ?? price;
                                     const subtotal = qtyNum * (price ?? 0);
                                     if (reviewRows && !reviewRows.has(idx)) return null;
                                     const suggestedUnit = row.ingredient_id ? catalogById.get(row.ingredient_id)?.unit : null;
@@ -875,14 +874,19 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                         placeholder="Nama barang..."
                                                         className="w-full min-w-[130px] rounded border border-line bg-white px-2 py-1.5 text-xs disabled:bg-slate-50"
                                                     />
-                                                    <div className="mt-1">
-                                                        <Badge variant={row.ingredient_id ? 'success' : 'warning'}>
-                                                            {row.ingredient_id ? 'Terpetakan' : 'Belum terpetakan'}
-                                                        </Badge>
+                                                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                                        {row.ingredient_id ? (
+                                                            <span className="font-semibold tabular-nums text-blue-800">
+                                                                <span className="sr-only">Harga kontrak </span>
+                                                                {displayPrice != null
+                                                                    ? `${formatRupiah(displayPrice)} / ${listedPrice?.unit ?? row.unit}`
+                                                                    : priceNotice || 'Harga belum tersedia'}
+                                                                {listedPrice && price === null && ' (cek satuan)'}
+                                                            </span>
+                                                        ) : (
+                                                            <Badge variant="warning">Belum terpetakan</Badge>
+                                                        )}
                                                     </div>
-                                                </td>
-                                                <td className="px-3 py-2 text-right align-top font-mono tabular-nums font-semibold text-mas-green-dark">
-                                                    {price !== null ? formatRupiah(price) : !row.ingredient_id ? '—' : priceNotice ? '—' : listedPrice ? `${formatRupiah(listedPrice.price)} / ${listedPrice.unit} (cek satuan)` : 'Belum tersedia'}
                                                 </td>
                                                 <td className="px-3 py-2 align-top">
                                                     <Combobox
@@ -931,9 +935,19 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                 <td className="px-3 py-2 text-right align-top font-mono font-semibold tabular-nums text-ink">
                                                     {price !== null && qtyNum > 0 ? formatRupiah(subtotal) : '—'}
                                                 </td>
-                                                {isEditable && (
-                                                    <td className="px-2 py-2 text-right align-top">
-                                                        {rows.length > 1 && (
+                                            </tr>
+                                            <tr>
+                                                <td colSpan={5} className="px-3 pb-3">
+                                                    <div className="flex flex-wrap items-center gap-3">
+                                                        <div className="min-w-[200px] flex-1">
+                                                            <ItemNote
+                                                                name={row.raw_name || String(idx + 1)}
+                                                                value={row.notes}
+                                                                readOnly={!isEditable}
+                                                                onChange={value => updateRow(idx, 'notes', value)}
+                                                            />
+                                                        </div>
+                                                        {isEditable && rows.length > 1 && (
                                                             <button
                                                                 type="button"
                                                                 onClick={() => removeRow(idx)}
@@ -944,20 +958,6 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                                 <Icon name="trash" className="h-3.5 w-3.5" /> Hapus
                                                             </button>
                                                         )}
-                                                    </td>
-                                                )}
-                                            </tr>
-                                            <tr>
-                                                <td colSpan={isEditable ? 7 : 6} className="px-3 pb-3">
-                                                    <div className="flex flex-wrap items-center gap-3">
-                                                        <div className="min-w-[200px] flex-1">
-                                                            <ItemNote
-                                                                name={row.raw_name || String(idx + 1)}
-                                                                value={row.notes}
-                                                                readOnly={!isEditable}
-                                                                onChange={value => updateRow(idx, 'notes', value)}
-                                                            />
-                                                        </div>
                                                     </div>
                                                 </td>
                                             </tr>
