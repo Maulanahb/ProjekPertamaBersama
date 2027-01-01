@@ -189,12 +189,65 @@ class MarginAnalyticsService
             ->get(['id', 'name', 'unit', 'standard_price', 'is_active']);
         $ingredientsById = $allIngredients->keyBy('id');
 
-        $periodFinalInvoices = MonthlyInvoice::query()
-            ->with('customer:id,name,city')
-            ->where('billing_period', $resolvedPeriod)
-            ->whereIn('status', MonthlyInvoice::FINAL_STATUSES)
-            ->where('adjustment_amount', '!=', 0)
-            ->get(['id', 'customer_id', 'adjustment_amount']);
+        $finalInvoices = MonthlyInvoice::query()
+            ->leftJoin('customers as c', 'c.id', '=', 'monthly_invoices.customer_id')
+            ->whereIn('monthly_invoices.status', MonthlyInvoice::FINAL_STATUSES)
+            ->where(static function (Builder $query) use ($resolvedPeriod, $start, $endExclusive): void {
+                $query->where(static function (Builder $periodAdj) use ($resolvedPeriod): void {
+                    $periodAdj->where('monthly_invoices.billing_period', $resolvedPeriod)
+                        ->where('monthly_invoices.adjustment_amount', '!=', 0);
+                })->orWhere(static function (Builder $paidInPeriod) use ($start, $endExclusive): void {
+                    $paidInPeriod->where('monthly_invoices.status', MonthlyInvoice::STATUS_PAID)
+                        ->where(static function (Builder $date) use ($start, $endExclusive): void {
+                            $date->where(static function (Builder $byPaidDate) use ($start, $endExclusive): void {
+                                $byPaidDate->whereNotNull('monthly_invoices.paid_date')
+                                    ->where('monthly_invoices.paid_date', '>=', $start)
+                                    ->where('monthly_invoices.paid_date', '<', $endExclusive);
+                            })->orWhere(static function (Builder $fallback) use ($start, $endExclusive): void {
+                                $fallback->whereNull('monthly_invoices.paid_date')
+                                    ->where('monthly_invoices.paid_at', '>=', $start)
+                                    ->where('monthly_invoices.paid_at', '<', $endExclusive);
+                            });
+                        });
+                })->orWhere(static function (Builder $receivable) use ($endExclusive): void {
+                    $receivable->where('monthly_invoices.issue_date', '<', $endExclusive)
+                        ->where(static function (Builder $unpaidAtEnd) use ($endExclusive): void {
+                            $unpaidAtEnd->whereIn('monthly_invoices.status', MonthlyInvoice::RECEIVABLE_STATUSES)
+                                ->orWhere(static function (Builder $paidAfter) use ($endExclusive): void {
+                                    $paidAfter->where('monthly_invoices.status', MonthlyInvoice::STATUS_PAID)
+                                        ->where(static function (Builder $date) use ($endExclusive): void {
+                                            $date->where(static function (Builder $byPaidDate) use ($endExclusive): void {
+                                                $byPaidDate->whereNotNull('monthly_invoices.paid_date')
+                                                    ->where('monthly_invoices.paid_date', '>=', $endExclusive);
+                                            })->orWhere(static function (Builder $fallback) use ($endExclusive): void {
+                                                $fallback->whereNull('monthly_invoices.paid_date')
+                                                    ->where('monthly_invoices.paid_at', '>=', $endExclusive);
+                                            });
+                                        });
+                                });
+                        });
+                });
+            })
+            ->get([
+                'monthly_invoices.id',
+                'monthly_invoices.customer_id',
+                'monthly_invoices.billing_period',
+                'monthly_invoices.adjustment_amount',
+                'monthly_invoices.status',
+                'monthly_invoices.issue_date',
+                'monthly_invoices.paid_date',
+                'monthly_invoices.paid_at',
+                'monthly_invoices.paid_amount',
+                'monthly_invoices.total_amount',
+                'monthly_invoices.issued_at',
+                'monthly_invoices.audit_trail',
+                'c.name as customer_name',
+                'c.city as customer_city',
+            ]);
+
+        $periodFinalInvoices = $finalInvoices->filter(
+            static fn (MonthlyInvoice $inv): bool => $inv->billing_period === $resolvedPeriod && (float) ($inv->adjustment_amount ?? 0) !== 0.0
+        );
 
         $ownerReport = $this->buildOwnerReport($orders, $totalExpenses, $physicalReceiptDetails, $ingredientsById, $periodFinalInvoices);
         $business = $ownerReport['business'];
@@ -208,6 +261,7 @@ class MarginAnalyticsService
             $totalExpenses,
             $expenses->count(),
             $purchaseReceiptDetails,
+            $finalInvoices,
         );
         $purchasePriceAnalytics = $this->buildPurchasePriceAnalytics(
             $start,
@@ -1106,8 +1160,8 @@ class MarginAnalyticsService
             if (! isset($hospitals[$customerId])) {
                 $hospitals[$customerId] = [
                     'customer_id' => $customerId,
-                    'customer_name' => $finalInvoice->customer?->name ?? '-',
-                    'city' => $finalInvoice->customer?->city ?? '-',
+                    'customer_name' => (string) ($finalInvoice->getAttribute('customer_name') ?? '-'),
+                    'city' => (string) ($finalInvoice->getAttribute('customer_city') ?? '-'),
                     'order_ids' => [],
                     'revenue' => 0.0,
                     'invoice_adjustment' => 0.0,
@@ -1343,44 +1397,8 @@ class MarginAnalyticsService
         float $expensesTotal,
         int $expensesCount,
         Collection $purchaseReceiptDetails,
+        Collection $invoices,
     ): array {
-        $invoices = MonthlyInvoice::query()
-            ->whereIn('status', MonthlyInvoice::FINAL_STATUSES)
-            ->where(static function (Builder $query) use ($start, $endExclusive): void {
-                $query->where(static function (Builder $paidInPeriod) use ($start, $endExclusive): void {
-                    $paidInPeriod->where('status', MonthlyInvoice::STATUS_PAID)
-                        ->where(static function (Builder $date) use ($start, $endExclusive): void {
-                            $date->where(static function (Builder $byPaidDate) use ($start, $endExclusive): void {
-                                $byPaidDate->whereNotNull('paid_date')
-                                    ->where('paid_date', '>=', $start)
-                                    ->where('paid_date', '<', $endExclusive);
-                            })->orWhere(static function (Builder $fallback) use ($start, $endExclusive): void {
-                                $fallback->whereNull('paid_date')
-                                    ->where('paid_at', '>=', $start)
-                                    ->where('paid_at', '<', $endExclusive);
-                            });
-                        });
-                })->orWhere(static function (Builder $receivable) use ($endExclusive): void {
-                    $receivable->where('issue_date', '<', $endExclusive)
-                        ->where(static function (Builder $unpaidAtEnd) use ($endExclusive): void {
-                            $unpaidAtEnd->whereIn('status', MonthlyInvoice::RECEIVABLE_STATUSES)
-                                ->orWhere(static function (Builder $paidAfter) use ($endExclusive): void {
-                                    $paidAfter->where('status', MonthlyInvoice::STATUS_PAID)
-                                        ->where(static function (Builder $date) use ($endExclusive): void {
-                                            $date->where(static function (Builder $byPaidDate) use ($endExclusive): void {
-                                                $byPaidDate->whereNotNull('paid_date')
-                                                    ->where('paid_date', '>=', $endExclusive);
-                                            })->orWhere(static function (Builder $fallback) use ($endExclusive): void {
-                                                $fallback->whereNull('paid_date')
-                                                    ->where('paid_at', '>=', $endExclusive);
-                                            });
-                                        });
-                                });
-                        });
-                });
-            })
-            ->get(['id', 'status', 'issue_date', 'paid_date', 'paid_at', 'paid_amount', 'total_amount', 'issued_at', 'audit_trail']);
-
         $cashInTotal = 0.0;
         $cashInCount = 0;
         $receivablesTotal = 0.0;
