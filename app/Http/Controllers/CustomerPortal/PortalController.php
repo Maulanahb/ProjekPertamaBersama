@@ -402,6 +402,7 @@ class PortalController extends Controller
         $draftIntakes = OrderIntake::query()
             ->where('customer_id', $customer->id)
             ->where('status', 'customer_draft')
+            ->latest('created_at')
             ->latest('id')
             ->limit(5)
             ->get(['id', 'source_type', 'external_po_number', 'delivery_date', 'original_filename', 'parsed_payload', 'created_at'])
@@ -420,8 +421,9 @@ class PortalController extends Controller
         $pendingIntakes = OrderIntake::query()
             ->where('customer_id', $customer->id)
             ->where('status', 'needs_review')
+            ->latest('created_at')
             ->latest('id')
-            ->limit(10)
+            ->limit(5)
             ->get(['id', 'source_type', 'external_po_number', 'delivery_date', 'original_filename', 'parsed_payload', 'created_at'])
             ->map(static fn (OrderIntake $it): array => [
                 'id' => $it->id,

@@ -56,6 +56,10 @@ class CustomerPortalIsolationTest extends TestCase
                 'customer_id' => $customerId, 'source_type' => 'text', 'status' => 'needs_review',
                 'external_po_number' => 'PO-'.$index,
             ]);
+            OrderIntake::query()->create([
+                'customer_id' => $customerId, 'source_type' => 'text', 'status' => 'customer_draft',
+                'external_po_number' => 'DRAFT-'.$index,
+            ])->forceFill(['created_at' => now()->subMinutes($index)])->save();
         }
 
         $this->get(route('portal.dashboard'))->assertInertia(fn (Assert $page) => $page
@@ -66,6 +70,10 @@ class CustomerPortalIsolationTest extends TestCase
             ->component('CustomerPortal/Dashboard'));
 
         $this->get(route('portal.orders.index'))->assertInertia(fn (Assert $page) => $page
+            ->has('draftIntakes', 5)->where('draftIntakes.0.external_po_number', 'DRAFT-1')
+            ->where('draftIntakes.4.external_po_number', 'DRAFT-5')
+            ->has('pendingIntakes', 5)->where('pendingIntakes.0.external_po_number', 'PO-11')
+            ->where('pendingIntakes.4.external_po_number', 'PO-7')
             ->has('orders', 11)->where('orders.0.order_number', 'SO-1'));
     }
 
