@@ -32,6 +32,21 @@ class PtMasOrderParserAndMatcherTest extends TestCase
         $this->assertSame('ikat', UnitNormalizer::normalize('Ikat '));
     }
 
+    public function test_unit_normalizer_preserves_descriptive_import_units_and_recognizes_aliases(): void
+    {
+        $this->assertSame('kg', UnitNormalizer::normalize('k g'));
+        $this->assertTrue(UnitNormalizer::isKnown('k g'));
+        $this->assertSame('pack', UnitNormalizer::normalize('  PCK  '));
+        $this->assertSame('ml', UnitNormalizer::normalize('cc'));
+        $this->assertSame('25 kg', UnitNormalizer::normalize('  25   kg  '));
+        $this->assertFalse(UnitNormalizer::isKnown('25 kg'));
+        $this->assertSame('botol merek 385 ml', UnitNormalizer::normalize("botol merek\u{00A0}385 ml"));
+        $this->assertSame('pack/500 gram', UnitNormalizer::normalize('pack/500 gram'));
+        $this->assertSame('refill merek 520 ml', UnitNormalizer::normalize('Refill Merek 520 ML'));
+        $this->assertSame('pcs', UnitNormalizer::normalize('   '));
+        $this->assertFalse(UnitNormalizer::isKnown(''));
+    }
+
     public function test_spreadsheet_parser_reads_csv_and_xlsx_with_decimal_quantities(): void
     {
         $parser = new SpreadsheetOrderParser;
@@ -142,6 +157,79 @@ class PtMasOrderParserAndMatcherTest extends TestCase
         $this->assertEquals(3.5, $result['items'][2]['quantity']);
         $this->assertSame('kg', $result['items'][2]['unit']);
         $this->assertEquals(16500.0, $result['items'][3]['po_unit_price']);
+    }
+
+    public function test_local_parser_keeps_nominal_orders_separate_from_physical_quantities_and_unit_prices(): void
+    {
+        $result = (new LocalTextOrderParser)->parse(implode("\n", [
+            '- tahu 10rb (putih)', 'wortel Rp10.000', 'daun bawang 10 ribu', 'tempe 2,5k',
+            'item Rp0', 'item -Rp10.000', 'Total Rp32.500', 'wortel 1.035 kg @ Rp 10.000', '1,035 ikat sawi',
+        ]));
+
+        $items = $result['items'];
+        $this->assertCount(8, $items);
+        $this->assertSame('tahu', $items[0]['raw_name']);
+        $this->assertStringContainsString('putih', $items[0]['notes']);
+        foreach (array_slice($items, 0, 6) as $item) {
+            $this->assertSame(0.0, $item['quantity']);
+            $this->assertSame('', $item['unit']);
+            $this->assertNull($item['po_unit_price']);
+        }
+        foreach (array_slice($items, 0, 3) as $item) {
+            $this->assertStringContainsString('Rp10.000', $item['notes']);
+        }
+        $this->assertStringContainsString('Rp2.500', $items[3]['notes']);
+        $this->assertStringContainsString('harus lebih dari Rp0', implode(' ', $result['warnings']));
+        $this->assertSame(1.035, $items[6]['quantity']);
+        $this->assertSame('kg', $items[6]['unit']);
+        $this->assertSame(10000.0, $items[6]['po_unit_price']);
+        $this->assertSame(1.035, $items[7]['quantity']);
+        $this->assertSame('ikat', $items[7]['unit']);
+    }
+
+    public function test_local_parser_keeps_invalid_quantities_and_unrecognized_units_for_review(): void
+    {
+        $result = (new LocalTextOrderParser)->parse("Wortel 1\nayam 50okg\nsawi 2 satuan-X\nWortel 0 kg\nsawi -2 ikat\n-3 btg serai\nubi -1");
+
+        $this->assertSame([1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0], array_column($result['items'], 'quantity'));
+        $this->assertSame(['', 'kg', 'satuan-x', 'kg', 'ikat', 'batang', ''], array_column($result['items'], 'unit'));
+        $this->assertStringContainsString('-2', $result['items'][4]['notes']);
+        $warnings = implode(' ', $result['warnings']);
+        $this->assertStringContainsString('Satuan belum tercantum', $warnings);
+        $this->assertStringContainsString('satuan-X', $warnings);
+        $this->assertStringContainsString('harus lebih dari 0', $warnings);
+    }
+
+    public function test_gemini_flags_nominals_unknown_units_and_invalid_quantities_without_changing_decimal_weights(): void
+    {
+        Http::preventStrayRequests();
+        config(['services.ai.provider' => 'gemini', 'services.gemini.api_key' => 'fake']);
+        $items = [
+            ['raw_name' => 'tahu', 'quantity' => 10, 'unit' => 'pcs', 'po_unit_price' => 1500],
+            ['raw_name' => 'wortel', 'quantity' => 10000, 'unit' => 'kg'],
+            ['raw_name' => 'tahu', 'quantity' => 10, 'unit' => 'pcs'],
+            ['raw_name' => 'sawi', 'quantity' => -2, 'unit' => 'ikat'],
+            ['raw_name' => 'bayam', 'quantity' => 2, 'unit' => 'satuan-X'],
+            ['raw_name' => 'ubi', 'quantity' => '1.035', 'unit' => 'kg', 'po_unit_price' => 10000],
+            ['raw_name' => 'beras', 'quantity' => '1,035', 'unit' => 'kg'],
+        ];
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::response([
+            'candidates' => [['content' => ['parts' => [['text' => json_encode(['items' => $items])]]]]],
+        ])]);
+
+        $text = "- tahu 10 pcs @ Rp1.500\n- wortel Rp10.000\n- tahu 10rb\n- sawi -2 ikat\n- bayam 2 satuan-X\n- ubi 1.035 kg @ Rp10.000\n- beras 1,035 kg";
+        $result = app(GeminiOrderParser::class)->parse('text', null, $text, null);
+
+        $this->assertNotNull($result);
+        $this->assertSame([10.0, 0.0, 0.0, 0.0, 2.0, 1.035, 1.035], array_column($result['items'], 'quantity'));
+        $this->assertSame(['pcs', '', '', 'ikat', 'satuan-x', 'kg', 'kg'], array_column($result['items'], 'unit'));
+        $this->assertSame(1500.0, $result['items'][0]['po_unit_price']);
+        $this->assertStringContainsString('Pesanan nominal Rp10.000', $result['items'][1]['notes']);
+        $this->assertStringContainsString('Rp10.000', $result['items'][2]['notes']);
+        $this->assertSame(10000.0, $result['items'][5]['po_unit_price']);
+        $warnings = implode(' ', $result['warnings']);
+        $this->assertStringContainsString('nominal rupiah', $warnings);
+        $this->assertStringContainsString('satuan-X', $warnings);
     }
 
     public function test_matcher_disambiguates_multi_unit_item_uses_alias_and_flags_price_discrepancy(): void

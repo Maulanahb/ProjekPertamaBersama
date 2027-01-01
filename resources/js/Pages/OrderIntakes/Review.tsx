@@ -13,7 +13,7 @@ import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { getOrderIntakeStatus } from '@/lib/statuses';
 import { formatSourceType } from '@/lib/statuses';
-import { formatCompactDate, formatRupiah } from '@/lib/units';
+import { formatCompactDate, formatRupiah, isKnownContractUnit, normalizeContractUnit, parseLocaleDecimal } from '@/lib/units';
 import { useFormDraft } from '@/lib/useFormDraft';
 import type { CatalogSkuOption, MatchedIntakeItem } from '@/types/ptmas';
 
@@ -71,6 +71,12 @@ interface EditableRow {
 
 function draftRows(rows: EditableRow[]) {
     return rows.map(({ unit_sell_price, price_discrepancy, ...editable }) => editable);
+}
+
+function parseQuantity(value: string): number {
+    const clean = value.trim();
+    if (!/^(?:\d+(?:[.,]\d{1,3})?|[.,]\d{1,3}|\d{1,3}(?:\.\d{3})+(?:,\d{1,3})?)$/.test(clean)) return 0;
+    return parseLocaleDecimal(clean);
 }
 
 export default function OrderIntakeReview({ intake, matchedItems, catalog: originalCatalog, periodPricing, geminiEnabled, canAddContractIngredient }: Props) {
@@ -139,9 +145,24 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
         : !gemini.data.raw_text.trim() ? 'Tempel pesan WhatsApp terlebih dahulu.' : '');
     const ingredientReason = busyReason || (!orderDate ? 'Isi tanggal PO terlebih dahulu.'
         : priceError || (fallback ? 'Terbitkan periode harga untuk tanggal PO ini sebelum menambah bahan baku.' : ''));
+    const catalogUnits = useMemo(() => new Set(catalog.map(sku => normalizeContractUnit(sku.unit))), [catalog]);
+    const unitIssues = rows.map(row => {
+        const unit = normalizeContractUnit(row.unit);
+        if (!unit) return 'Lengkapi satuan';
+        if (!row.ingredient_id) {
+            return isKnownContractUnit(unit) || catalogUnits.has(unit) ? '' : 'Satuan belum dikenali';
+        }
+        const sku = catalogById.get(row.ingredient_id);
+        const contract = periodPricing ? priceList[row.ingredient_id] : null;
+        if (!sku || normalizeContractUnit(sku.unit) !== unit) return 'Periksa satuan katalog';
+        return contract && normalizeContractUnit(contract.unit) !== unit ? 'Periksa satuan kontrak' : '';
+    });
+    const quantities = rows.map(row => parseQuantity(row.quantity));
     const approvalReason = busyReason || (!rows.length ? 'Tambahkan minimal satu baris barang.'
         : !orderDate ? 'Isi tanggal PO terlebih dahulu.'
         : rows.some(row => !row.ingredient_id) ? 'Cocokkan semua barang dengan katalog.'
+        : unitIssues.some(Boolean) ? 'Sesuaikan satuan dengan katalog dan kontrak.'
+        : quantities.some(qty => qty <= 0) ? 'Isi jumlah positif dengan maksimal tiga angka desimal.'
         : periodPricing && rows.some(row => row.ingredient_id && !priceList[row.ingredient_id])
             ? priceError || 'Pastikan setiap barang memiliki harga terbit untuk tanggal PO ini.' : '');
 
@@ -237,15 +258,8 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
         setRows((prev) => prev.filter((_, i) => i !== index));
     };
 
-    const totalEstimate = useMemo(
-        () =>
-            rows.reduce((sum, r) => {
-                const qty = parseFloat(r.quantity) || 0;
-                const price = parseFloat(r.unit_sell_price) || 0;
-                return sum + qty * price;
-            }, 0),
-        [rows],
-    );
+    const totalEstimate = rows.reduce((sum, row, idx) =>
+        sum + quantities[idx] * (parseFloat(row.unit_sell_price) || 0), 0);
 
     const discrepancyCount = useMemo(() => rows.filter((r) => r.price_discrepancy).length, [rows]);
 
@@ -262,11 +276,11 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                 confirmed_price_source: fallback?.source ?? null,
                 delivery_date: deliveryDate,
                 notes: notes || null,
-                items: rows.map((r) => ({
+                items: rows.map((r, idx) => ({
                     raw_name: r.raw_name.trim() || (r.ingredient_id && catalogById.get(r.ingredient_id)?.name) || '',
                     ingredient_id: r.ingredient_id,
                     unit: r.unit,
-                    quantity: parseFloat(r.quantity) || 0,
+                    quantity: quantities[idx],
                     po_unit_price: r.po_unit_price,
                     unit_sell_price: parseFloat(r.unit_sell_price) || 0,
                     notes: r.notes || null,
@@ -297,12 +311,12 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
     const [editing, setEditing] = useState<number | null>(null);
     const [onlyIssues, setOnlyIssues] = useState(false);
     const ingredient = useForm({ name: '', category: '', unit: '', selling_price: '', order_date: '' });
-    const issues = rows.map(row => {
-        if (!row.ingredient_id) return 'Belum terpetakan';
+    const issues = rows.map((row, idx) => {
+        if (!row.ingredient_id) return unitIssues[idx] ? `Belum terpetakan · ${unitIssues[idx]}` : 'Belum terpetakan';
+        if (unitIssues[idx]) return unitIssues[idx];
         const sku = catalogById.get(row.ingredient_id);
-        if (!sku || !row.unit || sku.unit.toLowerCase() !== row.unit.trim().toLowerCase()) return 'Periksa satuan';
-        if (periodPricing ? !priceList[row.ingredient_id] : !sku.contract_price) return 'Harga belum tersedia';
-        if (!(Number(row.quantity) > 0)) return 'Periksa jumlah';
+        if (periodPricing ? !priceList[row.ingredient_id] : !sku?.contract_price) return 'Harga belum tersedia';
+        if (quantities[idx] <= 0) return 'Periksa jumlah';
         return row.price_discrepancy ? 'Harga PO berbeda' : '';
     });
     const issueCount = issues.filter(Boolean).length;
@@ -644,9 +658,9 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                             </td>
                                             <td className="px-2.5 py-2.5 align-top">
                                                 <input readOnly={isLocked} aria-label={`Jumlah baris ${idx + 1}`}
-                                                    type="number"
-                                                    step="0.001"
-                                                    min="0.001"
+                                                    type="text"
+                                                    inputMode="decimal"
+                                                    aria-invalid={!isLocked && quantities[idx] <= 0}
                                                     value={row.quantity}
                                                     onChange={(e) => updateRow(idx, 'quantity', e.target.value)}
                                                     className="w-full focus-visible:ring-2 focus-visible:ring-primary rounded border border-line px-2 py-1 text-right font-mono text-xs tabular-nums"
@@ -656,6 +670,7 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                                             <td className="px-2.5 py-2.5 align-top">
                                                 <input readOnly={isLocked} aria-label={`Satuan baris ${idx + 1}`}
                                                     type="text"
+                                                    aria-invalid={!isLocked && !!unitIssues[idx]}
                                                     value={row.unit}
                                                     onChange={(e) => updateRow(idx, 'unit', e.target.value)}
                                                     className="w-full focus-visible:ring-2 focus-visible:ring-primary rounded border border-line px-2 py-1 font-mono text-xs"
