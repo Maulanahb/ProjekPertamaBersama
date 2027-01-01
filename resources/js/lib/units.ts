@@ -261,6 +261,24 @@ export function formatPeriodMonth(value: string | null | undefined): string {
     return raw;
 }
 
+export function parseLocaleDecimal(raw: string | number | null | undefined): number {
+    if (typeof raw === 'number') {
+        return Number.isFinite(raw) ? raw : 0;
+    }
+    const clean = String(raw ?? '').trim().replace(/\s+/g, '');
+    if (!clean) {
+        return 0;
+    }
+    if (/^\d{1,3}(?:\.\d{3})+,\d+$/.test(clean) || /^\d{1,3}(?:\.\d{3}){2,}$/.test(clean)) {
+        const normalized = clean.replace(/\./g, '').replace(',', '.');
+        const parsed = Number(normalized);
+        return Number.isFinite(parsed) ? parsed : 0;
+    }
+    const normalized = clean.replace(',', '.');
+    const parsed = Number(normalized);
+    return Number.isFinite(parsed) ? parsed : 0;
+}
+
 export function daysOverdue(
     dateStr: string | null | undefined,
     todayStr?: string,

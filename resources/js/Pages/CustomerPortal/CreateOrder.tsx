@@ -1,27 +1,44 @@
-import { DateInput } from '@/Components/Forms/FormInputs';
+import { DateInput, RequiredFieldsLegend } from '@/Components/Forms/FormInputs';
 import { useForm, usePage } from '@inertiajs/react';
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
+import AppLink from '@/Components/Navigation/AppLink';
 import Button from '@/Components/Ui/Button';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { formatSourceType } from '@/lib/statuses';
 import { formatCompactDate } from '@/lib/units';
+import { useFormDraft } from '@/lib/useFormDraft';
+
+interface PortalDraftIntakeRow {
+    id: number;
+    source_type: string;
+    parser_engine?: string | null;
+    external_po_number: string | null;
+    delivery_date: string | null;
+    original_filename: string | null;
+    items_count: number;
+    created_at?: string | null;
+    updated_at?: string | null;
+}
 
 interface Props {
     poNumber: string;
     today?: string;
+    draftIntakes?: PortalDraftIntakeRow[];
     customer: {
         id: number;
         name: string;
         city?: string | null;
+        nota_categories?: string[] | null;
         preferred_intake_channel: string;
     };
 }
 
 type OrderTab = 'file' | 'text';
 
-export default function CustomerCreateOrder({ poNumber, today, customer }: Props) {
+export default function CustomerCreateOrder({ poNumber, today, draftIntakes = [], customer }: Props) {
     const { errors } = usePage().props;
     const todayIso = today || new Date().toISOString().slice(0, 10);
     const defaultTab: OrderTab =
@@ -32,15 +49,87 @@ export default function CustomerCreateOrder({ poNumber, today, customer }: Props
     const intakeForm = useForm<{
         source_type: string;
         delivery_date: string;
+        nota_category: string;
         raw_text: string;
         file: File | null;
         notes: string;
     }>({
         source_type: defaultTab === 'text' ? 'text' : 'excel',
         delivery_date: defaultDeliveryDate,
+        nota_category: '',
         raw_text: '',
         file: null,
         notes: '',
+    });
+
+    const draftData = useMemo(
+        () => ({
+            tab,
+            source_type: intakeForm.data.source_type,
+            delivery_date: intakeForm.data.delivery_date,
+            nota_category: intakeForm.data.nota_category,
+            raw_text: intakeForm.data.raw_text,
+            notes: intakeForm.data.notes,
+        }),
+        [
+            tab,
+            intakeForm.data.source_type,
+            intakeForm.data.delivery_date,
+            intakeForm.data.nota_category,
+            intakeForm.data.raw_text,
+            intakeForm.data.notes,
+        ],
+    );
+
+    const isOrderDirty = Boolean(
+        intakeForm.data.delivery_date ||
+            deliveryDate ||
+            intakeForm.data.nota_category.trim() ||
+            intakeForm.data.raw_text.trim() ||
+            intakeForm.data.file ||
+            intakeForm.data.notes.trim(),
+    );
+
+    const { clearDraft, notice: draftNotice } = useFormDraft({
+        key: `portal-order:create:customer:${customer.id}`,
+        data: draftData,
+        dirty: isOrderDirty,
+        hasFiles: true,
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object') {
+                return;
+            }
+            const restoredTab: OrderTab = saved.tab === 'text' ? 'text' : 'file';
+            const restoredDate = typeof saved.delivery_date === 'string' ? saved.delivery_date : '';
+            setTab(restoredTab);
+            setDeliveryDate(restoredDate);
+            intakeForm.setData((prev) => ({
+                ...prev,
+                source_type:
+                    typeof saved.source_type === 'string' && saved.source_type
+                        ? saved.source_type
+                        : restoredTab === 'text'
+                          ? 'text'
+                          : 'excel',
+                delivery_date: restoredDate,
+                nota_category: typeof saved.nota_category === 'string' ? saved.nota_category : '',
+                raw_text: typeof saved.raw_text === 'string' ? saved.raw_text : '',
+                notes: typeof saved.notes === 'string' ? saved.notes : '',
+                file: null,
+            }));
+        },
+        onDiscard: () => {
+            setTab(defaultTab);
+            setDeliveryDate(defaultDeliveryDate);
+            intakeForm.setData({
+                source_type: defaultTab === 'text' ? 'text' : 'excel',
+                delivery_date: defaultDeliveryDate,
+                nota_category: '',
+                raw_text: '',
+                file: null,
+                notes: '',
+            });
+        },
     });
 
     const syncDeliveryDate = (iso: string) => {
@@ -55,30 +144,49 @@ export default function CustomerCreateOrder({ poNumber, today, customer }: Props
     const handleSubmitIntake = (e: FormEvent) => {
         e.preventDefault();
         if (!isIntakeValid || intakeForm.processing) return;
-        intakeForm.post('/portal/orders/intake', { forceFormData: true });
+        intakeForm.transform((data) => ({
+            ...data,
+        }));
+        intakeForm.post('/portal/orders/intake', {
+            forceFormData: true,
+            onSuccess: (page) => {
+                const flash = (page.props as { flash?: { error?: string } }).flash;
+                if (!flash?.error) {
+                    clearDraft();
+                }
+            },
+        });
     };
 
     const intakeSubmit = (
-        <div className="flex flex-wrap items-center justify-end gap-3">
-            {!isIntakeValid && (
-                <p id="intake-requirements" className="text-sm text-muted">
-                    {!hasIntakeContent
-                        ? tab === 'file'
-                            ? 'Pilih berkas PO untuk melanjutkan.'
-                            : 'Tempel teks pesanan untuk melanjutkan.'
-                        : !intakeForm.data.delivery_date
-                          ? 'Pilih tanggal kirim untuk melanjutkan.'
-                          : `Tanggal kirim minimal hari ini (${formatCompactDate(todayIso)}).`}
-                </p>
-            )}
-            <Button
-                type="submit"
-                disabled={!isIntakeValid || intakeForm.processing}
-                aria-describedby={!isIntakeValid ? 'intake-requirements' : undefined}
-            >
-                <Icon name="search" className="h-4 w-4" />
-                {intakeForm.processing ? 'Membaca PO...' : 'Baca dan Periksa PO'}
-            </Button>
+        <div className="space-y-2 border-t border-line pt-4">
+            <p className="text-xs font-semibold text-ink">3. Lanjut Periksa rincian pesanan</p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                {!isIntakeValid ? (
+                    <p id="intake-requirements" role="status" className="text-xs font-medium text-amber-800">
+                        {!hasIntakeContent
+                            ? tab === 'file'
+                                ? 'Pilih berkas PO (.xlsx, .pdf, .jpg, .png, atau .csv) terlebih dahulu.'
+                                : 'Tempel daftar pesanan WhatsApp pada kolom teks terlebih dahulu.'
+                            : !intakeForm.data.delivery_date
+                              ? 'Isi Tanggal Kirim terlebih dahulu.'
+                              : `Tanggal kirim minimal hari ini (${formatCompactDate(todayIso)}).`}
+                    </p>
+                ) : (
+                    <p className="text-xs text-muted">
+                        Setelah dibaca, Anda dapat memeriksa dan memperbaiki tabel item sebelum dikirim ke Admin PT MAS.
+                    </p>
+                )}
+                <Button
+                    type="submit"
+                    disabled={!isIntakeValid || intakeForm.processing}
+                    aria-describedby={!isIntakeValid ? 'intake-requirements' : undefined}
+                    className="cursor-pointer"
+                >
+                    <Icon name="search" className="h-4 w-4" />
+                    {intakeForm.processing ? 'Membaca PO...' : 'Baca dan Periksa PO'}
+                </Button>
+            </div>
         </div>
     );
 
@@ -87,86 +195,165 @@ export default function CustomerCreateOrder({ poNumber, today, customer }: Props
             <PageHeader
                 eyebrow={`Portal ${customer.name}`}
                 title="Kirim Pesanan Bahan Makanan"
-                subtitle="Unggah dokumen PO atau tempel daftar pesanan dari WhatsApp."
+                subtitle="Unggah dokumen PO atau tempel daftar pesanan WhatsApp — tanpa integrasi rumit."
             />
 
-            <div className="mb-4">
+            <div className="mb-4 space-y-3">
                 <ErrorSummary errors={{ ...errors, ...intakeForm.errors }} />
+                {draftNotice}
             </div>
 
-            <p className="mb-3 text-lg font-semibold">Tanggal pesanan · {formatCompactDate(todayIso)}</p>
-            <div className="mb-5 grid gap-2 sm:grid-cols-2">
+            {draftIntakes.length > 0 && (
+                <section
+                    aria-labelledby="draft-po-heading"
+                    className="mb-5 rounded-card border border-emerald-200/90 bg-emerald-50/35 p-4 shadow-card"
+                >
+                    <div className="mb-1.5 flex items-center gap-2 text-xs font-semibold text-primary-dark">
+                        <Icon name="pencil" className="h-4 w-4 text-primary" />
+                        <h2 id="draft-po-heading">{`Draf PO Belum Dikirim (${draftIntakes.length})`}</h2>
+                    </div>
+                    <p className="mb-3 text-xs text-primary-dark/80">
+                        Hasil bacaan PO yang belum dikonfirmasi tersimpan otomatis. Lanjutkan pemeriksaan agar PO masuk ke antrean Admin PT MAS.
+                    </p>
+                    <div className="grid gap-2">
+                        {draftIntakes.map((it, index) => (
+                            <AppLink
+                                key={it.id}
+                                href={route('portal.intakes.review', it.id)}
+                                routeName="portal.intakes.review"
+                                className="bento-interactive flex min-h-10 flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5 text-xs shadow-card hover:border-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
+                            >
+                                <span className="grid size-7 shrink-0 place-items-center rounded-full bg-emerald-100 font-bold tabular-nums text-emerald-900">
+                                    {index + 1}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                    <span className="break-all font-semibold tabular-nums text-ink">{it.external_po_number || `Draf #${it.id}`}</span>
+                                    <span className="ml-2 break-words text-muted [overflow-wrap:anywhere]">
+                                        {`${it.original_filename || formatSourceType(it.source_type)} · ${it.items_count} item`}
+                                    </span>
+                                </div>
+                                {index === 0 && <span className="hidden text-xs font-semibold text-emerald-800 sm:inline">Terbaru</span>}
+                                <span className="shrink-0 font-semibold text-primary-dark">Lanjutkan Draf</span>
+                            </AppLink>
+                        ))}
+                    </div>
+                </section>
+            )}
+
+            {/* Ringkasan 3 Langkah Kirim Pesanan RS */}
+            <nav aria-label="Tahapan kirim pesanan" className="bento-card mb-5 px-4 py-3">
+                <ol className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+                    <li aria-current="step" className="inline-flex items-center gap-2 font-semibold text-primary">
+                        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">1</span>
+                        <span>Pilih Cara Kirim PO</span>
+                    </li>
+                    <li className="inline-flex items-center gap-2 font-medium text-ink">
+                        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-line bg-surface-low text-xs font-semibold text-muted">2</span>
+                        <span>Isi Jadwal Kirim &amp; Sumber Pesanan</span>
+                    </li>
+                    <li className="inline-flex items-center gap-2 text-muted">
+                        <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-line bg-surface-low text-xs font-semibold text-muted">3</span>
+                        <span>Lanjut Periksa rincian pesanan</span>
+                    </li>
+                </ol>
+            </nav>
+
+            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">
+                <h2 className="flex items-center gap-2 text-base font-semibold text-ink">
+                    <span className="grid size-7 place-items-center rounded-full bg-blue-700 text-sm text-white">1</span>
+                    Pilih cara kirim PO
+                </h2>
+                <div className="flex items-center gap-2.5 rounded-lg bg-blue-50 px-3 py-2 text-blue-950 ring-1 ring-inset ring-blue-200">
+                    <Icon name="calendar" className="size-5 shrink-0 text-blue-700" />
+                    <span className="text-sm text-blue-900">Tanggal pesanan</span>
+                    <time dateTime={todayIso} className="ml-auto whitespace-nowrap border-l border-blue-200 pl-2.5 text-sm font-bold tabular-nums sm:text-base">
+                        {formatCompactDate(todayIso)}
+                    </time>
+                </div>
+            </div>
+            <div className="mb-5 grid gap-3 sm:grid-cols-2">
                 {[
-                    { key: 'file' as OrderTab, label: 'Unggah Berkas PO', sub: 'PDF · Foto · Excel · CSV', icon: 'inbox' },
-                    { key: 'text' as OrderTab, label: 'Tempel Teks WA', sub: 'Tempel teks catatan belanja', icon: 'file' },
-                ].map((item) => (
-                    <button
-                        key={item.key}
-                        type="button"
-                        aria-pressed={tab === item.key}
-                        onClick={() => {
-                            setTab(item.key);
-                            if (tab === 'file' && item.key !== 'file' && item.key !== 'text') {
-                                intakeForm.setData('file', null);
-                            }
-                            if (item.key === 'text') {
-                                intakeForm.setData({ ...intakeForm.data, source_type: 'text', file: null });
-                            }
-                            if (item.key === 'file') {
-                                intakeForm.setData({
-                                    ...intakeForm.data,
-                                    source_type: intakeForm.data.source_type === 'text' ? 'excel' : intakeForm.data.source_type,
-                                    raw_text: '',
-                                });
-                            }
-                        }}
-                        className={`min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-xl border p-3.5 text-left transition ${
-                            tab === item.key
-                                ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600'
-                                : 'border-line bg-white hover:bg-slate-50'
-                        }`}
-                    >
-                        <div className="flex items-center gap-2">
-                            <Icon name={item.icon} className={`h-4 w-4 ${tab === item.key ? 'text-blue-700' : 'text-slate-500'}`} />
-                            <span className="text-sm font-bold text-ink">{item.label}</span>
-                        </div>
-                        <p className="mt-1 text-xs text-muted">{item.sub}</p>
-                    </button>
-                ))}
+                    { key: 'file' as OrderTab, label: 'Unggah Berkas PO', sub: 'Excel · PDF · Foto · CSV', icon: 'inbox' },
+                    { key: 'text' as OrderTab, label: 'Tempel Teks WA', sub: 'Salin & tempel daftar pesanan WhatsApp', icon: 'file' },
+                ].map((item) => {
+                    const isSelected = tab === item.key;
+                    return (
+                        <button
+                            key={item.key}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => {
+                                setTab(item.key);
+                                if (item.key === 'text') {
+                                    intakeForm.setData({ ...intakeForm.data, source_type: 'text', file: null });
+                                } else {
+                                    intakeForm.setData({
+                                        ...intakeForm.data,
+                                        source_type: intakeForm.data.source_type === 'text' ? 'excel' : intakeForm.data.source_type,
+                                        raw_text: '',
+                                    });
+                                }
+                            }}
+                            className={`bento-interactive min-h-14 cursor-pointer rounded-card border p-4 text-left shadow-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 focus-visible:ring-offset-2 ${
+                                isSelected
+                                    ? 'border-primary/50 bg-primary-soft/45 ring-2 ring-primary/10'
+                                    : 'border-line bg-white hover:border-outline'
+                            }`}
+                        >
+                            <div className="flex items-center gap-2.5">
+                                <span
+                                    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg ${
+                                        isSelected ? 'bg-primary text-white' : 'bg-surface-low text-muted'
+                                    }`}
+                                >
+                                    <Icon name={item.icon} className="h-4 w-4" />
+                                </span>
+                                <span className="text-sm font-semibold text-ink">{item.label}</span>
+                            </div>
+                            <p className="mt-1.5 pl-[42px] text-xs text-muted">{item.sub}</p>
+                        </button>
+                    );
+                })}
             </div>
 
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold text-ink">2. Isi Jadwal Kirim &amp; Sumber Pesanan</p>
+                <RequiredFieldsLegend />
+            </div>
             {tab === 'file' && (
-                <form onSubmit={handleSubmitIntake} className="rounded-xl border border-line bg-white p-6 space-y-4">
+                <form onSubmit={handleSubmitIntake} className="bento-card space-y-4 p-5 sm:p-6">
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div>
                             <label htmlFor="file-po-number" className="mb-1 block text-base font-semibold text-ink">Nomor PO otomatis</label>
-                            <input id="file-po-number" readOnly value={poNumber} className="w-full rounded-lg border-line bg-slate-50 font-mono text-sm" />
+                            <input id="file-po-number" readOnly value={poNumber} className="w-full rounded-lg border border-outline bg-slate-50 font-mono text-sm" />
                         </div>
                         <div>
                             <label htmlFor="file-date" className="mb-1 block text-base font-semibold text-ink">
-                                Tanggal Kirim *
+                                Tanggal Kirim{' '}
+                                <span aria-hidden="true" className="text-danger-text">*</span>
+                                <span className="sr-only"> (wajib diisi)</span>
                             </label>
                             <DateInput id="file-date" required min={todayIso}
                                 value={deliveryDate}
                                 onChange={syncDeliveryDate}
-                                className="w-full rounded-lg border border-line px-3 py-2 text-sm"
+                                className="w-full rounded-lg border border-outline px-3 py-2 text-sm"
                             />
                         </div>
                     </div>
                     <div>
-                        <span className="mb-1 block text-base font-semibold text-ink">Unggah Berkas PO (.pdf, .xlsx, .csv, .jpg, .png)</span>
-                        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-3 focus-within:ring-2 focus-within:ring-primary">
-                            <label
-                                htmlFor="po-file"
-                                className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-100"
-                            >
-                                <Icon name="inbox" className="h-3.5 w-3.5" />
-                                Pilih Berkas PO
-                            </label>
+                        <span id="po-file-label" className="mb-1 block text-base font-semibold text-ink">
+                            Unggah Berkas PO (.pdf, .xlsx, .csv, .jpg, .png){' '}
+                            <span aria-hidden="true" className="text-danger-text">*</span>
+                            <span className="sr-only"> (wajib diisi)</span>
+                        </span>
+                        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-outline bg-slate-50 px-3 py-3 focus-within:ring-2 focus-within:ring-primary">
                             <input
                                 id="po-file"
                                 type="file"
-                                className="sr-only"
+                                required
+                                aria-required="true"
+                                aria-labelledby="po-file-label po-file-trigger"
+                                className="peer sr-only"
                                 accept=".pdf,.xlsx,.xls,.csv,.jpg,.jpeg,.png,.webp"
                                 onChange={(e) => {
                                     const f = e.target.files?.[0] ?? null;
@@ -187,6 +374,14 @@ export default function CustomerCreateOrder({ poNumber, today, customer }: Props
                                     });
                                 }}
                             />
+                            <label
+                                id="po-file-trigger"
+                                htmlFor="po-file"
+                                className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-outline bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-100 peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2"
+                            >
+                                <Icon name="inbox" className="h-3.5 w-3.5" />
+                                Pilih Berkas PO
+                            </label>
                             <span role="status" className="min-w-0 break-all text-xs text-muted">
                                 {intakeForm.data.file?.name || 'Belum ada berkas dipilih'}
                             </span>
@@ -197,37 +392,45 @@ export default function CustomerCreateOrder({ poNumber, today, customer }: Props
             )}
 
             {tab === 'text' && (
-                <form onSubmit={handleSubmitIntake} className="rounded-xl border border-line bg-white p-6 space-y-4">
+                <form onSubmit={handleSubmitIntake} className="bento-card space-y-4 p-5 sm:p-6">
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div>
                             <label htmlFor="text-po-number" className="mb-1 block text-base font-semibold text-ink">Nomor PO otomatis</label>
-                            <input id="text-po-number" readOnly value={poNumber} className="w-full rounded-lg border-line bg-slate-50 font-mono text-sm" />
+                            <input id="text-po-number" readOnly value={poNumber} className="w-full rounded-lg border border-outline bg-slate-50 font-mono text-sm" />
                         </div>
                         <div>
                             <label htmlFor="text-date" className="mb-1 block text-base font-semibold text-ink">
-                                Tanggal Kirim *
+                                Tanggal Kirim{' '}
+                                <span aria-hidden="true" className="text-danger-text">*</span>
+                                <span className="sr-only"> (wajib diisi)</span>
                             </label>
                             <DateInput id="text-date" required min={todayIso}
                                 value={deliveryDate}
                                 onChange={syncDeliveryDate}
-                                className="w-full rounded-lg border border-line px-3 py-2 text-sm"
+                                className="w-full rounded-lg border border-outline px-3 py-2 text-sm"
                             />
                         </div>
                     </div>
                     <div>
-                        <label htmlFor="po-text" className="mb-1 block text-base font-semibold text-ink">Tempel Daftar Belanja / Pesan WA</label>
+                        <label htmlFor="po-text" className="mb-1 block text-base font-semibold text-ink">
+                            Tempel Daftar Belanja / Pesan WA{' '}
+                            <span aria-hidden="true" className="text-danger-text">*</span>
+                            <span className="sr-only"> (wajib diisi)</span>
+                        </label>
                         <textarea id="po-text"
                             rows={6}
                             value={intakeForm.data.raw_text}
                             onChange={(e) => intakeForm.setData('raw_text', e.target.value)}
                             placeholder={"Kirim besok pagi:\n- Ayam Dada 20 kg\n- Selada Keriting 10 ikat\n- Bawang Merah 4,5 kg"}
-                            className="w-full rounded-lg border border-line p-3 font-mono text-xs"
+                            className="w-full rounded-lg border border-outline p-3 font-mono text-xs placeholder:text-muted"
                             required
+                            aria-required="true"
                         />
                     </div>
                     {intakeSubmit}
                 </form>
             )}
+
         </ErpLayout>
     );
 }

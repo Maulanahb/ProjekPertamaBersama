@@ -1,5 +1,5 @@
 import { useForm } from '@inertiajs/react';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
 import {
     Dialog,
@@ -24,6 +24,8 @@ export default function Login({
         password: '',
     });
 
+    const emailRef = useRef<HTMLInputElement>(null);
+    const passwordRef = useRef<HTMLInputElement>(null);
     const [showPassword, setShowPassword] = useState(false);
     const [clientEmailError, setClientEmailError] = useState('');
     const [clientPasswordError, setClientPasswordError] = useState('');
@@ -56,6 +58,30 @@ export default function Login({
     const showEmailFieldError = Boolean(
         form.errors.email && form.errors.email !== bannerErrorMessage,
     );
+    const showPasswordFieldError = Boolean(
+        form.errors.password && form.errors.password !== bannerErrorMessage,
+    );
+    const emailInlineError =
+        clientEmailError || (showEmailFieldError ? form.errors.email ?? '' : '');
+    const passwordInlineError =
+        clientPasswordError ||
+        (showPasswordFieldError ? form.errors.password ?? '' : '');
+    const emailInvalid = Boolean(clientEmailError || form.errors.email);
+    const passwordInvalid = Boolean(clientPasswordError || form.errors.password);
+    const emailDescribedBy = emailInlineError
+        ? 'email-error'
+        : !googleAlert &&
+            form.errors.email &&
+            form.errors.email === bannerErrorMessage
+          ? 'login-error-banner'
+          : undefined;
+    const passwordDescribedBy = passwordInlineError
+        ? 'password-error'
+        : !googleAlert &&
+            form.errors.password &&
+            form.errors.password === bannerErrorMessage
+          ? 'login-error-banner'
+          : undefined;
 
     const hasPendingGoogleRequest = Boolean(googleAlert?.has_pending_request);
     const requestAccountUrl = googleAlert?.email
@@ -86,12 +112,25 @@ export default function Login({
         }
 
         if (nextEmailError || nextPasswordError) {
+            form.clearErrors();
             setClientEmailError(nextEmailError);
             setClientPasswordError(nextPasswordError);
+            if (nextEmailError) {
+                emailRef.current?.focus();
+            } else {
+                passwordRef.current?.focus();
+            }
             return;
         }
 
         form.post(route('login'), {
+            onError: (errors) => {
+                if (errors.email) {
+                    emailRef.current?.focus();
+                } else if (errors.password) {
+                    passwordRef.current?.focus();
+                }
+            },
             onFinish: () => {
                 form.reset('password');
             },
@@ -100,16 +139,17 @@ export default function Login({
 
     return (
         <GuestLayout
-            title="Masuk ke Sistem PT MAS"
+            login
+            title="Masuk Dasbor — PT. Manggala Areta Solusindo"
             intro={
-                <>
-                    <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
-                        Masuk ke Sistem PT MAS
+                <div>
+                    <h1 className="mt-6 font-sans text-2xl font-bold tracking-tight text-ink">
+                        Masuk Dasbor
                     </h1>
-                    <p className="mt-1 text-sm text-muted">
-                        Kirim pesanan bahan makanan, pantau pengiriman, dan unduh nota serta invoice rumah sakit.
+                    <p className="mt-1 text-balance text-sm text-muted">
+                        Portal operasional pasokan pangan dan distribusi rumah sakit.
                     </p>
-                </>
+                </div>
             }
         >
             {status && (
@@ -146,7 +186,7 @@ export default function Login({
                                             <AppLink
                                                 href={requestAccountUrl}
                                                 routeName="account-request.create"
-                                                className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:text-primary-dark hover:underline"
+                                                className="inline-flex items-center gap-1 font-semibold text-primary hover:text-primary-dark hover:underline"
                                             >
                                                 <span>
                                                     Ajukan Akun Staf untuk email
@@ -227,6 +267,7 @@ export default function Login({
             ) : (
                 bannerErrorMessage && (
                     <div
+                        id="login-error-banner"
                         className="mb-5 flex gap-3 rounded-lg border border-danger-text/20 bg-danger-bg p-3.5 text-xs text-danger-text"
                         role="alert"
                     >
@@ -246,49 +287,46 @@ export default function Login({
                 <div>
                     <label
                         htmlFor="email"
-                        className="mb-1.5 block text-label uppercase text-muted"
+                        className="mb-1.5 block text-xs font-medium text-ink"
                     >
-                        Alamat Email
+                        Email atau ID Pengguna
                     </label>
                     <div className="relative">
-                        <Icon
-                            name="mail"
-                            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
-                        />
                         <input
+                            ref={emailRef}
                             id="email"
                             type="email"
                             name="email"
                             value={form.data.email}
                             onChange={(event) => {
                                 form.setData('email', event.target.value);
+                                form.clearErrors('email');
                                 setClientEmailError('');
                             }}
                             required
                             autoFocus
                             autoComplete="email"
+                            aria-invalid={emailInvalid ? true : undefined}
+                            aria-describedby={emailDescribedBy}
                             placeholder="nama@email.com"
-                            className={`h-11 w-full pl-10 pr-4 text-body ${
-                                clientEmailError || showEmailFieldError
+                            className={`h-11 w-full rounded-[10px] border bg-white pl-3.5 pr-11 text-sm text-ink placeholder:text-muted/80 transition-colors duration-150 focus:bg-white focus:outline-none focus:ring-2 ${
+                                emailInvalid
                                     ? 'border-danger-text focus:border-danger-text focus:ring-danger-text/20'
-                                    : ''
+                                    : 'border-line focus:border-secondary focus:ring-secondary/20'
                             }`}
                         />
+                        <Icon
+                            name="mail"
+                            className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+                        />
                     </div>
-                    {clientEmailError && (
+                    {emailInlineError && (
                         <p
+                            id="email-error"
                             className="mt-1.5 text-xs font-medium text-danger-text"
                             role="alert"
                         >
-                            {clientEmailError}
-                        </p>
-                    )}
-                    {showEmailFieldError && form.errors.email && (
-                        <p
-                            className="mt-1.5 text-xs font-medium text-danger-text"
-                            role="alert"
-                        >
-                            {form.errors.email}
+                            {emailInlineError}
                         </p>
                     )}
                 </div>
@@ -296,37 +334,37 @@ export default function Login({
                 <div>
                     <label
                         htmlFor="password"
-                        className="mb-1.5 block text-label uppercase text-muted"
+                        className="mb-1.5 block text-xs font-medium text-ink"
                     >
                         Kata Sandi
                     </label>
                     <div className="relative">
-                        <Icon
-                            name="key"
-                            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
-                        />
                         <input
+                            ref={passwordRef}
                             id="password"
                             name="password"
                             type={showPassword ? 'text' : 'password'}
                             value={form.data.password}
                             onChange={(event) => {
                                 form.setData('password', event.target.value);
+                                form.clearErrors('password');
                                 setClientPasswordError('');
                             }}
                             required
                             autoComplete="current-password"
-                            placeholder="••••••••"
-                            className={`h-11 w-full pl-10 pr-11 text-body ${
-                                clientPasswordError || form.errors.password
+                            aria-invalid={passwordInvalid ? true : undefined}
+                            aria-describedby={passwordDescribedBy}
+                            placeholder="Minimal 8 karakter"
+                            className={`h-11 w-full rounded-[10px] border bg-white pl-3.5 pr-11 text-sm text-ink placeholder:text-muted/80 transition-colors duration-150 focus:bg-white focus:outline-none focus:ring-2 ${
+                                passwordInvalid
                                     ? 'border-danger-text focus:border-danger-text focus:ring-danger-text/20'
-                                    : ''
+                                    : 'border-line focus:border-secondary focus:ring-secondary/20'
                             }`}
                         />
                         <button
                             type="button"
                             onClick={() => setShowPassword((prev) => !prev)}
-                            className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-r-lg text-slate-500 hover:text-slate-700"
+                            className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-r-[10px] text-muted hover:text-ink"
                             aria-label={
                                 showPassword
                                     ? 'Sembunyikan kata sandi'
@@ -339,61 +377,50 @@ export default function Login({
                             />
                         </button>
                     </div>
-                    {clientPasswordError && (
+                    {passwordInlineError && (
                         <p
+                            id="password-error"
                             className="mt-1.5 text-xs font-medium text-danger-text"
                             role="alert"
                         >
-                            {clientPasswordError}
+                            {passwordInlineError}
                         </p>
                     )}
-                    {form.errors.password &&
-                        form.errors.password !== bannerErrorMessage && (
-                            <p
-                                className="mt-1.5 text-xs font-medium text-danger-text"
-                                role="alert"
-                            >
-                                {form.errors.password}
-                            </p>
-                        )}
                 </div>
 
-                {canResetPassword && (
-                    <div className="flex items-center justify-end">
+                <div className="flex items-center justify-between pt-2">
+                    {canResetPassword ? (
                         <AppLink
                             href={route('password.request')}
                             routeName="password.request"
-                            className="inline-flex min-h-[44px] items-center px-1 text-xs font-semibold text-blue-700 hover:text-primary-dark"
+                            className="inline-flex min-h-[44px] items-center text-xs font-medium text-muted hover:text-primary hover:underline"
                         >
                             Lupa Kata Sandi?
                         </AppLink>
-                    </div>
-                )}
+                    ) : (
+                        <span />
+                    )}
 
-                <button
-                    type="submit"
-                    disabled={form.processing}
-                    className={`flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-primary text-sm font-semibold text-white shadow-sm transition hover:bg-primary-dark active:scale-[0.99] ${
-                        form.processing
-                            ? 'pointer-events-none cursor-wait opacity-75'
-                            : ''
-                    }`}
-                >
-                    {form.processing ? (
-                        <>
+                    <button
+                        type="submit"
+                        disabled={form.processing}
+                        aria-label={form.processing ? 'Memproses Masuk...' : 'Masuk ke Sistem'}
+                        className={`flex h-11 w-12 items-center justify-center rounded-[10px] bg-[#3864a3] text-white shadow-sm transition-colors duration-150 hover:bg-[#284d84] active:scale-[0.98] ${
+                            form.processing
+                                ? 'pointer-events-none cursor-wait opacity-75'
+                                : ''
+                        }`}
+                    >
+                        {form.processing ? (
                             <Icon
                                 name="loader"
                                 className="h-4 w-4 shrink-0 animate-spin text-white"
                             />
-                            <span>Memproses Masuk...</span>
-                        </>
-                    ) : (
-                        <>
-                            <span>Masuk ke Sistem</span>
+                        ) : (
                             <Icon name="arrow" className="h-4 w-4" />
-                        </>
-                    )}
-                </button>
+                        )}
+                    </button>
+                </div>
 
                 <div className="relative my-4 flex items-center justify-center">
                     <div className="w-full border-t border-line" />
@@ -405,7 +432,7 @@ export default function Login({
                 {/* Tombol Google Socialite SSO: wajib full browser navigation (<a>) */}
                 <a
                     href={route('auth.google')}
-                    className="flex h-11 w-full items-center justify-center gap-2.5 rounded-lg border border-line bg-white text-sm font-medium text-ink shadow-sm transition hover:bg-slate-50 active:scale-[0.99]"
+                    className="flex h-11 w-full items-center justify-center gap-2.5 rounded-full border border-outline bg-white text-sm font-medium text-ink transition-colors duration-150 hover:bg-[#F5F7FA] active:scale-[0.99]"
                 >
                     <svg
                         aria-hidden="true"
@@ -431,7 +458,7 @@ export default function Login({
                     </svg>
                     <span>Masuk dengan Akun Google</span>
                 </a>
-                <p className="text-center text-[11px] text-muted">
+                <p className="text-balance text-center text-xs text-muted">
                     Khusus akun Google yang sudah didaftarkan oleh Admin PT MAS.
                 </p>
             </form>

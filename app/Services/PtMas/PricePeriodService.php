@@ -8,7 +8,15 @@ use Illuminate\Validation\ValidationException;
 class PricePeriodService
 {
     /** @param array<int,array{name:string,unit:string,price:float}> $prices */
-    private function __construct(public readonly int $id, public readonly array $prices, public readonly ?string $fallback = null, public readonly ?string $startsOn = null, public readonly ?string $endsOn = null) {}
+    private function __construct(
+        public readonly int $id,
+        public readonly array $prices,
+        public readonly ?string $fallback = null,
+        public readonly ?string $startsOn = null,
+        public readonly ?string $endsOn = null,
+        public readonly ?int $customerId = null,
+        public readonly string $scope = 'global',
+    ) {}
 
     public static function quote(?string $date, ?int $customerId = null): self
     {
@@ -45,6 +53,8 @@ class PricePeriodService
             $period->ends_on < $date ? 'period-'.$period->id : null,
             $period->starts_on,
             $period->ends_on,
+            $period->customer_id !== null ? (int) $period->customer_id : null,
+            $period->customer_id !== null ? 'customer' : 'global',
         );
     }
 
@@ -80,7 +90,15 @@ class PricePeriodService
             throw ValidationException::withMessages(['order_date' => 'Isi tanggal PO asli yang tercakup dalam periode harga terbit.']);
         }
 
-        return new self($period->id, json_decode($period->prices, true, 512, JSON_THROW_ON_ERROR));
+        return new self(
+            $period->id,
+            json_decode($period->prices, true, 512, JSON_THROW_ON_ERROR),
+            null,
+            $period->starts_on,
+            $period->ends_on,
+            $period->customer_id !== null ? (int) $period->customer_id : null,
+            $period->customer_id !== null ? 'customer' : 'global',
+        );
     }
 
     /** @return array<int,array{name:string,unit:string,price:float}> */

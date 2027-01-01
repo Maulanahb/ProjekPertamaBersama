@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -56,6 +57,76 @@ class OrderIntake extends Model
             'is_duplicate' => 'boolean',
             'parsed_payload' => 'array',
         ];
+    }
+
+    public static function validIsoDate(mixed $value): ?string
+    {
+        if (! is_string($value)) {
+            return null;
+        }
+        $trimmed = trim($value);
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $trimmed)) {
+            return null;
+        }
+        $parsed = Carbon::createFromFormat('!Y-m-d', $trimmed);
+
+        return ($parsed !== false && $parsed->format('Y-m-d') === $trimmed) ? $trimmed : null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $parsed
+     */
+    public static function resolveIncomingDocumentDate(?string $explicitDocDate, array &$parsed): ?string
+    {
+        $explicit = self::validIsoDate($explicitDocDate);
+        $rawParsedDate = $parsed['order_date'] ?? null;
+        $parsedDocDate = self::validIsoDate($rawParsedDate);
+
+        if (is_string($rawParsedDate) && trim($rawParsedDate) !== '' && $parsedDocDate === null) {
+            $parsed['warnings'] = array_values((array) ($parsed['warnings'] ?? []));
+            $parsed['warnings'][] = 'Tanggal dokumen PO yang terbaca tidak valid sehingga diabaikan.';
+        }
+
+        if ($explicit !== null && $parsedDocDate !== null && $explicit !== $parsedDocDate) {
+            $parsed['warnings'] = array_values((array) ($parsed['warnings'] ?? []));
+            $parsed['warnings'][] = "Tanggal dokumen PO manual ({$explicit}) berbeda dari tanggal terbaca di dokumen ({$parsedDocDate}). Periksa kembali sebelum menyetujui.";
+        }
+
+        return $explicit ?? $parsedDocDate;
+    }
+
+    public function inputDate(): string
+    {
+        $tz = (string) config('app.timezone', 'Asia/Jakarta');
+
+        return ($this->created_at ?? now($tz))->copy()->timezone($tz)->toDateString();
+    }
+
+    public function documentOrderDate(): ?string
+    {
+        return self::validIsoDate($this->parsed_payload['document_order_date'] ?? null);
+    }
+
+    public function effectiveOrderDate(): string
+    {
+        if ($this->status === 'approved') {
+            $order = $this->relationLoaded('supplyOrder')
+                ? $this->supplyOrder
+                : ($this->supply_order_id !== null ? $this->supplyOrder()->first(['id', 'order_date']) : null);
+            if ($order?->order_date !== null) {
+                return $order->order_date->toDateString();
+            }
+        }
+
+        $payload = is_array($this->parsed_payload) ? $this->parsed_payload : [];
+        if (! empty($payload['order_date_corrected_at'])) {
+            $corrected = self::validIsoDate($payload['order_date'] ?? null);
+            if ($corrected !== null) {
+                return $corrected;
+            }
+        }
+
+        return $this->inputDate();
     }
 
     public function customer(): BelongsTo

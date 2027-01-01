@@ -36,6 +36,7 @@ export interface MatchedIntakeCandidate {
 }
 
 export interface MatchedIntakeItem {
+    source_index?: number | null;
     raw_name: string;
     quantity: number;
     unit: string;
@@ -49,6 +50,7 @@ export interface MatchedIntakeItem {
     contract_price: number;
     cost_price?: number;
     price_discrepancy: boolean;
+    nota_category?: string | null;
     notes: string | null;
 }
 

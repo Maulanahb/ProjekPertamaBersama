@@ -331,6 +331,7 @@ Route::middleware(['auth', 'active', 'role:customer'])->prefix('portal')->name('
     Route::get('/orders/intake-prices', [PortalController::class, 'intakePrices'])->name('orders.intake-prices');
     Route::post('/orders/intake', [PortalController::class, 'storeIntakeOrder'])->name('orders.store-intake');
     Route::get('/intakes/{orderIntake}/review', [PortalController::class, 'reviewIntake'])->name('intakes.review');
+    Route::patch('/intakes/{orderIntake}/draft', [PortalController::class, 'saveIntakeDraft'])->middleware('throttle:60,1')->name('intakes.save-draft');
     Route::post('/intakes/{orderIntake}/submit', [PortalController::class, 'submitIntake'])->name('intakes.submit');
     Route::delete('/intakes/{orderIntake}', [PortalController::class, 'destroyIntake'])->name('intakes.destroy');
     Route::get('/orders/{supplyOrder}', [PortalController::class, 'showOrder'])->name('orders.show');
