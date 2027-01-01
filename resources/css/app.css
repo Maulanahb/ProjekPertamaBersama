@@ -635,6 +635,10 @@ progress.mas-progress::-moz-progress-bar {
         animation: login-float 3s ease-in-out infinite;
     }
 
+    .login-fleet {
+        animation: login-pan 16s ease-in-out infinite alternate;
+    }
+
     .login-wave {
         animation: login-flow 9s linear infinite;
     }
@@ -665,4 +669,8 @@ progress.mas-progress::-moz-progress-bar {
 
 @keyframes login-flow {
     to { transform: translateX(-50%); }
+}
+
+@keyframes login-pan {
+    to { transform: scale(1.08); }
 }

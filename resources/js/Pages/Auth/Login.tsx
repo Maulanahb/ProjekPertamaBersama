@@ -139,14 +139,15 @@ export default function Login({
 
     return (
         <GuestLayout
-            title="Masuk ke Sistem PT MAS — PT. Manggala Areta Solusindo"
+            login
+            title="Masuk Dasbor — PT. Manggala Areta Solusindo"
             intro={
                 <div>
-                    <h1 className="font-sans text-2xl font-bold tracking-tight text-ink">
-                        Masuk ke Sistem PT MAS
+                    <h1 className="mt-6 font-sans text-2xl font-bold tracking-tight text-ink">
+                        Masuk Dasbor
                     </h1>
-                    <p className="mt-1 text-sm text-muted">
-                        Kirim pesanan bahan makanan, pantau pengiriman, dan unduh nota serta invoice rumah sakit.
+                    <p className="mt-1 text-balance text-sm text-muted">
+                        Portal operasional pasokan pangan dan distribusi rumah sakit.
                     </p>
                 </div>
             }
@@ -404,7 +405,7 @@ export default function Login({
                         type="submit"
                         disabled={form.processing}
                         aria-label={form.processing ? 'Memproses Masuk...' : 'Masuk ke Sistem'}
-                        className={`flex h-11 w-12 items-center justify-center rounded-[10px] bg-mas-red text-white shadow-sm transition-colors duration-150 hover:bg-mas-red-dark active:scale-[0.98] ${
+                        className={`flex h-11 w-12 items-center justify-center rounded-[10px] bg-[#3864a3] text-white shadow-sm transition-colors duration-150 hover:bg-[#284d84] active:scale-[0.98] ${
                             form.processing
                                 ? 'pointer-events-none cursor-wait opacity-75'
                                 : ''
@@ -457,7 +458,7 @@ export default function Login({
                     </svg>
                     <span>Masuk dengan Akun Google</span>
                 </a>
-                <p className="text-center text-sm text-muted">
+                <p className="text-balance text-center text-xs text-muted">
                     Khusus akun Google yang sudah didaftarkan oleh Admin PT MAS.
                 </p>
             </form>

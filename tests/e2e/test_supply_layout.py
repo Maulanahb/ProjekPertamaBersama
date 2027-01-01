@@ -326,7 +326,7 @@ def test_login_logo_motion_respects_preferences(page: Page, width: int):
         }
     """, timeout=5000)
     if width >= 1024:
-        expect(page.locator(".login-wave-front")).to_have_css("animation-name", "login-flow")
+        expect(page.locator(".login-fleet")).to_have_css("animation-name", "login-pan")
     page.emulate_media(reduced_motion="reduce")
     expect(logo).to_have_css("animation-name", "none")
 

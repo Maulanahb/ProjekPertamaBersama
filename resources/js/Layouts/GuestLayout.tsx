@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
 
 export interface GuestLayoutProps {
+    login?: boolean;
     title?: string;
     back?: ReactNode;
     intro?: ReactNode;
@@ -12,12 +13,60 @@ export interface GuestLayoutProps {
 
 export default function GuestLayout({
     title = 'Masuk — PT. Manggala Areta Solusindo',
+    login = false,
     back,
     intro,
     hideAccountRequestFooter = false,
     children,
 }: GuestLayoutProps) {
     const currentYear = new Date().getFullYear();
+
+    if (login) {
+        return (
+            <div data-portal="rs" className="grid min-h-dvh bg-white lg:grid-cols-2">
+                <Head title={title} />
+                <aside className="relative isolate hidden overflow-hidden bg-slate-950 text-center text-white lg:flex lg:items-end">
+                    <img src="/images/login-hero-trucks.jpg" alt="" fetchPriority="high"
+                        className="login-fleet absolute inset-0 -z-20 size-full object-cover object-center hue-rotate-[-145deg]" />
+                    <div aria-hidden="true" className="absolute inset-0 -z-10 bg-[#5394dc] mix-blend-color opacity-60" />
+                    <div aria-hidden="true" className="absolute inset-0 -z-10 bg-[linear-gradient(180deg,rgba(14,47,90,0.04),rgba(10,34,68,0.25)_38%,rgba(7,23,48,0.84)_74%,#07172f)]" />
+                    <div className="login-brand mx-auto max-w-xl px-8 pb-[clamp(2rem,7vh,6rem)]">
+                        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-blue-100">Satu platform pasokan pangan rumah sakit</p>
+                        <h2 className="mt-4 text-[clamp(2rem,2.95vw,3.25rem)] font-bold leading-[1.12] tracking-tight">
+                            Tepat Waktu,<br />Terukur, Terintegrasi
+                        </h2>
+                        <p className="mt-4 text-base font-semibold">PT. Manggala Areta Solusindo</p>
+                        <p className="mt-1 text-sm text-blue-100">Mitra Distribusi Pangan Rumah Sakit</p>
+                        <AppLink href={route('workflow.index')} routeName="workflow.index"
+                            className="mt-7 inline-flex min-h-11 items-center gap-3 rounded-full border border-white/30 bg-white/10 px-6 text-sm font-semibold transition-colors hover:bg-white/20">
+                            Lihat Alur Kerja <span aria-hidden="true">&rarr;</span>
+                        </AppLink>
+                    </div>
+                </aside>
+                <main className="flex min-h-dvh flex-col px-6 sm:px-10">
+                    <div className="flex items-center justify-end gap-2 py-3 text-xs text-muted sm:py-5 sm:text-sm">
+                        Belum punya akun?
+                        <AppLink href={route('account-request.create')} routeName="account-request.create"
+                            className="inline-flex min-h-11 items-center font-semibold text-blue-700 hover:underline">
+                            Ajukan Akun Staf
+                        </AppLink>
+                    </div>
+                    <div className="mx-auto my-auto w-full max-w-[400px] py-6">
+                        <div className="login-brand mb-7 text-center">
+                            <img src="/images/logo-ptmas-mark.png" alt="" width="363" height="108" className="mx-auto w-28" />
+                            <p className="mt-2 text-sm font-semibold text-ink">PT. Manggala Areta Solusindo</p>
+                            {intro}
+                        </div>
+                        {children}
+                    </div>
+                    <footer className="py-6 text-center text-xs text-muted">
+                        <AppLink href={route('workflow.index')} routeName="workflow.index" className="mb-3 block py-3 font-semibold text-blue-700 lg:hidden">Lihat Alur Kerja</AppLink>
+                        &copy; {currentYear} PT. Manggala Areta Solusindo
+                    </footer>
+                </main>
+            </div>
+        );
+    }
 
     return (
         <>
