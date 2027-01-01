@@ -1,8 +1,9 @@
 import { useForm } from '@inertiajs/react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useMemo, useState } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
 import Icon from '@/Components/Ui/Icon';
 import GuestLayout from '@/Layouts/GuestLayout';
+import { useFormDraft } from '@/lib/useFormDraft';
 import type { AccountRequestPageProps } from '@/types/auth';
 
 const NAME_PATTERN = /^[\p{L}\s.'-]+$/u;
@@ -29,13 +30,72 @@ export default function AccountRequest({
     roles,
     status,
 }: AccountRequestPageProps) {
-    const form = useForm({
-        website: '',
+    const initialDraft = {
         name: prefilledName ?? '',
         email: prefilledEmail ?? '',
         requested_role: '',
         phone: '',
         notes: '',
+    };
+
+    const form = useForm({
+        website: '',
+        ...initialDraft,
+    });
+
+    const draftData = useMemo(
+        () => ({
+            name: form.data.name,
+            email: form.data.email,
+            requested_role: form.data.requested_role,
+            phone: form.data.phone,
+            notes: form.data.notes,
+        }),
+        [
+            form.data.name,
+            form.data.email,
+            form.data.requested_role,
+            form.data.phone,
+            form.data.notes,
+        ],
+    );
+
+    const isDraftDirty =
+        draftData.name !== initialDraft.name ||
+        draftData.email !== initialDraft.email ||
+        draftData.requested_role !== initialDraft.requested_role ||
+        draftData.phone !== initialDraft.phone ||
+        draftData.notes !== initialDraft.notes;
+
+    const { clearDraft, notice } = useFormDraft({
+        key: 'guest:account-request',
+        data: draftData,
+        dirty: isDraftDirty,
+        restore: (saved) => {
+            form.setData((current) => ({
+                ...current,
+                name:
+                    typeof saved.name === 'string'
+                        ? saved.name
+                        : initialDraft.name,
+                email:
+                    typeof saved.email === 'string'
+                        ? saved.email
+                        : initialDraft.email,
+                requested_role:
+                    typeof saved.requested_role === 'string'
+                        ? saved.requested_role
+                        : initialDraft.requested_role,
+                phone:
+                    typeof saved.phone === 'string'
+                        ? saved.phone
+                        : initialDraft.phone,
+                notes:
+                    typeof saved.notes === 'string'
+                        ? saved.notes
+                        : initialDraft.notes,
+            }));
+        },
     });
 
     const [clientErrors, setClientErrors] =
@@ -91,6 +151,7 @@ export default function AccountRequest({
 
         form.post(route('account-request.store'), {
             onSuccess: () => {
+                clearDraft();
                 form.reset('name', 'email', 'requested_role', 'phone', 'notes');
             },
         });
@@ -162,6 +223,8 @@ export default function AccountRequest({
                     </div>
                 </div>
             )}
+
+            {notice}
 
             <form onSubmit={handleSubmit} noValidate className="space-y-4">
                 <div className="hidden" aria-hidden="true">

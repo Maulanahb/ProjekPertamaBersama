@@ -1,6 +1,6 @@
 import { DateInput } from '@/Components/Forms/FormInputs';
 import { router, useForm } from '@inertiajs/react';
-import { useRef, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
@@ -9,6 +9,7 @@ import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { getOrderIntakeStatus } from '@/lib/statuses';
 import { formatCompactDate, formatCompactDateTime } from '@/lib/units';
+import { useFormDraft } from '@/lib/useFormDraft';
 import type { OrderIntakeRow, PtMasCustomerOption } from '@/types/ptmas';
 
 interface Props {
@@ -98,6 +99,84 @@ export default function OrderIntakesIndex({
         notes: '',
     });
 
+    const manualDraftData = useMemo(
+        () => ({
+            customer_id: form.data.customer_id,
+            source_type: form.data.source_type,
+            delivery_date: form.data.delivery_date,
+            external_po_number: form.data.external_po_number,
+            nota_category: form.data.nota_category,
+            raw_text: form.data.raw_text,
+            notes: form.data.notes,
+        }),
+        [
+            form.data.customer_id,
+            form.data.source_type,
+            form.data.delivery_date,
+            form.data.external_po_number,
+            form.data.nota_category,
+            form.data.raw_text,
+            form.data.notes,
+        ],
+    );
+
+    const manualDraftDirty =
+        manualDraftData.customer_id !== '' ||
+        manualDraftData.source_type !== 'excel' ||
+        manualDraftData.delivery_date !== '' ||
+        manualDraftData.external_po_number !== '' ||
+        manualDraftData.nota_category !== '' ||
+        manualDraftData.raw_text !== '' ||
+        manualDraftData.notes !== '';
+
+    const { clearDraft: clearManualDraft, notice: manualDraftNotice } =
+        useFormDraft<typeof manualDraftData>({
+            key: 'order-intake:manual-create',
+            data: manualDraftData,
+            dirty: manualDraftDirty,
+            hasFiles: true,
+            restore: (saved) => {
+                if (!saved || typeof saved !== 'object') {
+                    return;
+                }
+                form.setData((prev) => ({
+                    ...prev,
+                    customer_id:
+                        typeof saved.customer_id === 'string'
+                            ? saved.customer_id
+                            : prev.customer_id,
+                    source_type:
+                        typeof saved.source_type === 'string'
+                            ? saved.source_type
+                            : prev.source_type,
+                    delivery_date:
+                        typeof saved.delivery_date === 'string'
+                            ? saved.delivery_date
+                            : prev.delivery_date,
+                    external_po_number:
+                        typeof saved.external_po_number === 'string'
+                            ? saved.external_po_number
+                            : prev.external_po_number,
+                    nota_category:
+                        typeof saved.nota_category === 'string'
+                            ? saved.nota_category
+                            : prev.nota_category,
+                    raw_text:
+                        typeof saved.raw_text === 'string'
+                            ? saved.raw_text
+                            : prev.raw_text,
+                    notes:
+                        typeof saved.notes === 'string'
+                            ? saved.notes
+                            : prev.notes,
+                    file: prev.file,
+                }));
+            },
+            onDiscard: () => {
+                form.reset();
+            },
+        });
+
 
     const handleFileChange = (file: File | null) => {
         form.setData('file', file);
@@ -138,13 +217,25 @@ export default function OrderIntakesIndex({
         if (form.processing) return;
         if (!requireCustomer()) return;
         setValidationNotice(null);
-        router.post('/order-intakes', {
-            customer_id: form.data.customer_id,
-            source_type: 'manual',
-            delivery_date: form.data.delivery_date || null,
-            external_po_number: form.data.external_po_number || null,
-            nota_category: form.data.nota_category || null,
-        });
+        router.post(
+            '/order-intakes',
+            {
+                customer_id: form.data.customer_id,
+                source_type: 'manual',
+                delivery_date: form.data.delivery_date || null,
+                external_po_number: form.data.external_po_number || null,
+                nota_category: form.data.nota_category || null,
+            },
+            {
+                onSuccess: (page) => {
+                    const flash = (page.props as { flash?: { error?: string } })
+                        .flash;
+                    if (!flash?.error) {
+                        clearManualDraft();
+                    }
+                },
+            },
+        );
     };
 
     const handleSubmit = (e: FormEvent) => {
@@ -173,6 +264,13 @@ export default function OrderIntakesIndex({
         form.transform(data => ({ ...data, raw_text: mode === 'text' ? data.raw_text : '' }));
         form.post('/order-intakes', {
             forceFormData: true,
+            onSuccess: (page) => {
+                const flash = (page.props as { flash?: { error?: string } })
+                    .flash;
+                if (!flash?.error) {
+                    clearManualDraft();
+                }
+            },
         });
     };
 
@@ -258,6 +356,8 @@ export default function OrderIntakesIndex({
                             </button>
                         </div>
                     </div>
+
+                    {manualDraftNotice}
 
                     <form onSubmit={handleSubmit} noValidate className="space-y-4">
                         {validationNotice && (

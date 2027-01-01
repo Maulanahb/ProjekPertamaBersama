@@ -10,6 +10,7 @@ import Combobox from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { formatRupiah } from '@/lib/units';
+import { useFormDraft } from '@/lib/useFormDraft';
 import type {
     PurchaseOrderCreateProps,
     PurchaseOrderItemDraft,
@@ -33,7 +34,7 @@ export default function Create({
             ? prefilledItems
             : [{ ingredient_id: '', quantity: '', unit: '', price: '' }];
 
-    const { data, setData, post, processing, errors } = useForm<{
+    const { data, setData, post, processing, errors, isDirty } = useForm<{
         vendor_id: string;
         order_date: string;
         expected_date: string;
@@ -45,6 +46,24 @@ export default function Create({
         expected_date: '',
         notes: '',
         items: initialItems,
+    });
+
+    const { clearDraft, notice } = useFormDraft({
+        key: 'purchase-order:create',
+        data,
+        dirty: isDirty,
+        restore: (saved) => {
+            setData({
+                vendor_id: typeof saved.vendor_id === 'string' ? saved.vendor_id : '',
+                order_date: typeof saved.order_date === 'string' ? saved.order_date : today,
+                expected_date: typeof saved.expected_date === 'string' ? saved.expected_date : '',
+                notes: typeof saved.notes === 'string' ? saved.notes : '',
+                items:
+                    Array.isArray(saved.items) && saved.items.length > 0
+                        ? saved.items
+                        : initialItems,
+            });
+        },
     });
 
     const vendorOptions = useMemo(
@@ -127,7 +146,10 @@ export default function Create({
 
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        post(route('purchase-orders.store'), { preserveScroll: true });
+        post(route('purchase-orders.store'), {
+            preserveScroll: true,
+            onSuccess: () => clearDraft(),
+        });
     };
 
     return (
@@ -174,6 +196,7 @@ export default function Create({
             </div>
 
             <div className="space-y-6">
+                {notice}
                 <ErrorSummary errors={errors} />
 
                 <form onSubmit={handleSubmit} className="space-y-6">

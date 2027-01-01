@@ -1,5 +1,5 @@
-import { router, usePage } from '@inertiajs/react';
-import { useState, type ReactNode } from 'react';
+import { router, useForm, usePage } from '@inertiajs/react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
 import { FORM_INPUT_CLASS, FormField, TextareaInput } from '@/Components/Forms/FormInputs';
@@ -12,8 +12,13 @@ import Card from '@/Components/Ui/Card';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
+import {
+    clearFormDraftKeys,
+    useFormDraft,
+    useUnsavedChanges,
+} from '@/lib/useFormDraft';
 import type { AccountRequest, PasswordReset, RequestsIndexProps, RoleLabels } from '@/types/admin';
-import { ActionDialog, PasswordFields } from '../Users/UserForm';
+import { PasswordFields } from '../Users/UserForm';
 
 const badgeVariants = {
     diajukan: 'warning', disetujui: 'success', ditolak: 'danger',
@@ -22,11 +27,83 @@ const badgeVariants = {
 
 type RequestItem = AccountRequest | PasswordReset;
 
+export function getRequestDraftKeys(
+    kind: 'account-request' | 'password-reset',
+    id: number,
+): [string, string] {
+    return [`${kind}:approve:${id}`, `${kind}:reject:${id}`];
+}
+
+export function DraftActionDialog({
+    title,
+    confirm,
+    danger,
+    variant = 'request',
+    noValidate,
+    processing,
+    errors,
+    notice,
+    onClose,
+    onSubmit,
+    children,
+}: {
+    title: string;
+    confirm: string;
+    danger?: boolean;
+    variant?: 'request' | 'reset';
+    noValidate?: boolean;
+    processing: boolean;
+    errors: Record<string, string | undefined>;
+    notice?: ReactNode;
+    onClose: () => void;
+    onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+    children: ReactNode;
+}) {
+    const dialog = useRef<HTMLDialogElement>(null);
+    const request = variant === 'request';
+    useEffect(() => {
+        dialog.current?.showModal();
+    }, []);
+
+    return (
+        <dialog ref={dialog} aria-labelledby="action-title" onCancel={onClose}
+            onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+            className={`m-auto w-[calc(100%-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain backdrop:overflow-hidden backdrop:overscroll-contain bg-white p-0 ${request
+                ? 'max-w-md rounded-3xl shadow-card backdrop:bg-ink/40 backdrop:backdrop-blur-sm'
+                : 'max-w-md rounded-2xl shadow-xl backdrop:bg-black/50'}`}>
+            <div className={request ? 'p-7' : 'p-6'}>
+                <h3 id="action-title" className={request
+                    ? `font-display text-h2 ${danger ? 'text-danger-text' : 'text-ink'}`
+                    : 'text-lg font-semibold text-ink'}>{title}</h3>
+                {notice && <div className="mt-3">{notice}</div>}
+                <form onSubmit={onSubmit} noValidate={noValidate}>
+                    <div className="space-y-4">
+                        {children}
+                        <ErrorSummary errors={errors} />
+                        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-line pt-4">
+                            <Button variant="outline" disabled={processing} onClick={onClose}>Batal</Button>
+                            <Button type="submit" variant={danger ? 'danger' : 'primary'} loading={processing}>{confirm}</Button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </dialog>
+    );
+}
+
 export function RequestList<T extends RequestItem>({ requests, filters, statuses, pendingCount, roles, banner, actions, children }:
     RequestsIndexProps<T> & { roles?: RoleLabels; banner?: ReactNode; actions: (item: T) => ReactNode; children: ReactNode }) {
-    const { errors } = usePage().props;
+    const { auth, errors } = usePage().props;
     const { search, status } = filters;
+    const draftKind = roles ? 'account-request' : 'password-reset';
     const routeName = roles ? 'admin.account-requests.index' : 'admin.password-resets.index';
+
+    useEffect(() => {
+        const completedKeys = requests.data
+            .filter((item) => !item.is_pending)
+            .flatMap((item) => getRequestDraftKeys(draftKind, item.id));
+        clearFormDraftKeys(completedKeys, auth.user?.id, auth.user?.role);
+    }, [requests.data, draftKind, auth.user?.id, auth.user?.role]);
     const title = roles ? 'Permintaan Akun Staf Operasional' : 'Permintaan Pemulihan Kata Sandi';
     const columns = roles
         ? ['Pemohon & Kontak', 'Peran Diminta', 'Waktu Diajukan', 'Status', 'Keterangan / Diproses Oleh', 'Aksi']
@@ -148,33 +225,159 @@ export function RequestList<T extends RequestItem>({ requests, filters, statuses
 }
 
 export function RejectDialog({ item, onClose }: { item: RequestItem; onClose: () => void }) {
+    const { auth } = usePage().props;
     const account = 'requested_role' in item;
+    const draftKind = account ? 'account-request' : 'password-reset';
+    const { data, setData, patch, processing, errors, reset } = useForm<{ notes: string }>({
+        notes: '',
+    });
+
+    const { clearDraft, notice } = useFormDraft<{ notes: string }>({
+        key: `${draftKind}:reject:${item.id}`,
+        data,
+        dirty: data.notes !== '',
+        restore: (saved) => {
+            if (saved && typeof saved === 'object' && typeof saved.notes === 'string') {
+                setData('notes', saved.notes);
+            }
+        },
+        onDiscard: () => reset(),
+    });
+
+    const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        patch(route(account ? 'admin.account-requests.reject' : 'admin.password-resets.reject', item.id), {
+            preserveScroll: true,
+            onSuccess: (page) => {
+                const flash = (page.props as { flash?: { error?: string } }).flash;
+                if (!flash?.error) {
+                    clearDraft();
+                    clearFormDraftKeys(
+                        getRequestDraftKeys(draftKind, item.id),
+                        auth.user?.id,
+                        auth.user?.role,
+                    );
+                }
+                onClose();
+            },
+        });
+    };
+
     return (
-        <ActionDialog variant="request" danger title={account ? 'Tolak Pengajuan Akun' : 'Tolak Permintaan Pemulihan'}
-            action={route(account ? 'admin.account-requests.reject' : 'admin.password-resets.reject', item.id)}
-            method="patch" confirm={account ? 'Tolak Pengajuan' : 'Tolak Permintaan'} onClose={onClose}>
+        <DraftActionDialog variant="request" danger title={account ? 'Tolak Pengajuan Akun' : 'Tolak Permintaan Pemulihan'}
+            confirm={account ? 'Tolak Pengajuan' : 'Tolak Permintaan'}
+            processing={processing} errors={errors} notice={notice} onClose={onClose} onSubmit={handleSubmit}>
             <p className="mb-5 mt-1 text-small text-muted">
                 Apakah Anda yakin ingin menolak permohonan {account ? 'akun ' : ''}dari <strong className="text-ink">{item.name ?? '-'}</strong> ({item.email})?
             </p>
             <FormField htmlFor="reject_notes" label={account ? 'Alasan Penolakan (Opsional)' : 'Alasan Penolakan'}>
-                <TextareaInput name="notes" id="reject_notes" rows={2}
+                <TextareaInput name="notes" id="reject_notes" rows={2} value={data.notes}
+                    onChange={(event) => setData('notes', event.target.value)}
                     placeholder={account ? 'Contoh: Belum terdaftar sebagai staf operasional aktif' : 'Contoh: Email tidak valid atau permintaan dibatalkan'} />
             </FormField>
-        </ActionDialog>
+        </DraftActionDialog>
     );
 }
 
+interface ApproveDraftData {
+    role: string;
+    auth_mode: 'google_only' | 'hybrid';
+    notes: string;
+}
+
 function ApproveDialog({ item, roles, onClose }: { item: AccountRequest; roles: RoleLabels; onClose: () => void }) {
-    const [mode, setMode] = useState(item.email.toLowerCase().endsWith('@gmail.com') ? 'google_only' : 'hybrid');
+    const { auth } = usePage().props;
+    const initialMode: 'google_only' | 'hybrid' = item.email.toLowerCase().endsWith('@gmail.com') ? 'google_only' : 'hybrid';
+    const { data, setData, transform, put, processing, errors, reset } = useForm<
+        ApproveDraftData & { password: string; password_confirmation: string }
+    >({
+        role: item.requested_role,
+        auth_mode: initialMode,
+        password: '',
+        password_confirmation: '',
+        notes: '',
+    });
+
+    const draftData = useMemo<ApproveDraftData>(
+        () => ({ role: data.role, auth_mode: data.auth_mode, notes: data.notes }),
+        [data.role, data.auth_mode, data.notes],
+    );
+    const isSafeDirty =
+        data.role !== item.requested_role ||
+        data.auth_mode !== initialMode ||
+        data.notes !== '';
+    const hasPasswordInput =
+        data.auth_mode === 'hybrid' &&
+        (data.password !== '' || data.password_confirmation !== '');
+
+    const { clearDraft, notice } = useFormDraft<ApproveDraftData>({
+        key: `account-request:approve:${item.id}`,
+        data: draftData,
+        dirty: isSafeDirty,
+        restore: (saved) => {
+            if (!saved || typeof saved !== 'object') {
+                return;
+            }
+            setData((current) => ({
+                ...current,
+                role:
+                    typeof saved.role === 'string' && saved.role in roles
+                        ? saved.role
+                        : current.role,
+                auth_mode:
+                    saved.auth_mode === 'google_only' || saved.auth_mode === 'hybrid'
+                        ? saved.auth_mode
+                        : current.auth_mode,
+                notes: typeof saved.notes === 'string' ? saved.notes : current.notes,
+            }));
+        },
+        onDiscard: () => reset(),
+    });
+
+    useUnsavedChanges(hasPasswordInput && !isSafeDirty);
+
+    const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        transform((values) => {
+            const payload: Record<string, string> = {
+                role: values.role,
+                auth_mode: values.auth_mode,
+                notes: values.notes,
+            };
+            if (values.auth_mode === 'hybrid') {
+                payload.password = values.password;
+                payload.password_confirmation = values.password_confirmation;
+            }
+            return payload;
+        });
+        put(route('admin.account-requests.approve', item.id), {
+            preserveScroll: true,
+            onSuccess: (page) => {
+                const flash = (page.props as { flash?: { error?: string } }).flash;
+                if (!flash?.error) {
+                    clearDraft();
+                    clearFormDraftKeys(
+                        getRequestDraftKeys('account-request', item.id),
+                        auth.user?.id,
+                        auth.user?.role,
+                    );
+                    reset();
+                }
+                onClose();
+            },
+        });
+    };
 
     return (
-        <ActionDialog variant="request" title="Setujui & Buat Akun Staf" action={route('admin.account-requests.approve', item.id)}
-            method="put" confirm="Setujui & Aktifkan Akun" onClose={onClose}>
+        <DraftActionDialog variant="request" title="Setujui & Buat Akun Staf"
+            confirm="Setujui & Aktifkan Akun"
+            processing={processing} errors={errors} notice={notice} onClose={onClose} onSubmit={handleSubmit}>
             <p className="mb-5 mt-1 text-small text-muted">
                 Akun baru akan dibuat untuk <strong className="text-ink">{item.name}</strong> ({item.email}).
             </p>
             <FormField htmlFor="approve_role" label="Peran (Role) Akun">
-                <select name="role" id="approve_role" required defaultValue={item.requested_role} className={FORM_INPUT_CLASS}>
+                <select name="role" id="approve_role" required value={data.role}
+                    onChange={(event) => setData('role', event.target.value)} className={FORM_INPUT_CLASS}>
                     {Object.entries(roles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
             </FormField>
@@ -182,24 +385,34 @@ function ApproveDialog({ item, roles, onClose }: { item: AccountRequest; roles: 
                 <legend className="block text-label uppercase text-muted">Metode Akses Akun</legend>
                 <div className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {Object.entries({ google_only: 'Khusus Google SSO', hybrid: 'Password + Google' }).map(([value, label]) => (
-                        <label key={value} className={`flex cursor-pointer items-center gap-2 rounded-input border px-3 py-2 text-small transition ${mode === value
+                        <label key={value} className={`flex cursor-pointer items-center gap-2 rounded-input border px-3 py-2 text-small transition ${data.auth_mode === value
                             ? 'border-primary bg-primary/5 font-semibold text-ink' : 'border-line bg-white text-muted'}`}>
-                            <input type="radio" name="auth_mode" value={value} checked={mode === value}
-                                onChange={() => setMode(value)} className="text-primary focus:ring-primary" />
+                            <input type="radio" name="auth_mode" value={value} checked={data.auth_mode === value}
+                                onChange={() => setData('auth_mode', value as 'google_only' | 'hybrid')} className="text-primary focus:ring-primary" />
                             {label}
                         </label>
                     ))}
                 </div>
             </fieldset>
-            {mode === 'google_only' ? (
+            {data.auth_mode === 'google_only' ? (
                 <div className="rounded-input border border-blue-200 bg-blue-50 p-3 text-small text-blue-900">
                     Kata sandi manual tidak diperlukan. Setelah disetujui, staf cukup mengklik <strong>Masuk dengan Google</strong> memakai email <strong>{item.email}</strong>.
                 </div>
-            ) : <PasswordFields suffix=" Awal" />}
+            ) : (
+                <PasswordFields
+                    suffix=" Awal"
+                    password={data.password}
+                    passwordConfirmation={data.password_confirmation}
+                    onPasswordChange={(value) => setData('password', value)}
+                    onPasswordConfirmationChange={(value) => setData('password_confirmation', value)}
+                />
+            )}
             <FormField htmlFor="approve_notes" label="Catatan Admin (Opsional)">
-                <TextareaInput name="notes" id="approve_notes" rows={2} placeholder="Contoh: Akun diaktifkan dan kredensial dikirim via WhatsApp" />
+                <TextareaInput name="notes" id="approve_notes" rows={2} value={data.notes}
+                    onChange={(event) => setData('notes', event.target.value)}
+                    placeholder="Contoh: Akun diaktifkan dan kredensial dikirim via WhatsApp" />
             </FormField>
-        </ActionDialog>
+        </DraftActionDialog>
     );
 }
 
