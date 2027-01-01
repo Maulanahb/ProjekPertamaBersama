@@ -88,18 +88,22 @@ export default function IngredientForm({
     const [deleteOpen, setDeleteOpen] = useState(false);
     const [deleting, setDeleting] = useState(false);
 
-    const { data, setData, post, put, processing, errors } = useForm({
+    const { data, setData, transform, post, put, processing, errors } = useForm({
         name: ingredient?.name ?? '',
         category: ingredient?.category ?? '',
         unit: initialUnit,
-        minimum_stock: isEdit
-            ? String(ingredient.minimum_stock ?? '0.00')
-            : '10.00',
-        current_stock: isEdit
-            ? String(ingredient.current_stock ?? '0.00')
-            : '0.00',
+        minimum_stock: !canViewStock
+            ? ''
+            : isEdit
+                ? String(ingredient.minimum_stock ?? '0.00')
+                : '10.00',
+        current_stock: !canViewStock
+            ? ''
+            : isEdit
+                ? String(ingredient.current_stock ?? '0.00')
+                : '0.00',
         standard_price:
-            isEdit && (ingredient.standard_price ?? 0) > 0
+            canViewBuyPrice && isEdit && (ingredient.standard_price ?? 0) > 0
                 ? String(ingredient.standard_price)
                 : '',
         notes: ingredient?.notes ?? '',
@@ -117,6 +121,25 @@ export default function IngredientForm({
 
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
+        transform((formData) => {
+            const payload: Record<string, unknown> = {
+                name: formData.name,
+                category: formData.category,
+                unit: formData.unit,
+                notes: formData.notes,
+                is_active: formData.is_active,
+            };
+            if (canViewStock) {
+                payload.minimum_stock = formData.minimum_stock;
+                if (!isEdit) {
+                    payload.current_stock = formData.current_stock;
+                }
+            }
+            if (canViewBuyPrice) {
+                payload.standard_price = formData.standard_price;
+            }
+            return payload;
+        });
         if (isEdit) {
             put(route('ingredients.update', ingredient.id), {
                 preserveScroll: true,

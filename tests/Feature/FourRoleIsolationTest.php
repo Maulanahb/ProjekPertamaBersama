@@ -175,6 +175,26 @@ class FourRoleIsolationTest extends TestCase
             'standard_price' => 10000,
         ])->assertForbidden();
 
+        // Admin Operasional tetap bisa tambah & edit metadata bahan tanpa mengirim stok/harga beli
+        $this->actingAs($admin)->post(route('ingredients.store'), [
+            'name' => 'Tempe Operasional Uji',
+            'category' => 'Nabati',
+            'unit' => 'pcs',
+            'is_active' => true,
+        ])->assertRedirect(route('ingredients.index'));
+
+        $this->actingAs($admin)->put(route('ingredients.update', $ingredient), [
+            'name' => 'Ayam Fillet Uji',
+            'category' => 'Hewani',
+            'unit' => 'kg',
+            'notes' => 'Catatan operasional',
+            'is_active' => true,
+        ])->assertRedirect(route('ingredients.index'));
+
+        $this->assertEquals(25.0, (float) $ingredient->fresh()->current_stock);
+        $this->assertEquals(5.0, (float) $ingredient->fresh()->minimum_stock);
+        $this->assertEquals(35000.0, (float) $ingredient->fresh()->standard_price);
+
         // 4. Supply Orders untuk Admin Operasional: dapat harga jual, bebas HPP/margin & stok/alokasi gudang
         $soShowRes = $this->actingAs($admin)->get(route('supply-orders.show', $order))->assertOk();
         $soShowProps = $soShowRes->viewData('page')['props'];

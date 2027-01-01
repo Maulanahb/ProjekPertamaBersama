@@ -27,11 +27,13 @@ class StoreIngredientRequest extends FormRequest
      */
     public function rules(): array
     {
+        $requireMinimumStock = ! ($this->user() instanceof User && $this->user()->isOperationalAdminOnly());
+
         return [
             'name' => ['required', 'string', 'max:255', 'unique:ingredients,name', new NoTestLabel],
             'category' => ['nullable', 'string', 'max:100', new NoTestLabel],
             'unit' => ['required', 'string', 'max:50'],
-            'minimum_stock' => ['required', 'numeric', 'min:0'],
+            'minimum_stock' => [$requireMinimumStock ? 'required' : 'nullable', 'numeric', 'min:0'],
             'current_stock' => ['nullable', 'numeric', 'min:0'],
             'standard_price' => ['nullable', 'numeric', 'min:0'],
             'selling_price' => ['nullable', 'numeric', 'min:0'],
