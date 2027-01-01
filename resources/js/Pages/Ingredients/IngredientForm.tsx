@@ -1,5 +1,5 @@
 import { router, useForm, usePage } from '@inertiajs/react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
@@ -12,6 +12,7 @@ import {
 import AppLink from '@/Components/Navigation/AppLink';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
+import { useFormDraft } from '@/lib/useFormDraft';
 import type { Ingredient } from '@/types/ingredient';
 
 type UnitGroupKey = 'berat' | 'volume' | 'satuan' | 'kemasan' | 'lainnya';
@@ -88,7 +89,7 @@ export default function IngredientForm({
     const [deleteOpen, setDeleteOpen] = useState(false);
     const [deleting, setDeleting] = useState(false);
 
-    const { data, setData, transform, post, put, processing, errors } = useForm({
+    const initialValues = {
         name: ingredient?.name ?? '',
         category: ingredient?.category ?? '',
         unit: initialUnit,
@@ -108,6 +109,75 @@ export default function IngredientForm({
                 : '',
         notes: ingredient?.notes ?? '',
         is_active: isEdit ? ingredient.is_active : true,
+    };
+
+    const { data, setData, transform, post, put, processing, errors, isDirty } =
+        useForm(initialValues);
+
+    const draftData = useMemo(
+        () => ({
+            name: data.name,
+            category: data.category,
+            unit: data.unit,
+            ...(canViewStock
+                ? {
+                      minimum_stock: data.minimum_stock,
+                      ...(!isEdit ? { current_stock: data.current_stock } : {}),
+                  }
+                : {}),
+            ...(canViewBuyPrice ? { standard_price: data.standard_price } : {}),
+            notes: data.notes,
+            is_active: data.is_active,
+        }),
+        [canViewStock, canViewBuyPrice, isEdit, data],
+    );
+
+    const { clearDraft, notice } = useFormDraft<Partial<typeof initialValues>>({
+        key: isEdit ? `ingredient:edit:${ingredient.id}` : 'ingredient:create',
+        data: draftData,
+        dirty: isDirty,
+        restore: (saved) => {
+            const nextUnit =
+                typeof saved.unit === 'string'
+                    ? saved.unit
+                    : initialValues.unit;
+            const nextGroup = detectUnitGroup(nextUnit);
+            setUnitGroup(nextGroup);
+            setCustomUnit(nextGroup === 'lainnya' ? nextUnit : '');
+            setData({
+                name:
+                    typeof saved.name === 'string'
+                        ? saved.name
+                        : initialValues.name,
+                category:
+                    typeof saved.category === 'string'
+                        ? saved.category
+                        : initialValues.category,
+                unit: nextUnit,
+                minimum_stock:
+                    canViewStock && typeof saved.minimum_stock === 'string'
+                        ? saved.minimum_stock
+                        : initialValues.minimum_stock,
+                current_stock:
+                    canViewStock &&
+                    !isEdit &&
+                    typeof saved.current_stock === 'string'
+                        ? saved.current_stock
+                        : initialValues.current_stock,
+                standard_price:
+                    canViewBuyPrice && typeof saved.standard_price === 'string'
+                        ? saved.standard_price
+                        : initialValues.standard_price,
+                notes:
+                    typeof saved.notes === 'string'
+                        ? saved.notes
+                        : initialValues.notes,
+                is_active:
+                    typeof saved.is_active === 'boolean'
+                        ? saved.is_active
+                        : initialValues.is_active,
+            });
+        },
     });
 
     const handleGroupChange = (nextGroup: UnitGroupKey) => {
@@ -143,10 +213,14 @@ export default function IngredientForm({
         if (isEdit) {
             put(route('ingredients.update', ingredient.id), {
                 preserveScroll: true,
+                onSuccess: () => clearDraft(),
             });
             return;
         }
-        post(route('ingredients.store'), { preserveScroll: true });
+        post(route('ingredients.store'), {
+            preserveScroll: true,
+            onSuccess: () => clearDraft(),
+        });
     };
 
     const handleDelete = () => {
@@ -155,6 +229,7 @@ export default function IngredientForm({
         }
         setDeleting(true);
         router.delete(route('ingredients.destroy', ingredient.id), {
+            onSuccess: () => clearDraft(),
             onFinish: () => {
                 setDeleting(false);
                 setDeleteOpen(false);
@@ -168,6 +243,7 @@ export default function IngredientForm({
                 <div className="mb-6">
                     <ErrorSummary errors={errors} />
                 </div>
+                {notice}
 
                 <form onSubmit={handleSubmit} className="space-y-6">
                     <div className="grid grid-cols-1 gap-6 md:grid-cols-2">

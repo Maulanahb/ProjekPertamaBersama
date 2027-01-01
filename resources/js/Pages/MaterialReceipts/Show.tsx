@@ -19,6 +19,7 @@ import {
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
+import { useFormDraft, useUnsavedChanges } from '@/lib/useFormDraft';
 import { formatCompactDate, formatCompactDateTime, formatDecimal, formatRupiah } from '@/lib/units';
 import type { ReceiptDetail } from '@/types/inventory';
 
@@ -34,10 +35,16 @@ function ReasonDialog({ receipt, reject = false }: { receipt: ReceiptDetail; rej
     const label = reject ? 'Tolak Penerimaan' : 'Batalkan Draf';
     const [open, setOpen] = useState(false);
     const form = useForm<Record<string, string>>({ [field]: '' });
+    useUnsavedChanges(form.isDirty);
 
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
-        const options = { onSuccess: () => setOpen(false) };
+        const options = {
+            onSuccess: () => {
+                form.reset();
+                setOpen(false);
+            },
+        };
         if (reject) {
             form.post(route('material-receipts.reject', receipt.id), options);
         } else {
@@ -114,6 +121,17 @@ function ReasonDialog({ receipt, reject = false }: { receipt: ReceiptDetail; rej
 function WarehouseDecision({ receipt }: { receipt: ReceiptDetail }) {
     const [confirming, setConfirming] = useState(false);
     const form = useForm({ confirmation_notes: '' });
+    const { clearDraft, notice } = useFormDraft({
+        key: `material-receipt:confirm:${receipt.id}`,
+        data: form.data,
+        dirty: form.isDirty,
+        enabled: receipt.status === 'pending_confirmation',
+        restore: (saved) => {
+            if (typeof saved.confirmation_notes === 'string') {
+                form.setData('confirmation_notes', saved.confirmation_notes);
+            }
+        },
+    });
 
     return (
         <Card className="space-y-4">
@@ -124,6 +142,7 @@ function WarehouseDecision({ receipt }: { receipt: ReceiptDetail }) {
                     saldo di Kartu Stok.
                 </p>
             </div>
+            {notice}
             <FormField
                 htmlFor="confirmation_notes"
                 label="Catatan Konfirmasi Gudang (Opsional)"
@@ -153,6 +172,7 @@ function WarehouseDecision({ receipt }: { receipt: ReceiptDetail }) {
                 onCancel={() => setConfirming(false)}
                 onConfirm={() =>
                     form.post(route('material-receipts.confirm', receipt.id), {
+                        onSuccess: () => clearDraft(),
                         onFinish: () => setConfirming(false),
                     })
                 }

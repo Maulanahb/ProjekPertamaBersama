@@ -1,6 +1,7 @@
 import { useForm, usePage } from '@inertiajs/react';
-import { useRef, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { getCsrfToken } from '@/lib/navigation';
+import { useFormDraft } from '@/lib/useFormDraft';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
 import { DateInput, FORM_INPUT_CLASS, FormField, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
@@ -43,7 +44,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
         source: receipt?.purchase_review?.source ?? 'manual',
         checked_difference: false,
         evidence: null as File | null,
-        invoice_total: String(receipt?.purchase_review?.total ?? ''),
+        invoice_total: canViewBuyPrice ? String(receipt?.purchase_review?.total ?? '') : '',
         purchase_date: 'today' in props ? (selectedPo?.order_date ?? props.today) : (props.receipt.purchase_date ?? ''),
         receipt_date: 'today' in props ? props.today : (props.receipt.receipt_date ?? ''),
         notes: receipt?.notes ?? '',
@@ -52,6 +53,94 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
     const { data, setData, errors, processing } = form;
     const [reading,setReading]=useState(false);
     const [notice,setNotice]=useState('');
+    const initialPoId = 'selectedPoId' in props ? props.selectedPoId : null;
+    const draftKey = receipt
+        ? `material-receipt:edit:${receipt.id}`
+        : initialPoId
+          ? `material-receipt:create:po:${initialPoId}`
+          : 'material-receipt:create';
+
+    const sanitizeDraftItem = (row: ReceiptItem): ReceiptItem => {
+        if (canViewBuyPrice) {
+            return row;
+        }
+        const copy = { ...row };
+        delete copy.unit_price;
+        delete copy.written;
+        return copy;
+    };
+
+    const draftData = useMemo(
+        () => ({
+            purchase_order_id: data.purchase_order_id,
+            supplier_id: data.supplier_id,
+            shop: data.shop,
+            source: data.source,
+            ...(canViewBuyPrice ? { invoice_total: data.invoice_total } : {}),
+            purchase_date: data.purchase_date,
+            receipt_date: data.receipt_date,
+            notes: data.notes,
+            items: data.items.map(sanitizeDraftItem),
+        }),
+        [
+            canViewBuyPrice,
+            data.purchase_order_id,
+            data.supplier_id,
+            data.shop,
+            data.source,
+            data.invoice_total,
+            data.purchase_date,
+            data.receipt_date,
+            data.notes,
+            data.items,
+        ],
+    );
+
+    const { clearDraft, notice: draftNotice } = useFormDraft({
+        key: draftKey,
+        data: draftData,
+        dirty: Boolean(form.isDirty),
+        hasFiles: !receipt,
+        restore: (saved) => {
+            const restoredItems =
+                Array.isArray(saved.items) && saved.items.length > 0
+                    ? saved.items
+                          .filter((row): row is ReceiptItem => Boolean(row && typeof row === 'object'))
+                          .map(sanitizeDraftItem)
+                    : [];
+            setData((prev) => ({
+                ...prev,
+                purchase_order_id:
+                    typeof saved.purchase_order_id === 'string'
+                        ? saved.purchase_order_id
+                        : prev.purchase_order_id,
+                supplier_id:
+                    typeof saved.supplier_id === 'string'
+                        ? saved.supplier_id
+                        : prev.supplier_id,
+                shop: typeof saved.shop === 'string' ? saved.shop : prev.shop,
+                source: typeof saved.source === 'string' ? saved.source : prev.source,
+                invoice_total:
+                    canViewBuyPrice && typeof saved.invoice_total === 'string'
+                        ? saved.invoice_total
+                        : prev.invoice_total,
+                purchase_date:
+                    typeof saved.purchase_date === 'string'
+                        ? saved.purchase_date
+                        : prev.purchase_date,
+                receipt_date:
+                    typeof saved.receipt_date === 'string'
+                        ? saved.receipt_date
+                        : prev.receipt_date,
+                notes: typeof saved.notes === 'string' ? saved.notes : prev.notes,
+                items: restoredItems.length > 0 ? restoredItems : [blankRow()],
+                evidence: null,
+                checked_difference: false,
+                separate_purchase: false,
+                submission_id: prev.submission_id,
+            }));
+        },
+    });
     const subtotal=(row:ReceiptItem)=>Math.round(Number(row.bought || (Number(row.good_quantity)+Number(row.damaged_quantity))) * Number(row.unit_price || 0)*100)/100;
     const calculated=canViewBuyPrice ? data.items.reduce((sum,item)=>sum+subtotal(item),0) : 0;
     const discrepancy=canViewBuyPrice && (data.items.some(item=>String(item.written??'')!=='' && Math.abs(Number(item.written)-subtotal(item))>=0.005)
@@ -123,10 +212,15 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
         if (reading || processing || suggestion) return;
         const fields = new FormData(event.currentTarget);
         form.transform(values=>({...values,checked_difference: fields.has('checked_difference'), separate_purchase: fields.has('separate_purchase')}));
+        const options = {
+            onSuccess: () => {
+                clearDraft();
+            },
+        };
         if (receipt) {
-            form.put(route('material-receipts.update', receipt.id));
+            form.put(route('material-receipts.update', receipt.id), options);
         } else {
-            form.post(route('material-receipts.store'));
+            form.post(route('material-receipts.store'), options);
         }
     }
 
@@ -171,6 +265,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                 }
             />
             <form onSubmit={submit} className="space-y-5">
+                {draftNotice}
                 {!data.purchase_order_id && <Card className="space-y-3 text-sm">
                     <h2 className="font-semibold">Nota belanja pasar</h2>
                     {!receipt && <label className="block">Baca foto atau PDF dengan Gemini (maks. 8 MB). Hasil baca hanya diterapkan setelah Anda menyetujuinya.
