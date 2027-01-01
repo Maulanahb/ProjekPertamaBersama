@@ -53,6 +53,50 @@ class PortalController extends Controller
         return $customer;
     }
 
+    /**
+     * @return list<array{
+     *     id: int,
+     *     source_type: string,
+     *     parser_engine: string|null,
+     *     external_po_number: string,
+     *     delivery_date: string|null,
+     *     original_filename: string|null,
+     *     items_count: int,
+     *     created_at: string|null,
+     *     updated_at: string|null
+     * }>
+     */
+    private function latestDraftIntakes(Customer $customer): array
+    {
+        return OrderIntake::query()
+            ->where('customer_id', $customer->id)
+            ->where('status', 'customer_draft')
+            ->latest('created_at')
+            ->latest('id')
+            ->limit(5)
+            ->get(['id', 'source_type', 'parser_engine', 'external_po_number', 'delivery_date', 'original_filename', 'parsed_payload', 'created_at', 'updated_at'])
+            ->map(static function (OrderIntake $it): array {
+                $payload = is_array($it->parsed_payload) ? $it->parsed_payload : [];
+                $itemsCount = array_key_exists('verified_items', $payload)
+                    ? count((array) $payload['verified_items'])
+                    : count((array) ($payload['items'] ?? []));
+
+                return [
+                    'id' => $it->id,
+                    'source_type' => $it->source_type,
+                    'parser_engine' => $it->parser_engine,
+                    'external_po_number' => ($payload['po_number'] ?? null) ?: $it->external_po_number ?: ($payload['external_po_number'] ?? sprintf('PO-%06d', $it->id)),
+                    'delivery_date' => $it->delivery_date?->toDateString(),
+                    'original_filename' => $it->original_filename,
+                    'items_count' => $itemsCount,
+                    'created_at' => $it->created_at?->toIso8601String(),
+                    'updated_at' => $it->updated_at?->toIso8601String(),
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
     public function dashboard(Request $request, ActionQueueService $actionQueue): InertiaResponse
     {
         $customer = $this->requireCustomer($request);
@@ -96,26 +140,6 @@ class PortalController extends Controller
                     'invoice_number' => $finalInvoice?->invoice_number,
                 ];
             })
-            ->values()
-            ->all();
-
-        $draftIntakes = OrderIntake::query()
-            ->where('customer_id', $customer->id)
-            ->where('status', 'customer_draft')
-            ->latest('created_at')
-            ->latest('id')
-            ->limit(5)
-            ->get(['id', 'source_type', 'parser_engine', 'external_po_number', 'delivery_date', 'original_filename', 'parsed_payload', 'created_at'])
-            ->map(static fn (OrderIntake $it): array => [
-                'id' => $it->id,
-                'source_type' => $it->source_type,
-                'parser_engine' => $it->parser_engine,
-                'external_po_number' => ($it->parsed_payload['po_number'] ?? null) ?: $it->external_po_number ?: ($it->parsed_payload['external_po_number'] ?? $it->parsed_payload['po_number'] ?? sprintf('PO-%06d', $it->id)),
-                'delivery_date' => $it->delivery_date?->toDateString(),
-                'original_filename' => $it->original_filename,
-                'items_count' => count((array) ($it->parsed_payload['items'] ?? [])),
-                'created_at' => $it->created_at?->toIso8601String(),
-            ])
             ->values()
             ->all();
 
@@ -288,13 +312,12 @@ class PortalController extends Controller
             ],
             'actionQueue' => $actionQueue->forCustomerPortal(
                 unpaidInvoices: $unpaidInvoices,
-                draftIntakes: $draftIntakes,
+                draftIntakes: [],
                 pendingIntakes: $pendingIntakes,
                 today: $todayDate,
             ),
             'spendAnalytics' => $spendAnalytics,
             'recentOrders' => $recentOrders,
-            'draftIntakes' => $draftIntakes,
             'pendingIntakes' => $pendingIntakes,
         ]);
     }
@@ -399,25 +422,6 @@ class PortalController extends Controller
             ->values()
             ->all();
 
-        $draftIntakes = OrderIntake::query()
-            ->where('customer_id', $customer->id)
-            ->where('status', 'customer_draft')
-            ->latest('created_at')
-            ->latest('id')
-            ->limit(5)
-            ->get(['id', 'source_type', 'external_po_number', 'delivery_date', 'original_filename', 'parsed_payload', 'created_at'])
-            ->map(static fn (OrderIntake $it): array => [
-                'id' => $it->id,
-                'source_type' => $it->source_type,
-                'external_po_number' => ($it->parsed_payload['po_number'] ?? null) ?: $it->external_po_number ?: sprintf('PO-%06d', $it->id),
-                'delivery_date' => $it->delivery_date?->toDateString(),
-                'original_filename' => $it->original_filename,
-                'items_count' => count((array) ($it->parsed_payload['items'] ?? [])),
-                'created_at' => $it->created_at?->toIso8601String(),
-            ])
-            ->values()
-            ->all();
-
         $pendingIntakes = OrderIntake::query()
             ->where('customer_id', $customer->id)
             ->where('status', 'needs_review')
@@ -441,7 +445,6 @@ class PortalController extends Controller
         return Inertia::render('CustomerPortal/OrdersIndex', [
             'customerName' => $customer->name,
             'orders' => $orders,
-            'draftIntakes' => $draftIntakes,
             'pendingIntakes' => $pendingIntakes,
         ]);
     }
@@ -470,6 +473,7 @@ class PortalController extends Controller
         return Inertia::render('CustomerPortal/CreateOrder', [
             'poNumber' => $poNumber,
             'today' => now((string) config('app.timezone', 'Asia/Jakarta'))->toDateString(),
+            'draftIntakes' => $this->latestDraftIntakes($customer),
             'customer' => [
                 'id' => $customer->id,
                 'name' => $customer->name,
@@ -661,9 +665,9 @@ class PortalController extends Controller
                 });
             })->values()->all();
         } else {
-            $savedMatched = $orderIntake->parsed_payload['verified_items'] ?? null;
-            if (is_array($savedMatched) && count($savedMatched) > 0) {
-                $matchedItems = collect($savedMatched)->map(static function (array $row) use ($ingredientMap, $contractPrices): array {
+            $payload = is_array($orderIntake->parsed_payload) ? $orderIntake->parsed_payload : [];
+            if (array_key_exists('verified_items', $payload) && is_array($payload['verified_items'])) {
+                $matchedItems = collect($payload['verified_items'])->map(static function (array $row) use ($ingredientMap, $contractPrices): array {
                     $ingId = isset($row['ingredient_id']) && $row['ingredient_id'] !== null ? (int) $row['ingredient_id'] : null;
                     /** @var Ingredient|null $ing */
                     $ing = $ingId !== null ? $ingredientMap->get($ingId) : null;
@@ -671,11 +675,15 @@ class PortalController extends Controller
                         ? (float) ($contractPrices[$ing->id]['price'] ?? 0)
                         : 0.0;
                     $poUnitPrice = isset($row['po_unit_price']) ? (float) $row['po_unit_price'] : null;
+                    $sourceIndex = array_key_exists('source_index', $row) && $row['source_index'] !== null
+                        ? (int) $row['source_index']
+                        : null;
 
                     return [
+                        'source_index' => $sourceIndex,
                         'raw_name' => (string) ($row['raw_name'] ?? ''),
                         'quantity' => round((float) ($row['quantity'] ?? 0), 3),
-                        'unit' => (string) ($row['unit'] ?? ($ing?->unit ?? 'pcs')),
+                        'unit' => (string) ($row['unit'] ?? ''),
                         'po_unit_price' => $poUnitPrice,
                         'ingredient_id' => $ing?->id,
                         'matched_name' => $ing?->name,
@@ -739,6 +747,126 @@ class PortalController extends Controller
             ],
             'matchedItems' => $matchedItems,
             'catalog' => $catalog,
+        ]);
+    }
+
+    public function saveIntakeDraft(Request $request, OrderIntake $orderIntake): JsonResponse
+    {
+        $customer = $this->requireCustomer($request);
+        if ((int) $orderIntake->customer_id !== (int) $customer->id) {
+            abort(403, 'Akses Ditolak: Draft PO ini milik rumah sakit lain.');
+        }
+
+        if ($orderIntake->status !== 'customer_draft') {
+            return response()->json([
+                'message' => 'PO ini sudah dikirim ke PT MAS dan tidak dapat diubah ulang.',
+            ], 409);
+        }
+
+        $originalItems = array_values((array) ($orderIntake->parsed_payload['items'] ?? []));
+        $validated = $request->validate([
+            'delivery_date' => ['nullable', 'date_format:Y-m-d'],
+            'nota_category' => ['nullable', 'string', 'max:40'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+            'items' => ['present', 'array', 'max:500'],
+            'items.*.source_index' => ['nullable', 'integer', 'distinct:strict', Rule::in(array_keys($originalItems))],
+            'items.*.raw_name' => ['nullable', 'string', 'max:255'],
+            'items.*.ingredient_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('ingredients', 'id')->whereNull('deleted_at')->where('is_active', true),
+            ],
+            'items.*.unit' => ['nullable', 'string', 'max:50'],
+            'items.*.quantity' => ['nullable', 'numeric', 'min:0'],
+            'items.*.nota_category' => ['nullable', 'string', 'max:40'],
+            'items.*.notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $ids = collect($validated['items'])->pluck('ingredient_id')->filter()->unique()->all();
+        $ingredients = $ids !== []
+            ? Ingredient::query()->whereIn('id', $ids)->get()->keyBy('id')
+            : collect();
+
+        $saved = DB::transaction(function () use ($customer, $orderIntake, $validated, $ingredients): ?OrderIntake {
+            /** @var OrderIntake $locked */
+            $locked = OrderIntake::query()->lockForUpdate()->findOrFail($orderIntake->id);
+            if ((int) $locked->customer_id !== (int) $customer->id) {
+                abort(403, 'Akses Ditolak: Draft PO ini milik rumah sakit lain.');
+            }
+            if ($locked->status !== 'customer_draft') {
+                return null;
+            }
+
+            $lockedOriginalItems = array_values((array) ($locked->parsed_payload['items'] ?? []));
+            $effectiveOrderDate = $locked->effectiveOrderDate();
+            $contractPrices = PricePeriodService::pricesOn($effectiveOrderDate, (int) $customer->id);
+
+            $draftItems = [];
+            foreach ($validated['items'] as $row) {
+                $sourceIndex = isset($row['source_index']) && $row['source_index'] !== '' ? (int) $row['source_index'] : null;
+                $originalPrice = $sourceIndex !== null ? ($lockedOriginalItems[$sourceIndex]['po_unit_price'] ?? null) : null;
+                $poUnitPrice = $originalPrice !== null ? round((float) $originalPrice, 2) : null;
+                $ingId = isset($row['ingredient_id']) && $row['ingredient_id'] !== '' ? (int) $row['ingredient_id'] : null;
+                /** @var Ingredient|null $ing */
+                $ing = $ingId !== null ? $ingredients->get($ingId) : null;
+                $contractPrice = $ing instanceof Ingredient
+                    ? (float) ($contractPrices[$ing->id]['price'] ?? 0)
+                    : 0.0;
+                $itemNotaCategory = isset($row['nota_category']) && trim((string) $row['nota_category']) !== '' ? trim((string) $row['nota_category']) : null;
+                $itemNotes = isset($row['notes']) && trim((string) $row['notes']) !== '' ? trim((string) $row['notes']) : null;
+
+                $draftItems[] = [
+                    'source_index' => $sourceIndex,
+                    'raw_name' => trim((string) ($row['raw_name'] ?? '')),
+                    'quantity' => isset($row['quantity']) && $row['quantity'] !== '' ? round((float) $row['quantity'], 3) : 0.0,
+                    'unit' => trim((string) ($row['unit'] ?? '')),
+                    'po_unit_price' => $poUnitPrice,
+                    'ingredient_id' => $ing?->id,
+                    'matched_name' => $ing?->name,
+                    'matched_unit' => $ing?->unit,
+                    'match_status' => $ing instanceof Ingredient ? 'exact_master' : 'unmatched',
+                    'confidence' => $ing instanceof Ingredient ? 1.0 : 0.0,
+                    'candidates' => [],
+                    'contract_price' => $contractPrice,
+                    'price_discrepancy' => $poUnitPrice !== null && $contractPrice > 0 && abs($poUnitPrice - $contractPrice) > 1.0,
+                    'nota_category' => $itemNotaCategory,
+                    'notes' => $itemNotes,
+                ];
+            }
+
+            $parsedPayload = (array) ($locked->parsed_payload ?? []);
+            $parsedPayload['verified_items'] = $draftItems;
+
+            $deliveryDate = isset($validated['delivery_date']) && $validated['delivery_date'] !== ''
+                ? $validated['delivery_date']
+                : $locked->delivery_date?->toDateString();
+            if ($deliveryDate !== null) {
+                $parsedPayload['delivery_date'] = $deliveryDate;
+            }
+
+            $locked->update([
+                'nota_category' => array_key_exists('nota_category', $validated)
+                    ? (trim((string) ($validated['nota_category'] ?? '')) !== '' ? trim((string) $validated['nota_category']) : null)
+                    : $locked->nota_category,
+                'delivery_date' => $deliveryDate,
+                'notes' => array_key_exists('notes', $validated)
+                    ? (trim((string) ($validated['notes'] ?? '')) !== '' ? trim((string) $validated['notes']) : null)
+                    : $locked->notes,
+                'parsed_payload' => $parsedPayload,
+            ]);
+
+            return $locked->fresh();
+        });
+
+        if ($saved === null) {
+            return response()->json([
+                'message' => 'PO ini sudah dikirim ke PT MAS dan tidak dapat diubah ulang.',
+            ], 409);
+        }
+
+        return response()->json([
+            'saved_at' => $saved->updated_at?->toIso8601String(),
+            'items_count' => count((array) ($saved->parsed_payload['verified_items'] ?? [])),
         ]);
     }
 

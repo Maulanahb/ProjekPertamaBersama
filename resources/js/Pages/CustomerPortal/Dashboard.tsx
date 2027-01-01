@@ -1,4 +1,3 @@
-import type { CSSProperties } from 'react';
 import ActionQueueCard from '@/Components/Dashboard/ActionQueueCard';
 import type { ActionQueueItem, SpendAnalytics } from '@/Components/Dashboard/types';
 import AppLink from '@/Components/Navigation/AppLink';
@@ -6,7 +5,7 @@ import Badge from '@/Components/Ui/Badge';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
-import { formatSourceType, getSupplyOrderStatus } from '@/lib/statuses';
+import { getSupplyOrderStatus } from '@/lib/statuses';
 import { formatCompactDate, formatRupiah } from '@/lib/units';
 
 interface Props {
@@ -42,16 +41,6 @@ interface Props {
         monthly_invoice_id: number | null;
         invoice_number: string | null;
     }>;
-    draftIntakes?: Array<{
-        id: number;
-        source_type: string;
-        parser_engine?: string | null;
-        external_po_number: string | null;
-        delivery_date: string | null;
-        original_filename: string | null;
-        items_count: number;
-        created_at: string | null;
-    }>;
     pendingIntakes: Array<{
         id: number;
         source_type: string;
@@ -62,14 +51,10 @@ interface Props {
     }>;
 }
 
-export default function CustomerPortalDashboard({ customer, stats, actionQueue = [], recentOrders, draftIntakes = [] }: Props) {
-    const safeActionQueue = Array.isArray(actionQueue) ? actionQueue.filter(item => !item.id.startsWith('portal-pending-')) : [];
-    const queuedDraftIds = new Set(
-        safeActionQueue
-            .filter((item) => item.id.startsWith('portal-draft-'))
-            .map((item) => Number(item.id.replace('portal-draft-', ''))),
-    );
-    const remainingDraftIntakes = draftIntakes.filter((it) => !queuedDraftIds.has(it.id));
+export default function CustomerPortalDashboard({ customer, stats, actionQueue = [], recentOrders }: Props) {
+    const safeActionQueue = Array.isArray(actionQueue)
+        ? actionQueue.filter((item) => !item.id.startsWith('portal-pending-') && !item.id.startsWith('portal-draft-'))
+        : [];
 
     return (
         <ErpLayout title="Dashboard">
@@ -238,40 +223,8 @@ export default function CustomerPortalDashboard({ customer, stats, actionQueue =
             <ActionQueueCard
                 items={safeActionQueue}
                 title="Perlu Tindak Lanjut"
-                subtitle="Ringkasan invoice jatuh tempo dan draf pesanan rumah sakit Anda."
+                subtitle="Ringkasan invoice jatuh tempo rumah sakit Anda."
             />
-
-            {remainingDraftIntakes.length > 0 && (
-                <div className="mb-6 rounded-card border border-emerald-200/90 bg-emerald-50/35 p-4 shadow-card">
-                    <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-mas-green-dark">
-                        <Icon name="pencil" className="h-4 w-4 text-mas-green" />
-                        <span>{`Periksa Ulang Draf PO (${remainingDraftIntakes.length})`}</span>
-                    </div>
-                    <p className="mb-3 text-xs text-mas-green-dark/80">
-                        Periksa &amp; revisi tabel hasil baca otomatis lalu klik Konfirmasi agar pesanan resmi masuk ke antrean PT MAS.
-                    </p>
-                    <div className="grid gap-2.5 sm:grid-cols-2">
-                        {remainingDraftIntakes.map((it) => (
-                            <AppLink
-                                key={it.id}
-                                href={route('portal.intakes.review', it.id)}
-                                routeName="portal.intakes.review"
-                                className="bento-interactive min-h-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5 text-xs shadow-card hover:border-emerald-300"
-                            >
-                                <div className="min-w-0 flex-1">
-                                    <span className="font-semibold text-ink tabular-nums">{it.external_po_number || `Draf #${it.id}`}</span>
-                                    <span className="ml-2 break-words text-muted [overflow-wrap:anywhere]">
-                                        {`${it.original_filename || formatSourceType(it.source_type)} · ${it.items_count} item`}
-                                    </span>
-                                </div>
-                                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-outline bg-white px-3 py-1 text-xs font-semibold text-ink">
-                                    Periksa PO
-                                </span>
-                            </AppLink>
-                        ))}
-                    </div>
-                </div>
-            )}
         </ErpLayout>
     );
 }

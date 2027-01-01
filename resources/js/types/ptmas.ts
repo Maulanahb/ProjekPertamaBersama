@@ -47,6 +47,7 @@ export interface MatchedIntakeCandidate {
 }
 
 export interface MatchedIntakeItem {
+    source_index?: number | null;
     raw_name: string;
     quantity: number;
     unit: string;

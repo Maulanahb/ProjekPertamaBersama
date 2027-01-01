@@ -24,14 +24,12 @@ interface PortalIntakeRow {
 interface Props {
     customerName: string;
     orders: SupplyOrderSummaryRow[];
-    draftIntakes?: PortalIntakeRow[];
     pendingIntakes?: PortalIntakeRow[];
 }
 
 export default function CustomerPortalOrdersIndex({
     customerName,
     orders,
-    draftIntakes = [],
     pendingIntakes = [],
 }: Props) {
     const [page, setPage] = useState(1);
@@ -86,35 +84,6 @@ export default function CustomerPortalOrdersIndex({
                     </div>
                 }
             />
-
-            {draftIntakes.length > 0 && (
-                <div className="mb-4 rounded-card border border-emerald-200/90 bg-emerald-50/35 p-4 shadow-card">
-                    <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-mas-green-dark">
-                        <Icon name="pencil" className="h-4 w-4 text-mas-green" />
-                        <span>{`Draf PO Belum Dikirim (${draftIntakes.length})`}</span>
-                    </div>
-                    <div className="grid gap-2">
-                        {draftIntakes.map((it, index) => (
-                            <AppLink
-                                key={it.id}
-                                href={route('portal.intakes.review', it.id)}
-                                routeName="portal.intakes.review"
-                                className="bento-interactive min-h-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5 text-xs shadow-card hover:border-emerald-300"
-                            >
-                                <span className="grid size-7 shrink-0 place-items-center rounded-full bg-emerald-100 font-bold tabular-nums text-emerald-900">
-                                    {index + 1}
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                    <span className="break-all font-semibold text-ink tabular-nums">{it.external_po_number || `Draf #${it.id}`}</span>
-                                    <span className="ml-2 break-words text-muted [overflow-wrap:anywhere]">{`${it.original_filename || formatSourceType(it.source_type)} · ${it.items_count} item`}</span>
-                                </div>
-                                {index === 0 && <span className="hidden text-xs font-semibold text-emerald-800 sm:inline">Terbaru</span>}
-                                <span className="shrink-0 font-semibold text-mas-green-dark">Periksa PO</span>
-                            </AppLink>
-                        ))}
-                    </div>
-                </div>
-            )}
 
             {pendingIntakes.length > 0 && (
                 <div className="mb-4 rounded-card border border-amber-200/90 bg-amber-50/40 p-4 shadow-card">

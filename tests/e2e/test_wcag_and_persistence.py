@@ -104,19 +104,21 @@ def inject_page_props(page: Page, path: str, update):
 
 def test_pending_intake_card_contrast(page: Page, login_as):
     login_as("customer")
-    for path in ("/portal/dashboard", "/portal/orders"):
-        row = {"source_type": "csv", "items_count": 1}
-        inject_page_props(page, path, lambda props: props.update(
-            pendingIntakes=[dict(row, id=9951, external_po_number="TEST-R4-PENDING")],
-            draftIntakes=[dict(row, id=9952, external_po_number="TEST-R4-DRAFT")],
-        ))
+    row = {"source_type": "csv", "items_count": 1}
+    cases = [
+        ("/portal/orders", "pendingIntakes", "TEST-R4-PENDING"),
+        ("/portal/orders/create", "draftIntakes", "TEST-R4-DRAFT"),
+    ]
+    for path, prop, marker in cases:
+        inject_page_props(page, path, lambda props, p=prop, m=marker: props.update({
+            p: [dict(row, id=9951 if p == "pendingIntakes" else 9952, external_po_number=m)],
+        }))
         page.goto(path)
-        for marker in ("TEST-R4-PENDING", "TEST-R4-DRAFT"):
-            card = page.get_by_role("link", name=re.compile(marker))
-            expect(card).to_be_visible()
-            panel = card.locator("xpath=ancestor::*[contains(concat(' ',normalize-space(@class),' '),' border ')][1]")
-            for control in (card, panel):
-                expect(control).not_to_have_css("border-top-width", "0px")
+        card = page.get_by_role("link", name=re.compile(marker))
+        expect(card).to_be_visible()
+        panel = card.locator("xpath=ancestor::*[contains(concat(' ',normalize-space(@class),' '),' border ')][1]")
+        for control in (card, panel):
+            expect(control).not_to_have_css("border-top-width", "0px")
 
 
 def test_flow_and_purchase_control_accessibility(page: Page, login_as):

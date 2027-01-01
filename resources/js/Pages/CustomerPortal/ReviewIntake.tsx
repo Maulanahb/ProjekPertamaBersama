@@ -1,5 +1,5 @@
 import { router, usePage } from '@inertiajs/react';
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import { DateInput, RequiredFieldsLegend } from '@/Components/Forms/FormInputs';
@@ -11,7 +11,8 @@ import Combobox from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
-import { useFormDraft } from '@/lib/useFormDraft';
+import { getCsrfToken } from '@/lib/navigation';
+import { useUnsavedChanges } from '@/lib/useFormDraft';
 import { formatSourceType, getOrderIntakeStatus } from '@/lib/statuses';
 import {
     formatCompactDate,
@@ -74,12 +75,7 @@ interface EditableRow {
     notes: string;
 }
 
-type DraftRow = Omit<EditableRow, 'po_unit_price'>;
-
-const toDraftRow = ({ po_unit_price: _poUnitPrice, ...row }: EditableRow): DraftRow => {
-    void _poUnitPrice;
-    return row;
-};
+type AutosaveState = 'idle' | 'saving' | 'saved' | 'error';
 
 const PARSER_LABEL: Record<string, string> = {
     gemini_flash: 'Pembaca Otomatis',
@@ -116,7 +112,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
         () =>
             matchedItems.length > 0
                 ? matchedItems.map((m, index) => ({
-                      source_index: index,
+                      source_index: m.source_index === null ? undefined : (m.source_index ?? index),
                       po_unit_price: m.po_unit_price,
                       raw_name: m.raw_name,
                       ingredient_id: m.match_status === 'fuzzy' ? null : m.ingredient_id,
@@ -142,82 +138,172 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
 
     const [rows, setRows] = useState<EditableRow[]>(() => initialRows);
 
-    const poUnitPriceBySourceIndex = useMemo(() => {
-        const map = new Map<number, number | null | undefined>();
-        for (const row of initialRows) {
-            if (typeof row.source_index === 'number') {
-                map.set(row.source_index, row.po_unit_price);
-            }
-        }
-        return map;
-    }, [initialRows]);
-
-    const draftData = useMemo(
+    const buildDraftPayload = useCallback(
         () => ({
-            deliveryDate,
-            notaCategory,
-            notes,
-            rows: rows.map(toDraftRow),
+            delivery_date: deliveryDate.trim() || null,
+            nota_category: notaCategory.trim() || null,
+            notes: notes.trim() || null,
+            items: rows.map((row) => {
+                const parsedQty = parseLocaleDecimal(row.quantity);
+                const quantity = row.quantity.trim() === '' || !Number.isFinite(parsedQty) ? null : Math.max(0, parsedQty);
+                return {
+                    source_index: row.source_index ?? null,
+                    raw_name: row.raw_name.trim(),
+                    ingredient_id: row.ingredient_id,
+                    unit: row.unit.trim(),
+                    quantity,
+                    nota_category: row.nota_category.trim() || null,
+                    notes: row.notes.trim() || null,
+                };
+            }),
         }),
         [deliveryDate, notaCategory, notes, rows],
     );
 
-    const initialSnapshot = useMemo(
-        () =>
-            JSON.stringify({
-                deliveryDate: intake.delivery_date,
-                notaCategory: intake.nota_category ?? '',
-                notes: intake.notes ?? '',
-                rows: initialRows.map(toDraftRow),
-            }),
-        [intake.delivery_date, intake.nota_category, intake.notes, initialRows],
-    );
+    const draftPayload = useMemo(() => buildDraftPayload(), [buildDraftPayload]);
+    const draftSnapshot = useMemo(() => JSON.stringify(draftPayload), [draftPayload]);
+    const lastSavedSnapshotRef = useRef(draftSnapshot);
+    const latestSnapshotRef = useRef(draftSnapshot);
+    latestSnapshotRef.current = draftSnapshot;
+    const latestPayloadRef = useRef(draftPayload);
+    latestPayloadRef.current = draftPayload;
+    const saveTimerRef = useRef<number | null>(null);
+    const saveAbortRef = useRef<AbortController | null>(null);
+    const saveSeqRef = useRef(0);
+    const skipAutosaveRef = useRef(false);
 
-    const isDraftDirty = isEditable && JSON.stringify(draftData) !== initialSnapshot;
+    const [saveState, setSaveState] = useState<AutosaveState>('idle');
+    const [savedAtLabel, setSavedAtLabel] = useState<string>('');
+    const [saveErrorText, setSaveErrorText] = useState<string>('');
 
-    const { clearDraft, notice: draftNotice } = useFormDraft({
-        key: `portal-intake:review:${intake.id}`,
-        data: draftData,
-        dirty: isDraftDirty,
-        enabled: isEditable,
-        restore: (saved) => {
-            setDeliveryDate(typeof saved.deliveryDate === 'string' ? saved.deliveryDate : intake.delivery_date);
-            setNotaCategory(typeof saved.notaCategory === 'string' ? saved.notaCategory : '');
-            setNotes(typeof saved.notes === 'string' ? saved.notes : '');
-            if (Array.isArray(saved.rows) && saved.rows.length > 0) {
-                setRows(
-                    saved.rows.map((row) => {
-                        const sourceIndex = typeof row.source_index === 'number' ? row.source_index : undefined;
-                        const ingredientId = typeof row.ingredient_id === 'number' ? row.ingredient_id : null;
-                        return {
-                            source_index: sourceIndex,
-                            po_unit_price:
-                                sourceIndex !== undefined ? poUnitPriceBySourceIndex.get(sourceIndex) : undefined,
-                            raw_name: typeof row.raw_name === 'string' ? row.raw_name : '',
-                            ingredient_id: ingredientId,
-                            unit: typeof row.unit === 'string' ? row.unit : '',
-                            quantity: typeof row.quantity === 'string' ? row.quantity : '',
-                            unit_sell_price:
-                                ingredientId && catalogById.has(ingredientId)
-                                    ? catalogById.get(ingredientId)!.contract_price
-                                    : typeof row.unit_sell_price === 'number'
-                                      ? row.unit_sell_price
-                                      : 0,
-                            nota_category: typeof row.nota_category === 'string' ? row.nota_category : '',
-                            notes: typeof row.notes === 'string' ? row.notes : '',
-                        };
-                    }),
-                );
+    const isDraftDirty = isEditable && draftSnapshot !== lastSavedSnapshotRef.current;
+
+    const cancelPendingAutosave = useCallback(() => {
+        if (saveTimerRef.current !== null) {
+            window.clearTimeout(saveTimerRef.current);
+            saveTimerRef.current = null;
+        }
+        saveAbortRef.current?.abort();
+        saveAbortRef.current = null;
+    }, []);
+
+    const persistDraft = useCallback(
+        async (snapshotToSave: string, payloadToSave: ReturnType<typeof buildDraftPayload>, keepalive = false) => {
+            if (!isEditable || skipAutosaveRef.current) return;
+            const seq = ++saveSeqRef.current;
+            saveAbortRef.current?.abort();
+            const controller = new AbortController();
+            saveAbortRef.current = controller;
+            setSaveState('saving');
+            setSaveErrorText('');
+
+            try {
+                const response = await fetch(route('portal.intakes.save-draft', intake.id), {
+                    method: 'PATCH',
+                    credentials: 'same-origin',
+                    keepalive,
+                    signal: controller.signal,
+                    headers: {
+                        Accept: 'application/json',
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': getCsrfToken(),
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                    body: JSON.stringify(payloadToSave),
+                });
+
+                if (response.status === 409) {
+                    skipAutosaveRef.current = true;
+                    lastSavedSnapshotRef.current = latestSnapshotRef.current;
+                    setSaveState('idle');
+                    return;
+                }
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+
+                const result = (await response.json()) as { saved_at?: string | null };
+                if (seq !== saveSeqRef.current || controller.signal.aborted) return;
+
+                lastSavedSnapshotRef.current = snapshotToSave;
+                const timeText = result.saved_at
+                    ? new Date(result.saved_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+                    : new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+                setSavedAtLabel(timeText);
+
+                if (latestSnapshotRef.current === snapshotToSave) {
+                    setSaveState('saved');
+                }
+            } catch (err) {
+                if ((err instanceof DOMException && err.name === 'AbortError') || seq !== saveSeqRef.current) {
+                    return;
+                }
+                setSaveState('error');
+                setSaveErrorText('Koreksi belum tersimpan ke server.');
             }
         },
-        onDiscard: () => {
-            setDeliveryDate(intake.delivery_date);
-            setNotaCategory(intake.nota_category ?? '');
-            setNotes(intake.notes ?? '');
-            setRows(initialRows);
-            setReviewRows(null);
-        },
-    });
+        [intake.id, isEditable],
+    );
+
+    useEffect(() => {
+        if (!isEditable || skipAutosaveRef.current) return;
+        if (draftSnapshot === lastSavedSnapshotRef.current) return;
+
+        if (saveTimerRef.current !== null) {
+            window.clearTimeout(saveTimerRef.current);
+        }
+
+        setSaveState('saving');
+        saveTimerRef.current = window.setTimeout(() => {
+            saveTimerRef.current = null;
+            void persistDraft(latestSnapshotRef.current, latestPayloadRef.current);
+        }, 700);
+
+        return () => {
+            if (saveTimerRef.current !== null) {
+                window.clearTimeout(saveTimerRef.current);
+                saveTimerRef.current = null;
+            }
+        };
+    }, [draftSnapshot, isEditable, persistDraft]);
+
+    useEffect(() => {
+        if (!isEditable) return;
+
+        const flushOnLeave = () => {
+            if (skipAutosaveRef.current || latestSnapshotRef.current === lastSavedSnapshotRef.current) {
+                return;
+            }
+            if (saveTimerRef.current !== null) {
+                window.clearTimeout(saveTimerRef.current);
+                saveTimerRef.current = null;
+            }
+            void fetch(route('portal.intakes.save-draft', intake.id), {
+                method: 'PATCH',
+                credentials: 'same-origin',
+                keepalive: true,
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': getCsrfToken(),
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                body: JSON.stringify(latestPayloadRef.current),
+            }).catch(() => {});
+        };
+
+        window.addEventListener('pagehide', flushOnLeave);
+        return () => {
+            window.removeEventListener('pagehide', flushOnLeave);
+            flushOnLeave();
+        };
+    }, [intake.id, isEditable]);
+
+    useUnsavedChanges(
+        isEditable && (isDraftDirty || saveState === 'saving' || saveState === 'error'),
+        'Koreksi draf sedang disimpan ke server atau gagal tersimpan. Tunggu sebentar atau coba simpan ulang sebelum meninggalkan halaman.',
+    );
 
     const handleSelectSku = (index: number, skuIdRaw: string) => {
         const skuId = skuIdRaw ? Number(skuIdRaw) : null;
@@ -359,6 +445,8 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
         e.preventDefault();
         if (!isEditable || submitting || missingUnits) return;
 
+        skipAutosaveRef.current = true;
+        cancelPendingAutosave();
         setSubmitting(true);
         router.post(
             route('portal.intakes.submit', intake.id),
@@ -379,7 +467,9 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                     })),
             },
             {
-                onSuccess: () => clearDraft(),
+                onError: () => {
+                    skipAutosaveRef.current = false;
+                },
                 onFinish: () => setSubmitting(false),
             },
         );
@@ -387,9 +477,13 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
 
     const handleDeleteDraft = () => {
         if (!isEditable || deleting) return;
+        skipAutosaveRef.current = true;
+        cancelPendingAutosave();
         setDeleting(true);
         router.delete(route('portal.intakes.destroy', intake.id), {
-            onSuccess: () => clearDraft(),
+            onError: () => {
+                skipAutosaveRef.current = false;
+            },
             onFinish: () => {
                 setDeleting(false);
                 setDeleteOpen(false);
@@ -474,7 +568,37 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
 
             <div className="mb-4 space-y-3">
                 <ErrorSummary errors={errors} />
-                {isEditable && draftNotice}
+                {isEditable && saveState !== 'idle' && (
+                    <div
+                        role="status"
+                        aria-live="polite"
+                        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs ${
+                            saveState === 'error'
+                                ? 'border-amber-300 bg-amber-50 text-amber-950'
+                                : saveState === 'saved'
+                                  ? 'border-emerald-200 bg-emerald-50/50 text-emerald-950'
+                                  : 'border-blue-200 bg-blue-50/60 text-blue-950'
+                        }`}
+                    >
+                        <span className="inline-flex items-center gap-2 font-medium">
+                            <Icon name={saveState === 'error' ? 'alert' : saveState === 'saved' ? 'check' : 'clock'} className="h-4 w-4 shrink-0" />
+                            {saveState === 'saving'
+                                ? 'Menyimpan perubahan draf ke server...'
+                                : saveState === 'saved'
+                                  ? `Draf tersimpan otomatis${savedAtLabel ? ` pukul ${savedAtLabel}` : ''}. Anda bisa lanjutkan kapan saja.`
+                                  : saveErrorText || 'Gagal menyimpan draf otomatis.'}
+                        </span>
+                        {saveState === 'error' && (
+                            <button
+                                type="button"
+                                onClick={() => void persistDraft(latestSnapshotRef.current, latestPayloadRef.current)}
+                                className="min-h-8 rounded-lg border border-amber-300 bg-white px-3 py-1 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+                            >
+                                Coba simpan lagi
+                            </button>
+                        )}
+                    </div>
+                )}
             </div>
 
             {isEditable && issueCount > 0 && (
