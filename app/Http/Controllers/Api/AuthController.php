@@ -47,15 +47,12 @@ class AuthController extends Controller
             }
 
             $abilities = ['supply-orders:create'];
+        } elseif ($user->isSuperAdmin()) {
+            $abilities = ['ingredients:read', 'ingredients:write', 'stocks:adjust', 'supply-orders:create'];
+        } elseif ($user->isOperationalAdminOnly()) {
+            $abilities = ['ingredients:read', 'ingredients:write', 'supply-orders:create'];
         } else {
-            $abilities = ['ingredients:read'];
-            if ($user->isAdmin() || $user->isGudang()) {
-                $abilities[] = 'ingredients:write';
-                $abilities[] = 'stocks:adjust';
-            }
-            if ($user->isAdmin()) {
-                $abilities[] = 'supply-orders:create';
-            }
+            $abilities = ['ingredients:read', 'stocks:adjust'];
         }
 
         $token = $user->createToken(

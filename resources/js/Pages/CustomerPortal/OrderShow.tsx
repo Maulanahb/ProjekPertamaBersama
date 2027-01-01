@@ -21,7 +21,7 @@ interface Props {
         delivery_date: string;
         status: string;
         total_sell_amount: number;
-        notes: string | null;
+        notes?: string | null;
         invoice_number: string | null;
         nota_pdf_url: string | null;
         draft_nota_url: string | null;

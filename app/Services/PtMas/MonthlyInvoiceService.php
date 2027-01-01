@@ -435,8 +435,13 @@ class MonthlyInvoiceService
                 throw ValidationException::withMessages(['invoice' => 'Hanya invoice berstatus Draf yang dapat direkap ulang.']);
             }
 
-            $start = $locked->resolvedPeriodStart()->toDateString();
-            $end = $locked->resolvedPeriodEnd()->toDateString();
+            $startDate = $locked->resolvedPeriodStart();
+            $endDate = $locked->resolvedPeriodEnd();
+            if ($startDate === null || $endDate === null) {
+                throw ValidationException::withMessages(['invoice' => 'Periode tagihan invoice tidak valid. Perbaiki data periode terlebih dahulu.']);
+            }
+            $start = $startDate->toDateString();
+            $end = $endDate->toDateString();
 
             $attachedOrders = SupplyOrder::query()
                 ->where('monthly_invoice_id', $locked->id)
@@ -618,8 +623,13 @@ class MonthlyInvoiceService
                 throw ValidationException::withMessages(['invoice' => 'Draf tidak memiliki nota yang memenuhi syarat untuk diterbitkan.']);
             }
 
-            $start = $locked->resolvedPeriodStart()->toDateString();
-            $end = $locked->resolvedPeriodEnd()->toDateString();
+            $startDate = $locked->resolvedPeriodStart();
+            $endDate = $locked->resolvedPeriodEnd();
+            if ($startDate === null || $endDate === null) {
+                throw ValidationException::withMessages(['invoice' => 'Periode tagihan invoice tidak valid. Perbaiki data periode terlebih dahulu.']);
+            }
+            $start = $startDate->toDateString();
+            $end = $endDate->toDateString();
             $invalidReasons = [];
             $lastDelivery = $orders->max(static fn (SupplyOrder $order): Carbon => $order->realizationDate());
             foreach ($orders as $order) {

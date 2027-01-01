@@ -497,6 +497,7 @@ class OrderIntakeController extends Controller
                 'warnings' => $warnings,
                 'previous_url' => $previous ? route('order-intakes.review', $previous) : null,
                 'notes' => $orderIntake->notes,
+                'review_version' => $orderIntake->updated_at?->timestamp ?? 1,
             ],
             'matchedItems' => $matchedItems,
             'catalog' => $catalog,

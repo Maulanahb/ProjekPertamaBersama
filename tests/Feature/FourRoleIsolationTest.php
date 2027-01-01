@@ -307,23 +307,84 @@ class FourRoleIsolationTest extends TestCase
         $this->actingAs($owner)
             ->delete(route('admin.users.archive', $owner))
             ->assertSessionHasErrors('archive');
+
+        // Email domain arsip (.invalid) ditolak pada form akun agar pemilik terakhir tidak bisa dinonaktifkan diam-diam.
+        $this->actingAs($owner)
+            ->put(route('admin.users.update', $owner), [
+                'name' => $owner->name,
+                'email' => 'owner@archived.invalid',
+                'role' => UserRole::SuperAdmin->value,
+                'status' => UserStatus::Aktif->value,
+            ])
+            ->assertSessionHasErrors('email');
     }
 
-    public function test_promote_existing_admins_migration_promotes_first_active_admin_when_no_super_admin_exists(): void
+    public function test_promote_existing_admins_migration_is_fail_closed_and_only_promotes_unambiguous_or_configured_active_admin(): void
     {
         $inactiveAdmin = User::factory()->admin()->inactive()->create(['email' => 'inactive@ptmas.test']);
         $activeAdmin = User::factory()->admin()->create(['email' => 'owner@ptmas.test']);
         $secondAdmin = User::factory()->admin()->create(['email' => 'ops@ptmas.test']);
 
         $migration = require database_path('migrations/2026_12_28_000002_promote_existing_admins_to_super_admin.php');
-        $migration->up();
 
+        // Tanpa konfigurasi email dan ada >1 admin aktif (ambigu): jangan tebak siapa pemilik.
+        config(['mitra.super_admin_email' => '']);
+        $migration->up();
+        $this->assertSame(UserRole::Admin, $inactiveAdmin->fresh()->role);
+        $this->assertSame(UserRole::Admin, $activeAdmin->fresh()->role);
+        $this->assertSame(UserRole::Admin, $secondAdmin->fresh()->role);
+
+        // Email eksplisit yang tidak cocok dengan admin aktif: tetap gagal-tertutup (tidak mempromosikan akun lain).
+        config(['mitra.super_admin_email' => 'salah-ketik@ptmas.test']);
+        $migration->up();
+        $this->assertSame(UserRole::Admin, $activeAdmin->fresh()->role);
+        $this->assertSame(UserRole::Admin, $secondAdmin->fresh()->role);
+
+        // Email eksplisit yang cocok dengan admin aktif: promosikan hanya akun tersebut secara idempoten.
+        config(['mitra.super_admin_email' => 'owner@ptmas.test']);
+        $migration->up();
         $this->assertSame(UserRole::Admin, $inactiveAdmin->fresh()->role);
         $this->assertSame(UserRole::SuperAdmin, $activeAdmin->fresh()->role);
         $this->assertSame(UserRole::Admin, $secondAdmin->fresh()->role);
 
-        // Idempoten: pemanggilan kedua tidak mempromosikan admin kedua
         $migration->up();
         $this->assertSame(UserRole::Admin, $secondAdmin->fresh()->role);
+    }
+
+    public function test_promote_existing_admins_migration_auto_promotes_single_unambiguous_active_admin(): void
+    {
+        $inactiveAdmin = User::factory()->admin()->inactive()->create(['email' => 'inactive@ptmas.test']);
+        $soleActiveAdmin = User::factory()->admin()->create(['email' => 'sole@ptmas.test']);
+
+        config(['mitra.super_admin_email' => '']);
+        $migration = require database_path('migrations/2026_12_28_000002_promote_existing_admins_to_super_admin.php');
+        $migration->up();
+
+        $this->assertSame(UserRole::Admin, $inactiveAdmin->fresh()->role);
+        $this->assertSame(UserRole::SuperAdmin, $soleActiveAdmin->fresh()->role);
+    }
+
+    public function test_operational_admin_ingredient_update_rejects_matching_hidden_buy_price_without_oracle(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $ingredient = Ingredient::factory()->create([
+            'name' => 'Gula Pasir',
+            'unit' => 'kg',
+            'standard_price' => 17500,
+            'minimum_stock' => 12,
+        ]);
+
+        // Mengirim nilai yang sama persis dengan DB tetap harus ditolak 403 (bukan 302) agar tidak jadi oracle nilai rahasia.
+        $this->actingAs($admin)->put(route('ingredients.update', $ingredient), [
+            'name' => 'Gula Pasir Premium',
+            'unit' => 'kg',
+            'standard_price' => 17500,
+        ])->assertForbidden();
+
+        $this->actingAs($admin)->put(route('ingredients.update', $ingredient), [
+            'name' => 'Gula Pasir Premium',
+            'unit' => 'kg',
+            'minimum_stock' => 12,
+        ])->assertForbidden();
     }
 }

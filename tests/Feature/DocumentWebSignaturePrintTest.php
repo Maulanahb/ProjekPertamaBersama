@@ -34,8 +34,10 @@ class DocumentWebSignaturePrintTest extends TestCase
         $this->postJson(route('admin.owner-signature.store'), ['signature_data_url' => $signature])
             ->assertOk()->assertJsonPath('ok', true);
         Storage::disk('local')->assertExists('signatures/owner-signature.png');
-        $this->assertSame($signature, $service->resolveDataUri());
-        $this->assertDocumentSignatures($order, $invoice, $signature);
+        $storedUri = $service->resolveDataUri();
+        $this->assertNotNull($storedUri);
+        $this->assertStringStartsWith('data:image/png;base64,', $storedUri);
+        $this->assertDocumentSignatures($order, $invoice, $storedUri);
 
         $this->deleteJson(route('admin.owner-signature.destroy'))->assertOk()->assertJsonPath('ok', true);
         Storage::disk('local')->assertMissing(OwnerSignatureService::STORAGE_PATH);
@@ -43,16 +45,28 @@ class DocumentWebSignaturePrintTest extends TestCase
         $this->assertDocumentSignatures($order, $invoice, null);
     }
 
-    public function test_signature_mutations_reject_guests_non_owners_and_invalid_png_data(): void
+    public function test_signature_mutations_and_preset_reject_guests_non_owners_and_invalid_or_truncated_png_data(): void
     {
         Storage::fake('local');
         $store = route('admin.owner-signature.store');
         $destroy = route('admin.owner-signature.destroy');
+        $preset = route('admin.owner-signature.preset');
+        $this->assertFileDoesNotExist(public_path('images/ttd-pak-iwan.png'));
         $this->postJson($store)->assertUnauthorized();
         $this->deleteJson($destroy)->assertUnauthorized();
+        $this->get($preset)->assertRedirect(route('login'));
 
-        $this->actingAs($this->owner());
-        foreach (['', 'data:image/jpeg;base64,abcd', 'data:image/png;base64,!!!', 'data:image/png;base64,abcd'] as $invalid) {
+        $owner = $this->owner();
+        $this->actingAs($owner);
+        $presetResponse = $this->get($preset)->assertOk()
+            ->assertHeader('Content-Type', 'image/png');
+        $cacheControl = strtolower((string) $presetResponse->headers->get('Cache-Control'));
+        $this->assertStringContainsString('private', $cacheControl);
+        $this->assertStringContainsString('no-store', $cacheControl);
+
+        $rawPresetBytes = (string) file_get_contents(app(OwnerSignatureService::class)->presetPath());
+        $truncatedPng = 'data:image/png;base64,'.base64_encode(substr($rawPresetBytes, 0, 33));
+        foreach (['', 'data:image/jpeg;base64,abcd', 'data:image/png;base64,!!!', 'data:image/png;base64,abcd', $truncatedPng] as $invalid) {
             $this->postJson($store, ['signature_data_url' => $invalid])->assertUnprocessable()
                 ->assertJsonValidationErrors('signature_data_url');
         }
@@ -62,15 +76,18 @@ class DocumentWebSignaturePrintTest extends TestCase
         $this->assertNull(app(OwnerSignatureService::class)->resolveDataUri());
         $signature = $this->signature();
         app(OwnerSignatureService::class)->saveFromDataUrl($signature);
-        $users = [User::factory()->gudang()->create(), User::factory()->customer(Customer::factory()->create()->id)->create()];
-        if (method_exists(User::class, 'isSuperAdmin')) {
-            $users[] = User::factory()->admin()->create();
-        }
+        $savedUri = app(OwnerSignatureService::class)->resolveDataUri();
+        $users = [
+            User::factory()->gudang()->create(),
+            User::factory()->customer(Customer::factory()->create()->id)->create(),
+            User::factory()->admin()->create(),
+        ];
         foreach ($users as $user) {
+            $this->actingAs($user)->get($preset)->assertForbidden();
             $this->actingAs($user)->postJson($store)->assertForbidden();
-            $this->deleteJson($destroy)->assertForbidden();
+            $this->actingAs($user)->deleteJson($destroy)->assertForbidden();
         }
-        $this->assertSame($signature, app(OwnerSignatureService::class)->resolveDataUri());
+        $this->assertSame($savedUri, app(OwnerSignatureService::class)->resolveDataUri());
     }
 
     public function test_drafts_and_warehouse_documents_never_receive_the_saved_signature(): void
@@ -81,7 +98,8 @@ class DocumentWebSignaturePrintTest extends TestCase
         app(OwnerSignatureService::class)->saveFromDataUrl($this->signature());
         $this->actingAs(User::factory()->gudang()->create());
         $this->assertUnsignedNota($order)->assertSee('SURAT JALAN')->assertDontSee('Harga Kontrak')
-            ->assertDontSee('42.500')->assertDontSee('425.000')->assertDontSee('34.000');
+            ->assertDontSee('42.500')->assertDontSee('425.000')->assertDontSee('34.000')
+            ->assertDontSee('signatureCanvas')->assertDontSee('Ttd Iwan');
         $this->get(route('monthly-invoices.print', $invoice))->assertForbidden();
 
         $order->update(['status' => 'confirmed', 'delivered_at' => null, 'monthly_invoice_id' => null]);
@@ -105,6 +123,7 @@ class DocumentWebSignaturePrintTest extends TestCase
         [, $order, $invoice] = $this->documents();
         $signature = $this->signature();
         app(OwnerSignatureService::class)->saveFromDataUrl($signature);
+        $savedUri = app(OwnerSignatureService::class)->resolveDataUri();
         $urls = [route('supply-orders.nota-print', $order), route('monthly-invoices.print', $invoice)];
         foreach ($urls as $url) {
             $this->get($url)->assertRedirect(route('login'));
@@ -116,11 +135,16 @@ class DocumentWebSignaturePrintTest extends TestCase
         $this->actingAs(User::factory()->customer($order->customer_id)->create());
         foreach ($urls as $url) {
             $this->get($url)->assertOk()->assertSee('signatureCanvas')->assertSee('425.000')
-                ->assertViewHas('ownerSignatureDataUri', $signature)->assertDontSee('Ttd Otomatis')
+                ->assertViewHas('ownerSignatureDataUri', $savedUri)->assertDontSee('Ttd Otomatis')
+                ->assertDontSee('Ttd Iwan')->assertDontSee('Tanda Tangani (Iwan)')
                 ->assertDontSee('Simpan Permanen')->assertDontSee('Hapus TTD Permanen')
                 ->assertDontSee('CATATAN INTERNAL')->assertDontSee('CATATAN BARIS INTERNAL')
                 ->assertDontSee('CATATAN RAHASIA')->assertDontSee('34.000');
         }
+        $this->get(route('portal.orders.show', $order))
+            ->assertOk()
+            ->assertDontSee('CATATAN INTERNAL')
+            ->assertDontSee('CATATAN BARIS INTERNAL');
     }
 
     public function test_price_list_uses_the_official_letterhead(): void
@@ -150,7 +174,7 @@ class DocumentWebSignaturePrintTest extends TestCase
             $this->get($url)->assertOk()->assertViewHas('ownerSignatureDataUri', $signature)
                 ->assertSee('PT. Manggala Areta Solusindo')->assertSee('logo-ptmas-mark.png')
                 ->assertSee('digitalSignatureApp')->assertSee('signatureCanvas')->assertSee('sessionStorage.setItem')
-                ->assertSee('Ttd Otomatis')->assertSee('/images/ttd-pak-iwan.png')
+                ->assertSee('Ttd Otomatis')->assertSee('owner-signature\/preset', false)
                 ->assertSee('Simpan Permanen (TTD Pemilik)')->assertSee('Hapus TTD Permanen')
                 ->assertSee('Pemilik PT MAS Supply')->assertSee('( ............................................ )');
         }
@@ -188,7 +212,7 @@ class DocumentWebSignaturePrintTest extends TestCase
 
     private function signature(): string
     {
-        return 'data:image/png;base64,'.base64_encode(file_get_contents(public_path('images/ttd-pak-iwan.png')));
+        return 'data:image/png;base64,'.base64_encode((string) file_get_contents(app(OwnerSignatureService::class)->presetPath()));
     }
 
     /** @return array{User, SupplyOrder, MonthlyInvoice} */

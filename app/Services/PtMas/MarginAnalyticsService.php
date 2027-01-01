@@ -189,7 +189,14 @@ class MarginAnalyticsService
             ->get(['id', 'name', 'unit', 'standard_price', 'is_active']);
         $ingredientsById = $allIngredients->keyBy('id');
 
-        $ownerReport = $this->buildOwnerReport($orders, $totalExpenses, $physicalReceiptDetails, $ingredientsById);
+        $periodFinalInvoices = MonthlyInvoice::query()
+            ->with('customer:id,name,city')
+            ->where('billing_period', $resolvedPeriod)
+            ->whereIn('status', MonthlyInvoice::FINAL_STATUSES)
+            ->where('adjustment_amount', '!=', 0)
+            ->get(['id', 'customer_id', 'adjustment_amount']);
+
+        $ownerReport = $this->buildOwnerReport($orders, $totalExpenses, $physicalReceiptDetails, $ingredientsById, $periodFinalInvoices);
         $business = $ownerReport['business'];
         $timeReconciliation = $this->buildTimeReconciliation(
             $resolvedPeriod,
@@ -852,6 +859,7 @@ class MarginAnalyticsService
      * @param  Collection<int, SupplyOrder>  $orders
      * @param  Collection<int, MaterialReceiptDetail>  $confirmedReceiptDetails
      * @param  Collection<int, Ingredient>  $ingredientsById
+     * @param  Collection<int, MonthlyInvoice>  $periodFinalInvoices
      * @return array<string, mixed>
      */
     private function buildOwnerReport(
@@ -859,6 +867,7 @@ class MarginAnalyticsService
         float $totalExpenses,
         Collection $confirmedReceiptDetails,
         Collection $ingredientsById,
+        Collection $periodFinalInvoices,
     ): array {
         $sortedDetails = $confirmedReceiptDetails
             ->filter(static fn (MaterialReceiptDetail $detail): bool => $detail->condition instanceof MaterialCondition && $detail->condition->isAccepted())
@@ -1081,6 +1090,35 @@ class MarginAnalyticsService
                 'nota_pdf_url' => $notaPdfUrl,
                 'intake_url' => $intakeUrl,
             ];
+        }
+
+        foreach ($periodFinalInvoices as $finalInvoice) {
+            $invKey = (int) $finalInvoice->id;
+            if (isset($seenInvoiceIds[$invKey])) {
+                continue;
+            }
+            $seenInvoiceIds[$invKey] = true;
+            $adj = round((float) ($finalInvoice->adjustment_amount ?? 0), 2);
+            if ($adj === 0.0) {
+                continue;
+            }
+            $customerId = (int) $finalInvoice->customer_id;
+            if (! isset($hospitals[$customerId])) {
+                $hospitals[$customerId] = [
+                    'customer_id' => $customerId,
+                    'customer_name' => $finalInvoice->customer?->name ?? '-',
+                    'city' => $finalInvoice->customer?->city ?? '-',
+                    'order_ids' => [],
+                    'revenue' => 0.0,
+                    'invoice_adjustment' => 0.0,
+                    'known_cogs' => 0.0,
+                    'incomplete_lines_count' => 0,
+                    'items' => [],
+                    'notas' => [],
+                ];
+            }
+            $totalInvoiceAdjustment += $adj;
+            $hospitals[$customerId]['invoice_adjustment'] += $adj;
         }
 
         $grossRevenue = round($grossRevenue, 2);

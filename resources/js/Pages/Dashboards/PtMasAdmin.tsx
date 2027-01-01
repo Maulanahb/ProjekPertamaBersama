@@ -89,8 +89,8 @@ interface Props {
     today?: string;
     canViewProfit?: boolean;
     timeReconciliation?: TimeReconciliationSummary;
-    ownerReport?: OwnerFinancialReport;
-    purchasePriceAnalytics?: PurchasePriceAnalytics;
+    ownerReport?: OwnerFinancialReport | null;
+    purchasePriceAnalytics?: PurchasePriceAnalytics | null;
     summary: {
         gross_revenue?: number;
         invoice_adjustment?: number;
@@ -131,7 +131,7 @@ interface Props {
         sources?: string[];
         dates?: (string | null)[];
         isCarryOver?: boolean[];
-    };
+    } | null;
     marketTrendAnalytics?: MarketTrendSeries[];
     topItems: TopItemRow[];
     topItemsByMetric?: {

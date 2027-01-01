@@ -65,10 +65,25 @@ class ReceiptAllocationTest extends TestCase
         $url = '/material-receipts/interpret';
         $this->actingAs(User::factory()->admin()->create())->postJson($url, ['document' => $file])->assertForbidden();
         $this->actingAs(User::factory()->customer()->create())->postJson($url, ['document' => $file])->assertForbidden();
-        $draft = ['items' => [['name' => 'Beras', 'bought' => 10, 'price' => null, 'unit' => 'kg']]];
-        Http::fakeSequence()->push(['candidates' => [['content' => ['parts' => [['text' => json_encode($draft)]]]]]])->push([], 503);
-        $this->actingAs(User::factory()->superAdmin()->create())->postJson($url, ['document' => $file])->assertOk()->assertJsonPath('items.0.price', null);
-        $this->postJson($url, ['document' => $file])->assertUnprocessable();
+        $draft = ['total' => 150000, 'items' => [['name' => 'Beras', 'bought' => 10, 'price' => 15000, 'written' => 150000, 'unit' => 'kg']]];
+        Http::fakeSequence()
+            ->push(['candidates' => [['content' => ['parts' => [['text' => json_encode($draft)]]]]]])
+            ->push(['candidates' => [['content' => ['parts' => [['text' => json_encode($draft)]]]]]])
+            ->push([], 503);
+        $this->actingAs(User::factory()->superAdmin()->create())->postJson($url, ['document' => $file])
+            ->assertOk()
+            ->assertJsonPath('total', 150000)
+            ->assertJsonPath('items.0.price', 15000);
+
+        $gudangRes = $this->actingAs(User::factory()->gudang()->create())->postJson($url, ['document' => $file])
+            ->assertOk()
+            ->assertJsonPath('items.0.name', 'Beras')
+            ->assertJsonPath('items.0.bought', 10);
+        $this->assertArrayNotHasKey('total', $gudangRes->json());
+        $this->assertArrayNotHasKey('price', $gudangRes->json('items.0'));
+        $this->assertArrayNotHasKey('written', $gudangRes->json('items.0'));
+
+        $this->actingAs(User::factory()->superAdmin()->create())->postJson($url, ['document' => $file])->assertUnprocessable();
         $this->assertDatabaseCount('material_receipts', 0);
     }
 

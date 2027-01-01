@@ -174,7 +174,7 @@ class HandleInertiaRequests extends Middleware
                 'material-receipts.confirm' => $canAccessWarehouse,
                 'material-receipts.edit' => $isSuperAdmin,
                 'stock-cards.view' => $canAccessWarehouse,
-                'stock-adjustments.create' => $canAccessWarehouse,
+                'stock-adjustments.create' => $isGudang,
                 'profile.edit' => Route::has('profile.edit'),
             ],
         ];

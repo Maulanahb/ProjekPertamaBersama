@@ -6,6 +6,7 @@ use App\Models\Customer;
 use App\Models\MonthlyInvoice;
 use App\Models\SupplyOrder;
 use App\Models\User;
+use App\Services\PtMas\MarginAnalyticsService;
 use App\Services\PtMas\MonthlyInvoiceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Schema;
@@ -215,6 +216,38 @@ class FlexibleInvoicePeriodTest extends TestCase
         $this->assertTrue(Schema::hasIndex('monthly_invoices', ['customer_id', 'period_start', 'period_end']));
         $this->assertDatabaseHas('monthly_invoices', ['billing_period' => '2024-02', 'period_start' => '2024-02-01', 'period_end' => '2024-02-29']);
         $this->assertDatabaseHas('monthly_invoices', ['billing_period' => '2024-13', 'period_start' => null, 'period_end' => null]);
+
+        // Periode legacy tidak valid tidak boleh melempar exception atau salah menggeser bulan, dan penerbitan diblokir.
+        $invalidMonth = MonthlyInvoice::query()->where('billing_period', '2024-13')->firstOrFail();
+        $this->assertNull($invalidMonth->resolvedPeriodStart());
+        $this->assertSame('2024-13', $invalidMonth->periodLabel());
+        $this->assertFalse($invalidMonth->isCustomPeriod());
+
+        $corrupt = MonthlyInvoice::query()->create([
+            'customer_id' => $customer->id, 'invoice_number' => 'INV-CORRUPT', 'billing_period' => 'invalid',
+            'issue_date' => '2024-03-01', 'due_date' => '2024-03-31',
+        ]);
+        $this->assertSame('invalid', $corrupt->periodLabel());
+        $this->actingAs(User::factory()->admin()->create())
+            ->get(route('monthly-invoices.index'))
+            ->assertOk();
+    }
+
+    public function test_cross_month_invoice_adjustment_is_preserved_in_margin_report_without_first_month_deliveries(): void
+    {
+        $customer = Customer::factory()->create(['is_active' => true]);
+        $owner = User::factory()->superAdmin()->create();
+        $decemberOrder = $this->deliveredOrder($customer, '2026-12-05', '2026-12-05 08:00:00');
+        $service = app(MonthlyInvoiceService::class);
+
+        $draft = $service->generateForCustomerPeriod($customer->id, null, $owner, periodStart: '2026-11-20', periodEnd: '2026-12-19');
+        $this->assertSame('2026-11', $draft->billing_period);
+        $this->assertSame($draft->id, $decemberOrder->refresh()->monthly_invoice_id);
+        $service->issue($draft, $owner, '2026-12-20');
+        $service->recordCorrection($draft->fresh(), -15000, 'Diskon volume lintas bulan', $owner, 'corr-cross-month-1');
+
+        $novReport = app(MarginAnalyticsService::class)->summary('2026-11');
+        $this->assertSame(-15000.0, (float) $novReport['summary']['invoice_adjustment']);
     }
 
     private function deliveredOrder(Customer $customer, string $scheduled, ?string $actual = null): SupplyOrder

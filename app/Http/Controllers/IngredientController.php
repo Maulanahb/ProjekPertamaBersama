@@ -265,13 +265,8 @@ class IngredientController extends Controller
         $oldSellPrice = (float) ($ingredient->selling_price ?? 0);
 
         if ($actor->isGudang()) {
-            $buyPriceAttempted = array_key_exists('standard_price', $data)
-                && $data['standard_price'] !== null
-                && abs((float) $data['standard_price'] - $oldBuyPrice) > 0.009;
-
-            $sellPriceAttempted = array_key_exists('selling_price', $data)
-                && $data['selling_price'] !== null
-                && abs((float) $data['selling_price'] - $oldSellPrice) > 0.009;
+            $buyPriceAttempted = array_key_exists('standard_price', $data) && $data['standard_price'] !== null;
+            $sellPriceAttempted = array_key_exists('selling_price', $data) && $data['selling_price'] !== null;
 
             if ($buyPriceAttempted || $sellPriceAttempted) {
                 abort(403, 'Akses Ditolak: Staf Gudang tidak diizinkan mengubah harga beli pasar maupun harga kontrak jual.');
@@ -279,17 +274,9 @@ class IngredientController extends Controller
 
             unset($data['standard_price'], $data['selling_price']);
         } elseif (! $actor->canAccessWarehouse()) {
-            $buyPriceAttempted = array_key_exists('standard_price', $data)
-                && $data['standard_price'] !== null
-                && abs((float) $data['standard_price'] - $oldBuyPrice) > 0.009;
-
-            $minStockAttempted = array_key_exists('minimum_stock', $data)
-                && $data['minimum_stock'] !== null
-                && abs((float) $data['minimum_stock'] - (float) ($ingredient->minimum_stock ?? 0)) > 0.009;
-
-            $currentStockAttempted = array_key_exists('current_stock', $data)
-                && $data['current_stock'] !== null
-                && abs((float) $data['current_stock'] - (float) ($ingredient->current_stock ?? 0)) > 0.009;
+            $buyPriceAttempted = array_key_exists('standard_price', $data) && $data['standard_price'] !== null;
+            $minStockAttempted = array_key_exists('minimum_stock', $data) && $data['minimum_stock'] !== null;
+            $currentStockAttempted = array_key_exists('current_stock', $data) && $data['current_stock'] !== null;
 
             if ($buyPriceAttempted || $minStockAttempted || $currentStockAttempted) {
                 abort(403, 'Akses Ditolak: Admin Operasional tidak diizinkan mengubah stok gudang maupun harga beli.');

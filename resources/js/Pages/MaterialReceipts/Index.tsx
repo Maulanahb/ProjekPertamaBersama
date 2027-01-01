@@ -333,7 +333,7 @@ export default function Index({
                                                 {receipt.po_number ? (
                                                     <div className="flex flex-wrap items-center gap-2">
                                                         <Badge>Dari PO</Badge>
-                                                        {receipt.purchase_order_id ? (
+                                                        {receipt.purchase_order_id && canViewPo ? (
                                                             <AppLink
                                                                 routeName="purchase-orders.show"
                                                                 href={route(

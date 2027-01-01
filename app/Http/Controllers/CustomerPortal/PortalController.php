@@ -926,7 +926,6 @@ class PortalController extends Controller
                 'status' => $supplyOrder->status,
                 'draft_nota_url' => $draft ? route('supply-orders.draft-nota-pdf', $supplyOrder) : null,
                 'total_sell_amount' => $draft ? $supplyOrder->draftNotaTotal() : (float) $supplyOrder->total_sell_amount,
-                'notes' => $supplyOrder->notes,
                 'monthly_invoice_id' => $finalInvoice?->id,
                 'invoice_number' => $finalInvoice?->invoice_number,
                 'nota_pdf_url' => ($supplyOrder->status === 'delivered' && $supplyOrder->nota_number)
@@ -946,7 +945,6 @@ class PortalController extends Controller
                     'unit_sell_price' => (float) $it->unit_sell_price,
                     'subtotal_sell' => $draft ? $it->orderedSubtotal() : (float) $it->subtotal_sell,
                     'has_price_discrepancy' => (bool) $it->has_price_discrepancy,
-                    'notes' => $it->notes,
                 ])->values()->all(),
             ],
         ]);

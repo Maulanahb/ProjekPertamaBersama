@@ -247,10 +247,11 @@ class PricePeriodMarketNotesTest extends TestCase
         $this->actingAs($owner)->postJson($url, $payload + ['previous_id' => $firstId, 'reason' => '   '])->assertUnprocessable()->assertJsonValidationErrors('reason');
 
         // previous_id tidak dikenal / bukan catatan aktif ditolak.
-        $this->actingAs($owner)->postJson($url, $payload + ['previous_id' => 999999, 'reason' => 'Koreksi'])->assertUnprocessable()->assertJsonValidationErrors('previous_id');
-        $this->actingAs($owner)->postJson($url, $payload + ['price' => 56000, 'previous_id' => $firstId, 'reason' => 'Harga naik'])->assertCreated();
+        $this->actingAs($owner)->postJson($url, array_replace($payload, ['previous_id' => 999999, 'reason' => 'Koreksi']))->assertUnprocessable()->assertJsonValidationErrors('previous_id');
+        $corrected = $this->actingAs($owner)->postJson($url, array_replace($payload, ['price' => 56000, 'previous_id' => $firstId, 'reason' => 'Harga naik']))->assertCreated();
+        $this->assertSame(56000.0, (float) $corrected->json('note.price'));
         // firstId sudah digantikan; koreksi ulang dengan firstId dianggap stale.
-        $this->actingAs($owner)->postJson($url, $payload + ['price' => 57000, 'previous_id' => $firstId, 'reason' => 'Koreksi basi'])->assertUnprocessable()->assertJsonValidationErrors('previous_id');
+        $this->actingAs($owner)->postJson($url, array_replace($payload, ['price' => 57000, 'previous_id' => $firstId, 'reason' => 'Koreksi basi']))->assertUnprocessable()->assertJsonValidationErrors('previous_id');
 
         $this->assertSame(2, DB::table('market_price_notes')->where('ingredient_id', $sku->id)->count());
         $this->assertSame(55000.0, (float) $sku->fresh()->standard_price);
@@ -445,19 +446,21 @@ class PricePeriodMarketNotesTest extends TestCase
 
         $initialConflict = false;
         try {
-            DB::table('market_price_notes')->insert([
-                'ingredient_id' => $sku->id,
-                'unit' => 'kg',
-                'date' => $date,
-                'price' => 32500,
-                'reason' => null,
-                'previous_id' => null,
-                'initial_slot' => 1,
-                'changed_by' => $owner->id,
-                'recorded_at' => now(),
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            DB::transaction(static function () use ($sku, $date, $owner): void {
+                DB::table('market_price_notes')->insert([
+                    'ingredient_id' => $sku->id,
+                    'unit' => 'kg',
+                    'date' => $date,
+                    'price' => 32500,
+                    'reason' => null,
+                    'previous_id' => null,
+                    'initial_slot' => 1,
+                    'changed_by' => $owner->id,
+                    'recorded_at' => now(),
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            });
         } catch (QueryException) {
             $initialConflict = true;
         }
@@ -475,19 +478,21 @@ class PricePeriodMarketNotesTest extends TestCase
 
         $branchConflict = false;
         try {
-            DB::table('market_price_notes')->insert([
-                'ingredient_id' => $sku->id,
-                'unit' => 'kg',
-                'date' => $date,
-                'price' => 33500,
-                'reason' => 'Cabang ilegal',
-                'previous_id' => $note1Id,
-                'initial_slot' => null,
-                'changed_by' => $owner->id,
-                'recorded_at' => now(),
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            DB::transaction(static function () use ($sku, $date, $note1Id, $owner): void {
+                DB::table('market_price_notes')->insert([
+                    'ingredient_id' => $sku->id,
+                    'unit' => 'kg',
+                    'date' => $date,
+                    'price' => 33500,
+                    'reason' => 'Cabang ilegal',
+                    'previous_id' => $note1Id,
+                    'initial_slot' => null,
+                    'changed_by' => $owner->id,
+                    'recorded_at' => now(),
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            });
         } catch (QueryException) {
             $branchConflict = true;
         }

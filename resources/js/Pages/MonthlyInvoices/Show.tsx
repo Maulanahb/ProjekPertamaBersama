@@ -343,7 +343,7 @@ function PaymentForms({ invoice, today }: Props) {
                                 forceFormData: true,
                                 preserveScroll: true,
                                 onSuccess: ({ props }) => {
-                                    if (props.flash?.error) return;
+                                    if (props.flash?.error || props.flash?.warning) return;
                                     clearPaymentDraft();
                                     form.reset();
                                     payment.reset('payment_proof');

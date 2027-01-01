@@ -99,12 +99,14 @@ function digitalSignatureApp(
     defaultSig1DataUri = null,
     canPersistOwnerSig = false,
     saveOwnerSigUrl = '',
+    allowOwnerEdit = true,
 ) {
     return {
         signer1Name: defaultSigner1,
         signer2Name: defaultSigner2,
         defaultSig1DataUri: defaultSig1DataUri || null,
         canPersistOwnerSig: Boolean(canPersistOwnerSig),
+        allowOwnerEdit: Boolean(allowOwnerEdit),
         saveOwnerSigUrl: saveOwnerSigUrl || '',
         persistingOwnerSig: false,
         deletingOwnerSig: false,
@@ -148,6 +150,7 @@ function digitalSignatureApp(
         },
 
         openSignModal(key, name, role) {
+            if (key === 'signer1' && !this.allowOwnerEdit) return;
             this.activeKey = key;
             this.activeName = name;
             this.activeRole = role;
@@ -252,7 +255,7 @@ function digitalSignatureApp(
                 this.persistError = true;
                 this.persistMessage = 'Gambar tanda tangan tidak dapat dimuat.';
             };
-            img.src = '/images/ttd-pak-iwan.png';
+            img.src = @js(route('admin.owner-signature.preset'));
             @else
             // Gambar goresan tanda tangan digital natural dan elegan
             this.ctx.save();
@@ -413,6 +416,7 @@ function digitalSignatureApp(
 
         @endif
         removeSignature(key) {
+            if (key === 'signer1' && !this.allowOwnerEdit) return;
             this.signatures[key] = null;
             this.timestamps[key] = '';
             try {

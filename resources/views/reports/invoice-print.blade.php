@@ -1,6 +1,7 @@
 @php
     $hospitalName = $invoice->customer?->name ?? 'Pihak Rumah Sakit';
     $draft = $invoice->isDraft();
+    $canEditOwnerSig = ! $draft && (bool) ($canPersistOwnerSig ?? false);
 @endphp
 
 <!DOCTYPE html>
@@ -27,7 +28,7 @@
       @if ($draft)
           x-data="{}"
       @else
-          x-data="digitalSignatureApp(@js('Iwan'), @js(''), @js($ownerSignatureDataUri ?? null), @js((bool) ($canPersistOwnerSig ?? false)), @js(!empty($canPersistOwnerSig) ? route('admin.owner-signature.store') : ''))"
+          x-data="digitalSignatureApp(@js('Iwan'), @js(''), @js($ownerSignatureDataUri ?? null), @js($canEditOwnerSig), @js($canEditOwnerSig ? route('admin.owner-signature.store') : ''), @js($canEditOwnerSig))"
           x-init="initSignatures()"
       @endif>
 
@@ -43,10 +44,12 @@
                             class="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-xs font-medium text-muted hover:bg-slate-50 hover:text-ink cursor-pointer">
                         Atur Ulang
                     </button>
-                    <button type="button" @click="openSignModal('signer1', signer1Name, @js('Pemilik PT MAS Supply'))"
-                            class="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/5 px-3.5 py-2 text-xs font-semibold text-primary hover:bg-primary/10 cursor-pointer">
-                        Ttd Iwan
-                    </button>
+                    @if ($canEditOwnerSig)
+                        <button type="button" @click="openSignModal('signer1', signer1Name, @js('Pemilik PT MAS Supply'))"
+                                class="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/5 px-3.5 py-2 text-xs font-semibold text-primary hover:bg-primary/10 cursor-pointer">
+                            Ttd Iwan
+                        </button>
+                    @endif
                     <button type="button" @click="openSignModal('signer2', signer2Name, @js('Perwakilan Rumah Sakit'))"
                             class="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/5 px-3.5 py-2 text-xs font-semibold text-primary hover:bg-primary/10 cursor-pointer">
                         Ttd Rumah Sakit
@@ -60,7 +63,13 @@
             </div>
             @if (! $draft)
                 <div class="flex w-full items-center justify-between rounded-lg border border-primary/20 bg-primary/5 px-3.5 py-2 text-xs text-ink">
-                    <span>Klik <strong>Ttd Iwan</strong> atau <strong>Ttd Rumah Sakit</strong> untuk menggambar tanda tangan langsung di web, lalu klik <strong>Cetak / Simpan PDF</strong>.</span>
+                    <span>
+                        @if ($canEditOwnerSig)
+                            Klik <strong>Ttd Iwan</strong> atau <strong>Ttd Rumah Sakit</strong> untuk menggambar tanda tangan langsung di web, lalu klik <strong>Cetak / Simpan PDF</strong>.
+                        @else
+                            Klik <strong>Ttd Rumah Sakit</strong> untuk menggambar tanda tangan perwakilan rumah sakit langsung di web, lalu klik <strong>Cetak / Simpan PDF</strong>.
+                        @endif
+                    </span>
                     <span x-show="signatures.signer1 || signatures.signer2" x-cloak class="ml-2 shrink-0 rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
                         Ttd Digital Aktif
                     </span>
@@ -164,7 +173,9 @@
                 leftHeading="Hormat kami, PT MAS Supply"
                 leftSub="Pemilik PT MAS Supply"
                 rightHeading="Mengetahui / Diterima oleh, Pihak Rumah Sakit"
-                rightSub="Perwakilan Rumah Sakit" />
+                rightSub="Perwakilan Rumah Sakit"
+                :canEditOwner="$canEditOwnerSig"
+                :ownerSignatureDataUri="$ownerSignatureDataUri ?? null" />
         @endif
         <p class="mt-6 text-right text-[11px] text-muted">
             Dicetak pada {{ $printedAt->copy()->timezone('Asia/Jakarta')->format('d/m/Y H:i') }} WIB

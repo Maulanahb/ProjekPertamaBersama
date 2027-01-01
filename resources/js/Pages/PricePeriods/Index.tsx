@@ -597,6 +597,7 @@ export default function Index({
 
     const formSerialized = useMemo(() => JSON.stringify(form.data), [form.data]);
     const isFormDirty = isDraftOpen && initialFormSnapshot !== '' && formSerialized !== initialFormSnapshot;
+    const restoredCreateRef = useRef(false);
 
     const createDraft = useFormDraft<Draft>({
         key: `price-period:create:${createScope}`,
@@ -607,6 +608,7 @@ export default function Index({
             if (!saved || typeof saved !== 'object') {
                 return;
             }
+            restoredCreateRef.current = true;
             const { prices: defaultPrices, baseline, label } = buildDraftBaseline(latestPublished ?? undefined);
             const restoredRefStart =
                 canViewPurchaseReference && typeof saved.reference_start === 'string'
@@ -1002,7 +1004,8 @@ export default function Index({
         const focusId = focusRaw && /^\d+$/.test(focusRaw) ? Number(focusRaw) : undefined;
         const focusItem = focusId ? catalog.find((c) => c.id === focusId) : undefined;
 
-        if (isDraftOpen && isFormDirty) {
+        if ((isDraftOpen && isFormDirty) || restoredCreateRef.current) {
+            restoredCreateRef.current = false;
             setPendingIncomingRef({
                 start: refStartParam,
                 end: refEndParam,
@@ -1214,17 +1217,6 @@ export default function Index({
                             form.transform(({ reference_start, reference_end, ...data }) => {
                                 if (!canViewPurchaseReference) {
                                     return data;
-                                }
-                                // PR #32 stores reference_start/end. Newer period props use the _date suffix.
-                                const usesDateSuffix = periods.length
-                                    ? 'reference_start_date' in periods[0]
-                                    : referenceRange !== undefined || isOwner !== undefined;
-                                if (usesDateSuffix) {
-                                    return {
-                                        ...data,
-                                        reference_start_date: reference_start || null,
-                                        reference_end_date: reference_end || null,
-                                    };
                                 }
                                 return {
                                     ...data,

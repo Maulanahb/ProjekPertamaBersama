@@ -323,7 +323,6 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
             preserveScroll: true,
             onSuccess: ({props}) => {
                 if (props.flash?.error) return;
-                clearDraftRef.current();
                 const sku = (props as unknown as Props).catalog.find(item => item.name === ingredient.data.name.trim());
                 if (!sku) return;
                 const price = Number(ingredient.data.selling_price);
@@ -334,7 +333,6 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                     price_discrepancy: row.po_unit_price !== null && Math.abs(row.po_unit_price - price) > 1,
                 });
                 setRows(nextRows);
-                setSavedSnapshot(JSON.stringify({ ...reviewDraftData, rows: draftRows(nextRows) }));
                 setEditing(null);
             },
         });

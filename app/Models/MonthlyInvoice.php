@@ -103,14 +103,40 @@ class MonthlyInvoice extends Model
         return $candidate;
     }
 
-    public function resolvedPeriodStart(): Carbon
+    private static function parseStrictBillingPeriod(?string $period): ?Carbon
     {
-        return $this->period_start?->copy() ?? Carbon::createFromFormat('!Y-m', (string) $this->billing_period)->startOfMonth();
+        $trimmed = trim((string) $period);
+        if (! preg_match('/^(\d{4})-(0[1-9]|1[0-2])$/', $trimmed)) {
+            return null;
+        }
+
+        $parsed = Carbon::createFromFormat('!Y-m', $trimmed);
+
+        return $parsed !== false && $parsed->format('Y-m') === $trimmed ? $parsed : null;
     }
 
-    public function resolvedPeriodEnd(): Carbon
+    public function hasValidPeriodWindow(): bool
     {
-        return $this->period_end?->copy() ?? Carbon::createFromFormat('!Y-m', (string) $this->billing_period)->endOfMonth();
+        return ($this->period_start !== null && $this->period_end !== null)
+            || self::parseStrictBillingPeriod($this->billing_period) !== null;
+    }
+
+    public function resolvedPeriodStart(): ?Carbon
+    {
+        if ($this->period_start !== null) {
+            return $this->period_start->copy();
+        }
+
+        return self::parseStrictBillingPeriod($this->billing_period)?->startOfMonth();
+    }
+
+    public function resolvedPeriodEnd(): ?Carbon
+    {
+        if ($this->period_end !== null) {
+            return $this->period_end->copy();
+        }
+
+        return self::parseStrictBillingPeriod($this->billing_period)?->endOfMonth();
     }
 
     public static function coversFullMonth(Carbon $start, Carbon $end): bool
@@ -120,13 +146,27 @@ class MonthlyInvoice extends Model
 
     public function isCustomPeriod(): bool
     {
-        return ! self::coversFullMonth($this->resolvedPeriodStart(), $this->resolvedPeriodEnd());
+        $start = $this->resolvedPeriodStart();
+        $end = $this->resolvedPeriodEnd();
+        if ($start === null || $end === null) {
+            return false;
+        }
+
+        return ! self::coversFullMonth($start, $end);
     }
 
     public function periodLabel(): string
     {
-        $start = $this->resolvedPeriodStart()->locale('id');
-        $end = $this->resolvedPeriodEnd()->locale('id');
+        $start = $this->resolvedPeriodStart();
+        $end = $this->resolvedPeriodEnd();
+        if ($start === null || $end === null) {
+            $raw = trim((string) $this->billing_period);
+
+            return $raw !== '' ? $raw : '-';
+        }
+
+        $start = $start->locale('id');
+        $end = $end->locale('id');
         if (self::coversFullMonth($start, $end)) {
             return $start->translatedFormat('F Y');
         }

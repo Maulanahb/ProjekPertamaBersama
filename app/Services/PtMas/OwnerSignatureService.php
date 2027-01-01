@@ -9,6 +9,8 @@ class OwnerSignatureService
 {
     public const STORAGE_PATH = 'signatures/owner-signature.png';
 
+    public const PRESET_RELATIVE_PATH = 'resources/assets/signatures/ttd-pak-iwan.png';
+
     private const DATA_URL_PREFIX = 'data:image/png;base64,';
 
     private const MAX_BYTES = 524288;
@@ -16,6 +18,11 @@ class OwnerSignatureService
     private const MIN_DIMENSION = 20;
 
     private const MAX_DIMENSION = 2000;
+
+    public function presetPath(): string
+    {
+        return base_path(self::PRESET_RELATIVE_PATH);
+    }
 
     public function hasCustomSignature(): bool
     {
@@ -60,13 +67,14 @@ class OwnerSignatureService
             ]);
         }
 
-        if (! $this->isValidPngBytes($bytes)) {
+        $normalizedBytes = $this->normalizePngBytes($bytes);
+        if ($normalizedBytes === null) {
             throw ValidationException::withMessages([
                 'signature_data_url' => 'Berkas tanda tangan harus berupa gambar PNG valid berukuran 20x20 hingga 2000x2000 piksel.',
             ]);
         }
 
-        $stored = Storage::disk('local')->put(self::STORAGE_PATH, $bytes);
+        $stored = Storage::disk('local')->put(self::STORAGE_PATH, $normalizedBytes);
         if (! $stored) {
             throw ValidationException::withMessages([
                 'signature_data_url' => 'Gagal menyimpan tanda tangan pemilik. Silakan coba lagi.',
@@ -85,23 +93,53 @@ class OwnerSignatureService
 
     private function isValidPngBytes(string $bytes): bool
     {
+        return $this->normalizePngBytes($bytes) !== null;
+    }
+
+    private function normalizePngBytes(string $bytes): ?string
+    {
         if (strlen($bytes) > self::MAX_BYTES) {
-            return false;
+            return null;
         }
 
         $info = @getimagesizefromstring($bytes);
         if (! is_array($info)) {
-            return false;
+            return null;
         }
 
         $width = (int) ($info[0] ?? 0);
         $height = (int) ($info[1] ?? 0);
         $mime = (string) ($info['mime'] ?? '');
 
-        return $mime === 'image/png'
-            && $width >= self::MIN_DIMENSION
-            && $width <= self::MAX_DIMENSION
-            && $height >= self::MIN_DIMENSION
-            && $height <= self::MAX_DIMENSION;
+        if ($mime !== 'image/png'
+            || $width < self::MIN_DIMENSION
+            || $width > self::MAX_DIMENSION
+            || $height < self::MIN_DIMENSION
+            || $height > self::MAX_DIMENSION) {
+            return null;
+        }
+
+        if (! function_exists('imagecreatefromstring')) {
+            return $bytes;
+        }
+
+        $image = @imagecreatefromstring($bytes);
+        if ($image === false) {
+            return null;
+        }
+
+        imagealphablending($image, false);
+        imagesavealpha($image, true);
+
+        ob_start();
+        $encoded = imagepng($image, null, 6);
+        $reencoded = ob_get_clean();
+        imagedestroy($image);
+
+        if (! $encoded || ! is_string($reencoded) || $reencoded === '' || strlen($reencoded) > self::MAX_BYTES) {
+            return null;
+        }
+
+        return $reencoded;
     }
 }

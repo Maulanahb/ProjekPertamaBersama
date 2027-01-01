@@ -89,7 +89,8 @@ Route::middleware(['auth', 'active', 'role:super_admin'])->prefix('admin')->name
     Route::post('/market-prices', [MarginDashboardController::class, 'updateMarketPrice'])->name('market-prices.update');
     Route::post('/expenses', [MarginDashboardController::class, 'storeExpense'])->name('expenses.store');
 
-    // Tanda Tangan Permanen Pemilik (Opt-In — Kosong Default Untuk Tinta Basah)
+    // Tanda Tangan Permanen Pemilik (Opt-In — Kosong Default Untuk Tinta Basah; Preset Privat Khusus Super Admin)
+    Route::get('/owner-signature/preset', [OwnerSignatureController::class, 'preset'])->name('owner-signature.preset');
     Route::post('/owner-signature', [OwnerSignatureController::class, 'store'])->name('owner-signature.store');
     Route::delete('/owner-signature', [OwnerSignatureController::class, 'destroy'])->name('owner-signature.destroy');
 });
@@ -238,10 +239,10 @@ Route::middleware(['auth', 'active'])->group(function () {
         ->middleware('role:super_admin,gudang')
         ->name('stock-cards.index');
     Route::get('/stock-adjustments/create', [StockCardController::class, 'createAdjustment'])
-        ->middleware('role:super_admin,gudang')
+        ->middleware('role:gudang')
         ->name('stock-adjustments.create');
     Route::post('/stock-adjustments', [StockCardController::class, 'storeAdjustment'])
-        ->middleware('role:super_admin,gudang')
+        ->middleware('role:gudang')
         ->name('stock-adjustments.store');
 });
 

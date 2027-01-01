@@ -66,8 +66,8 @@ export function DraftActionDialog({
     }, []);
 
     return (
-        <dialog ref={dialog} aria-labelledby="action-title" onCancel={onClose}
-            onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}
+        <dialog ref={dialog} aria-labelledby="action-title" onCancel={(event) => { if (processing) { event.preventDefault(); return; } onClose(); }}
+            onClick={(event) => { if (!processing && event.target === event.currentTarget) onClose(); }}
             className={`m-auto w-[calc(100%-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain backdrop:overflow-hidden backdrop:overscroll-contain bg-white p-0 ${request
                 ? 'max-w-md rounded-3xl shadow-card backdrop:bg-ink/40 backdrop:backdrop-blur-sm'
                 : 'max-w-md rounded-2xl shadow-xl backdrop:bg-black/50'}`}>
@@ -250,14 +250,13 @@ export function RejectDialog({ item, onClose }: { item: RequestItem; onClose: ()
             preserveScroll: true,
             onSuccess: (page) => {
                 const flash = (page.props as { flash?: { error?: string } }).flash;
-                if (!flash?.error) {
-                    clearDraft();
-                    clearFormDraftKeys(
-                        getRequestDraftKeys(draftKind, item.id),
-                        auth.user?.id,
-                        auth.user?.role,
-                    );
-                }
+                if (flash?.error) return;
+                clearDraft();
+                clearFormDraftKeys(
+                    getRequestDraftKeys(draftKind, item.id),
+                    auth.user?.id,
+                    auth.user?.role,
+                );
                 onClose();
             },
         });
@@ -354,15 +353,14 @@ function ApproveDialog({ item, roles, onClose }: { item: AccountRequest; roles: 
             preserveScroll: true,
             onSuccess: (page) => {
                 const flash = (page.props as { flash?: { error?: string } }).flash;
-                if (!flash?.error) {
-                    clearDraft();
-                    clearFormDraftKeys(
-                        getRequestDraftKeys('account-request', item.id),
-                        auth.user?.id,
-                        auth.user?.role,
-                    );
-                    reset();
-                }
+                if (flash?.error) return;
+                clearDraft();
+                clearFormDraftKeys(
+                    getRequestDraftKeys('account-request', item.id),
+                    auth.user?.id,
+                    auth.user?.role,
+                );
+                reset();
                 onClose();
             },
         });

@@ -146,17 +146,16 @@ export function ResetDialog({
             preserveScroll: true,
             onSuccess: (page) => {
                 const flash = (page.props as { flash?: { error?: string } }).flash;
-                if (!flash?.error) {
-                    clearDraft();
-                    if (request && requestId != null) {
-                        clearFormDraftKeys(
-                            getRequestDraftKeys('password-reset', requestId),
-                            auth.user?.id,
-                            auth.user?.role,
-                        );
-                    }
-                    reset();
+                if (flash?.error) return;
+                clearDraft();
+                if (request && requestId != null) {
+                    clearFormDraftKeys(
+                        getRequestDraftKeys('password-reset', requestId),
+                        auth.user?.id,
+                        auth.user?.role,
+                    );
                 }
+                reset();
                 onClose();
             },
         });

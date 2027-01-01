@@ -88,23 +88,40 @@ class ApiTest extends TestCase
         $response->assertStatus(401);
     }
 
-    public function test_authenticated_can_list_ingredients_with_pagination(): void
+    public function test_authenticated_can_list_ingredients_with_pagination_and_role_isolation(): void
     {
-        Ingredient::factory()->count(5)->create(['is_active' => true]);
+        Ingredient::factory()->count(5)->create(['is_active' => true, 'current_stock' => 25, 'minimum_stock' => 5]);
 
-        Sanctum::actingAs($this->admin, ['ingredients:read']);
-
-        $response = $this->getJson('/api/v1/ingredients?per_page=3');
-
-        $response->assertOk()
+        $owner = User::factory()->superAdmin()->create();
+        Sanctum::actingAs($owner, ['ingredients:read']);
+        $this->getJson('/api/v1/ingredients?per_page=3&sort=-current_stock')
+            ->assertOk()
             ->assertJsonStructure([
                 'data' => [
-                    '*' => ['id', 'name', 'category', 'unit', 'current_stock', 'minimum_stock'],
+                    '*' => ['id', 'name', 'category', 'unit', 'current_stock', 'minimum_stock', 'is_low_stock'],
                 ],
                 'links',
                 'meta',
             ])
             ->assertJsonPath('meta.per_page', 3);
+
+        // Admin operasional hanya menerima katalog tanpa saldo stok maupun harga beli, serta tidak boleh sort stok.
+        Sanctum::actingAs($this->admin, ['ingredients:read']);
+        $adminResponse = $this->getJson('/api/v1/ingredients?per_page=3')
+            ->assertOk()
+            ->assertJsonPath('meta.per_page', 3);
+        $this->assertArrayNotHasKey('current_stock', $adminResponse->json('data.0'));
+        $this->assertArrayNotHasKey('minimum_stock', $adminResponse->json('data.0'));
+        $this->assertArrayNotHasKey('is_low_stock', $adminResponse->json('data.0'));
+        $this->assertArrayNotHasKey('price_per_unit', $adminResponse->json('data.0'));
+        $this->getJson('/api/v1/ingredients?sort=current_stock')->assertUnprocessable();
+
+        // Gudang melihat saldo stok tetapi bebas harga beli.
+        $gudang = User::factory()->gudang()->create();
+        Sanctum::actingAs($gudang, ['ingredients:read']);
+        $gudangResponse = $this->getJson('/api/v1/ingredients?per_page=3')->assertOk();
+        $this->assertArrayHasKey('current_stock', $gudangResponse->json('data.0'));
+        $this->assertArrayNotHasKey('price_per_unit', $gudangResponse->json('data.0'));
     }
 
     public function test_supply_order_api_requires_idempotency_key_and_is_idempotent(): void
