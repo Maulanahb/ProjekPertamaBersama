@@ -16,10 +16,8 @@ interface Props {
         preferred_intake_channel: string;
     };
     stats: {
-        active_orders: number;
         delivered_orders: number;
         draft_intakes?: number;
-        pending_intakes: number;
         unpaid_invoices_total: number;
     };
     recentOrders: Array<{
@@ -56,9 +54,9 @@ interface Props {
     }>;
 }
 
-export default function CustomerPortalDashboard({ customer, stats, recentOrders, draftIntakes = [], pendingIntakes }: Props) {
+export default function CustomerPortalDashboard({ customer, stats, recentOrders, draftIntakes = [] }: Props) {
     return (
-        <ErpLayout title={`Portal ${customer.name}`}>
+        <ErpLayout title="Dashboard">
             <PageHeader
                 eyebrow={`Portal Klien Rumah Sakit · PT MAS (${customer.city ?? 'Jawa Timur & Bali'})`}
                 title={customer.name}
@@ -75,17 +73,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                 }
             />
 
-            <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-xl border border-line bg-white p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted">Pesanan Aktif</p>
-                    <p className="mt-1 text-2xl font-bold text-blue-700 tabular-nums">{stats.active_orders}</p>
-                    <p className="mt-0.5 text-xs text-muted">Sedang diproses / disiapkan</p>
-                </div>
-                <div className="rounded-xl border border-line bg-white p-4">
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted" title="PO: Pesanan Pembelian">PO Menunggu Ditinjau</p>
-                    <p className="mt-1 text-2xl font-bold text-amber-600 tabular-nums">{stats.pending_intakes}</p>
-                    <p className="mt-0.5 text-xs text-muted">Unggahan PDF/foto/WA/Excel</p>
-                </div>
+            <div className="mb-6 grid gap-4 sm:grid-cols-2">
                 <div className="rounded-xl border border-line bg-white p-4">
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted">Pengiriman Selesai</p>
                     <p className="mt-1 text-2xl font-bold text-emerald-600 tabular-nums">{stats.delivered_orders}</p>
@@ -130,30 +118,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                 </div>
             )}
 
-            {pendingIntakes.length > 0 && (
-                <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
-                    <div className="mb-2 flex items-center gap-2 text-sm font-bold text-amber-900">
-                        <Icon name="clock" className="h-4 w-4 text-amber-600" />
-                        <span>{`Dokumen PO Sedang Diverifikasi Admin PT MAS (${pendingIntakes.length})`}</span>
-                    </div>
-                    <div className="grid gap-2 sm:grid-cols-2">
-                        {pendingIntakes.map((it) => (
-                            <AppLink
-                                key={it.id}
-                                href={route('portal.intakes.review', it.id)}
-                                routeName="portal.intakes.review"
-                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 flex items-center justify-between rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs transition hover:border-amber-400"
-                            >
-                                <div>
-                                    <span className="font-mono font-semibold text-ink">{it.external_po_number || `Draf #${it.id}`}</span>
-                                    <span className="ml-2 text-muted">{it.original_filename || formatSourceType(it.source_type)}</span>
-                                </div>
-                                <Badge variant="warning">Tinjau Pesanan</Badge>
-                            </AppLink>
-                        ))}
-                    </div>
-                </div>
-            )}
+
 
             <div className="rounded-xl border border-line bg-white">
                 <div className="flex items-center justify-between border-b border-line px-5 py-4">

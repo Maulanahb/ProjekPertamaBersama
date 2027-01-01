@@ -1,7 +1,7 @@
-import { Head, usePage } from '@inertiajs/react';
+import { Head } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
-import Icon from '@/Components/Ui/Icon';
+
 
 export interface GuestLayoutProps {
     title?: string;
@@ -11,32 +11,14 @@ export interface GuestLayoutProps {
     children: ReactNode;
 }
 
-const HIGHLIGHTS = [
-    {
-        icon: 'inbox',
-        title: 'Penerimaan PO Multi-Format',
-        desc: 'Terima PO rumah sakit dari PDF, foto, pesan WA, Excel, maupun Portal RS ke satu basis data',
-    },
-    {
-        icon: 'file',
-        title: 'Nota Harian & Invoice Bulanan',
-        desc: 'Terbitkan Nota Pengiriman per PO dan rekap Invoice bulanan anti-duplikat otomatis',
-    },
-    {
-        icon: 'activity',
-        title: 'Kontrol Harga Pasar & Margin Pemilik',
-        desc: 'Pantau fluktuasi harga beli pasar vs harga kontrak RS dengan proteksi akses per peran',
-    },
-] as const;
-
 export default function GuestLayout({
-    title = 'Masuk — PT MAS Supply',
+    title = 'Masuk — PT. Manggala Areta Solusindo',
     back,
     intro,
     hideAccountRequestFooter = false,
     children,
 }: GuestLayoutProps) {
-    const { app } = usePage().props;
+
     const currentYear = new Date().getFullYear();
 
     return (
@@ -44,80 +26,11 @@ export default function GuestLayout({
             <Head title={title} />
 
             <div className="min-h-screen lg:grid lg:grid-cols-2">
-                <aside className="relative hidden min-h-screen overflow-hidden bg-gradient-to-br from-slate-900 via-blue-950 to-blue-900 px-10 py-10 text-white shadow-2xl lg:flex lg:flex-col lg:justify-between lg:px-12 lg:py-10">
-                    <div className="relative flex items-center gap-3">
-                        <span className="flex h-11 w-14 items-center justify-center rounded-lg border border-white/40 bg-white/95 p-1.5 shadow-sm">
-                            {app.logoUrl ? (
-                                <img
-                                    src={app.logoUrl}
-                                    alt={app.name}
-                                    className="h-full w-full object-contain"
-                                />
-                            ) : (
-                                <span className="font-display text-sm font-bold text-primary">
-                                    MAS
-                                </span>
-                            )}
-                        </span>
-                        <div className="leading-tight">
-                            <span className="flex items-center gap-2 font-display text-2xl font-bold tracking-tight text-white">
-                                PT MAS Supply
-                            </span>
-                            <span className="text-xs text-blue-200/70">
-                                Pemasok Pangan Rumah Sakit
-                            </span>
-                        </div>
-                    </div>
-
-                    <div className="relative mb-auto mt-8 max-w-lg pb-6 pt-2">
-                        <div className="mb-4 inline-flex items-center gap-2 rounded-md border border-blue-400/20 bg-blue-500/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-blue-300">
-                            <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
-                            Sistem Pasokan &amp; Penagihan RS
-                        </div>
-                        <p className="font-display text-3xl font-bold leading-tight tracking-tight text-white sm:text-4xl">
-                            Kelola suplai bahan baku RS,{' '}
-                            <span className="text-blue-300">
-                                rapi dari PO hingga invoice.
-                            </span>
-                        </p>
-                        <p className="mt-4 text-sm leading-relaxed text-blue-100/75">
-                            Platform terpadu untuk menampung pesanan bahan segar
-                            dan beku dari berbagai rumah sakit, memverifikasi
-                            pengiriman gudang, hingga memantau laba bersih
-                            harian.
-                        </p>
-
-                        <ul className="mt-8 space-y-3">
-                            {HIGHLIGHTS.map((item) => (
-                                <li
-                                    key={item.title}
-                                    className="flex items-center gap-4 rounded-xl border border-white/10 bg-white/5 p-3.5 backdrop-blur-sm"
-                                >
-                                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-400/20 bg-blue-500/20 text-blue-200">
-                                        <Icon
-                                            name={item.icon}
-                                            className="h-5 w-5"
-                                        />
-                                    </span>
-                                    <div>
-                                        <div className="text-sm font-semibold text-white">
-                                            {item.title}
-                                        </div>
-                                        <div className="text-xs text-blue-100/70">
-                                            {item.desc}
-                                        </div>
-                                    </div>
-                                </li>
-                            ))}
-                        </ul>
-                    </div>
-
-                    <div className="relative mt-auto flex items-center justify-between border-t border-white/10 pb-1 pt-4 text-xs text-blue-200/60">
-                        <span>
-                            Akses peran: Admin &amp; Pemilik, Gudang, &amp; Portal
-                            Rumah Sakit
-                        </span>
-                        <span>PT MAS</span>
+                <aside className="hidden min-h-screen flex-col justify-center gap-8 bg-gradient-to-br from-slate-900 via-blue-950 to-blue-900 px-16 text-white lg:flex">
+                    <img className="w-64 rounded-xl bg-white p-4" src="/images/logo-ptmas.png" alt="PT MAS" />
+                    <div className="max-w-lg">
+                        <p className="text-3xl font-bold leading-tight">PT. Manggala Areta Solusindo</p>
+                        <p className="mt-4 text-lg leading-relaxed text-blue-100">Portal pemesanan dan pengiriman bahan makanan untuk rumah sakit.</p>
                     </div>
                 </aside>
 
@@ -131,17 +44,13 @@ export default function GuestLayout({
                     <div className="flex flex-1 flex-col items-center justify-center px-6 py-8 sm:py-10">
                         <div className="w-full max-w-md">
                             <div className="mb-6 flex items-center gap-3 lg:hidden">
-                                <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary font-display text-xs font-bold text-white">
-                                    MAS
-                                </span>
-                                <span className="font-display text-2xl font-bold text-ink">
-                                    PT MAS Supply
-                                </span>
+                                <img src="/images/logo-ptmas.png" className="w-28 shrink-0" alt="PT MAS" />
+                                <span className="text-base font-bold text-ink">PT. Manggala Areta Solusindo</span>
                             </div>
 
                             {intro && <div className="mb-6">{intro}</div>}
 
-                            <div className="rounded-2xl border border-line bg-white p-7 shadow-card sm:p-8">
+                            <div className="rounded-2xl border border-line bg-white p-5 shadow-card sm:p-8">
                                 {children}
                             </div>
 
@@ -149,7 +58,7 @@ export default function GuestLayout({
                                 {!hideAccountRequestFooter && (
                                     <p className="flex flex-wrap items-center justify-center gap-x-1.5">
                                         <span>
-                                            Membutuhkan akun staf gudang baru?
+                                            Membutuhkan akun baru?
                                         </span>
                                         <AppLink
                                             href={route(
@@ -163,7 +72,7 @@ export default function GuestLayout({
                                     </p>
                                 )}
                                 <p className="mt-0.5">
-                                    {`© ${currentYear} PT MAS Supply`}
+                                    {`© ${currentYear} PT. Manggala Areta Solusindo`}
                                 </p>
                             </div>
                         </div>

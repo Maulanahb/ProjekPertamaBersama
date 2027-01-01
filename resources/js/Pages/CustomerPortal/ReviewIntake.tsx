@@ -200,6 +200,13 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
     const unmapped = rows.filter(row => !row.ingredient_id).length;
 
     const toggleReview = () => {
+        if (!reviewRows) {
+            requestAnimationFrame(() => {
+                const row = document.querySelector<HTMLElement>('[data-review-issue="true"]');
+                row?.scrollIntoView({ block: 'center' });
+                row?.querySelector<HTMLElement>('input:not(:disabled)')?.focus({ preventScroll: true });
+            });
+        }
         setReviewRows(reviewRows ? null : new Set(rows.flatMap((row, idx) =>
             !row.unit.trim() || !row.ingredient_id || !row.raw_name.trim() || !(Number(row.quantity) > 0) ? [idx] : [],
         )));
@@ -247,10 +254,10 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
     const isPdf = intake.mime_type === 'application/pdf' || intake.source_type === 'pdf';
 
     return (
-        <ErpLayout title={`Periksa Ulang Tabel PO #${intake.id}`}>
+        <ErpLayout title={`Periksa rincian pesanan PO #${intake.id}`}>
             <PageHeader
                 eyebrow={`Portal ${intake.customer_name} · Langkah 2 dari 2`}
-                title="Periksa Ulang dan Perbaiki Tabel Pesanan"
+                title="Cocokkan nama bahan, jumlah, dan satuan dengan PO Anda"
                 subtitle="Periksa hasil pembacaan otomatis sebelum dikirim ke PT MAS. Anda bebas mengedit jumlah, memilih barang katalog, menambah baris yang terlewat, atau menghapus baris yang salah."
                 actions={
                     <AppLink
@@ -273,7 +280,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                 <div><p className="text-xs font-semibold">Estimasi total harga kontrak</p>
                     <p className="text-2xl font-bold tabular-nums" aria-live="polite">{!rows.length || linePrices.includes(null) ? 'Harga belum lengkap' : formatRupiah(totalEstimate)}</p>
                 </div>
-                <span className="text-sm font-medium">Tanggal pesanan · {formatCompactDate(orderDate)}</span>
+                <span className="text-lg font-semibold">Tanggal pesanan · {formatCompactDate(orderDate)}</span>
             </div>
             {/* Stepper status */}
             <div className="mb-5 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white px-4 py-3 text-xs">
@@ -288,7 +295,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                     }`}
                 >
                     <Icon name={isEditable ? 'pencil' : 'check'} className="h-4 w-4" />
-                    2. Periksa Ulang Tabel
+                    2. Periksa rincian pesanan
                 </span>
                 <Icon name="chevron-right" className="h-3.5 w-3.5 text-muted" />
                 <span className={`inline-flex items-center gap-1.5 font-semibold ${!isEditable ? 'text-blue-700' : 'text-muted'}`}>
@@ -393,7 +400,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                 </p>
                             </div>
                             <div>
-                                <label htmlFor="delivery_date" className="mb-1 block text-xs font-semibold text-ink">
+                                <label htmlFor="delivery_date" className="mb-1 block text-base font-semibold text-ink">
                                     Tanggal Kirim <span className="text-red-600">*</span>
                                     {deliveryDate && <span className="ml-2 font-normal text-muted">{formatCompactDate(deliveryDate)}</span>}
                                 </label>
@@ -408,7 +415,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                 />
                             </div>
                             <div>
-                                <label htmlFor="intake_notes" className="mb-1 block text-xs font-semibold text-ink">
+                                <label htmlFor="intake_notes" className="mb-1 block text-base font-semibold text-ink">
                                     Catatan Pengiriman
                                 </label>
                                 <input
@@ -476,9 +483,9 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                     if (reviewRows && !reviewRows.has(idx)) return null;
                                     const suggestedUnit = row.ingredient_id ? catalogById.get(row.ingredient_id)?.unit : null;
                                     return (
-                                        <tbody key={idx} className="border-b border-line last:border-0">
+                                        <tbody key={idx} data-review-issue={!row.unit.trim() || !row.ingredient_id || !row.raw_name.trim() || !(Number(row.quantity) > 0)} className="border-b border-line last:border-0">
                                             <tr
-                                                className={isEditable && !row.unit.trim() ? 'bg-amber-50/50' : ''}
+                                                className={isEditable && (!row.unit.trim() || !row.ingredient_id) ? 'bg-amber-50' : ''}
                                             >
                                                 <td className="px-3 py-2 align-top">
                                                     <input

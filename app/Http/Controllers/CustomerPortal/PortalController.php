@@ -16,10 +16,12 @@ use App\Services\PtMas\OrderItemMatcherService;
 use App\Services\PtMas\OrderRevisionService;
 use App\Services\PtMas\PricePeriodService;
 use App\Services\PtMas\UnitNormalizer;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -57,8 +59,9 @@ class PortalController extends Controller
             ->where('customer_id', $customer->id)
             ->withCount('items')
             ->with('monthlyInvoice:id,invoice_number,status')
+            ->latest('created_at')
             ->latest('id')
-            ->limit(8)
+            ->limit(5)
             ->get()
             ->map(static function (SupplyOrder $o): array {
                 $finalInvoice = $o->monthlyInvoice?->isFinal() ? $o->monthlyInvoice : null;
@@ -84,6 +87,7 @@ class PortalController extends Controller
         $draftIntakes = OrderIntake::query()
             ->where('customer_id', $customer->id)
             ->where('status', 'customer_draft')
+            ->latest('created_at')
             ->latest('id')
             ->limit(5)
             ->get(['id', 'source_type', 'parser_engine', 'external_po_number', 'delivery_date', 'original_filename', 'parsed_payload', 'created_at'])
@@ -103,6 +107,7 @@ class PortalController extends Controller
         $pendingIntakes = OrderIntake::query()
             ->where('customer_id', $customer->id)
             ->where('status', 'needs_review')
+            ->latest('created_at')
             ->latest('id')
             ->limit(5)
             ->get(['id', 'source_type', 'external_po_number', 'delivery_date', 'original_filename', 'parsed_payload', 'created_at'])
@@ -127,10 +132,8 @@ class PortalController extends Controller
                 'preferred_intake_channel' => $customer->preferred_intake_channel ?? 'excel',
             ],
             'stats' => [
-                'active_orders' => SupplyOrder::query()->where('customer_id', $customer->id)->whereIn('status', ['pending', 'confirmed', 'preparing'])->count(),
                 'delivered_orders' => SupplyOrder::query()->where('customer_id', $customer->id)->where('status', 'delivered')->count(),
                 'draft_intakes' => OrderIntake::query()->where('customer_id', $customer->id)->where('status', 'customer_draft')->count(),
-                'pending_intakes' => OrderIntake::query()->where('customer_id', $customer->id)->where('status', 'needs_review')->count(),
                 'unpaid_invoices_total' => (float) MonthlyInvoice::query()->where('customer_id', $customer->id)->whereIn('status', MonthlyInvoice::RECEIVABLE_STATUSES)->sum('total_amount'),
             ],
             'recentOrders' => $recentOrders,
@@ -142,15 +145,23 @@ class PortalController extends Controller
     public function catalog(Request $request): InertiaResponse
     {
         $customer = $this->requireCustomer($request);
-        $period = now()->format('Y-m');
-        $prices = PricePeriodService::pricesOn(today()->toDateString(), (int) $customer->id);
+        $period = $request->validate(['period' => ['nullable', 'date_format:Y-m']])['period'] ?? today()->format('Y-m');
+        $month = Carbon::createFromFormat('!Y-m', $period);
+        $prices = DB::table('price_periods')
+            ->whereNotNull('published_at')
+            ->where(function (Builder $query) use ($customer): void {
+                $query->where('customer_id', $customer->id)->orWhereNull('customer_id');
+            })
+            ->orderByRaw('CASE WHEN customer_id IS NULL THEN 1 ELSE 0 END')
+            ->where('starts_on', '<=', $month->copy()->endOfMonth()->toDateString())
+            ->where('ends_on', '>=', $month->toDateString())
+            ->latest('starts_on')->value('prices');
+        $prices = json_decode($prices ?? '[]', true, 512, JSON_THROW_ON_ERROR);
         $search = strtolower(trim((string) $request->query('search', '')));
         $category = trim((string) $request->query('category', ''));
 
         $query = Ingredient::query()->where('is_active', true)->orderBy('name');
-        if ($prices !== null) {
-            $query->whereIn('id', array_keys($prices));
-        }
+        $query->whereIn('id', array_keys($prices));
         if ($search !== '') {
             $query->whereRaw('LOWER(name) LIKE ?', ["%{$search}%"]);
         }
@@ -199,6 +210,7 @@ class PortalController extends Controller
             ->where('customer_id', $customer->id)
             ->withCount('items')
             ->with('monthlyInvoice:id,invoice_number,status')
+            ->latest('created_at')
             ->latest('id')
             ->get()
             ->map(static function (SupplyOrder $o) use ($customer): array {
@@ -244,7 +256,6 @@ class PortalController extends Controller
                 'city' => $customer->city,
                 'preferred_intake_channel' => $customer->preferred_intake_channel ?? 'excel',
             ],
-            'apiEndpoint' => url('/api/v1/supply-orders'),
         ]);
     }
 
@@ -299,6 +310,7 @@ class PortalController extends Controller
 
         $isDuplicate = OrderIntake::query()
             ->where('customer_id', $customer->id)
+            ->whereDate('delivery_date', $validated['delivery_date'])
             ->where('status', '!=', 'customer_draft')
             ->where(function ($q) use ($fileHash, $externalPo): void {
                 $q->where('file_hash', $fileHash);
@@ -309,6 +321,7 @@ class PortalController extends Controller
             ->exists()
             || ($externalPo !== null && $externalPo !== '' && SupplyOrder::query()
                 ->where('customer_id', $customer->id)
+                ->whereDate('delivery_date', $validated['delivery_date'])
                 ->where('external_po_number', $externalPo)
                 ->exists());
 
@@ -535,6 +548,7 @@ class PortalController extends Controller
 
         $isDuplicate = OrderIntake::query()
             ->where('customer_id', $customer->id)
+            ->whereDate('delivery_date', $validated['delivery_date'])
             ->where('id', '!=', $orderIntake->id)
             ->where('status', '!=', 'customer_draft')
             ->where(function ($q) use ($orderIntake, $externalPo): void {
@@ -546,6 +560,7 @@ class PortalController extends Controller
             ->exists()
             || ($externalPo !== null && SupplyOrder::query()
                 ->where('customer_id', $customer->id)
+                ->whereDate('delivery_date', $validated['delivery_date'])
                 ->where('external_po_number', $externalPo)
                 ->exists());
 
@@ -571,7 +586,7 @@ class PortalController extends Controller
             ->with(
                 $isDuplicate ? 'warning' : 'success',
                 $isDuplicate
-                    ? 'PO berhasil dikirim dengan tanda indikasi duplikat — Admin PT MAS akan memverifikasi agar tidak terjadi pengiriman ganda.'
+                    ? 'PO berhasil dikirim dengan tanda indikasi duplikat â€” Admin PT MAS akan memverifikasi agar tidak terjadi pengiriman ganda.'
                     : 'Tabel PO yang sudah Anda crosscheck berhasil dikirim ke Admin PT MAS untuk diproses.',
             );
     }

@@ -1,3 +1,4 @@
+import { MonthInput } from '@/Components/Forms/FormInputs';
 import { router } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 import Pagination from '@/Components/Tables/Pagination';
@@ -25,23 +26,25 @@ interface Props {
 }
 
 export default function CustomerPortalCatalog({ customerName, period, items, categories, filters }: Props) {
+    const [month, setMonth] = useState(period);
     const [search, setSearch] = useState(filters.search);
     const [category, setCategory] = useState(filters.category);
 
     const applyFilter = (e: FormEvent) => {
         e.preventDefault();
-        router.get('/portal/catalog', { search, category }, { preserveState: true });
+        router.get('/portal/catalog', { search, category, period: month });
     };
 
     return (
         <ErpLayout title="Daftar Harga Jual">
             <PageHeader
-                eyebrow={`Katalog Aktif Periode ${formatPeriodMonth(period)}`}
+                eyebrow={`Periode harga ${formatPeriodMonth(period)}`}
                 title={`Daftar Harga Jual — ${customerName}`}
                 subtitle={`Menampilkan ${items.total} item bahan baku aktif PT MAS yang berlaku untuk rumah sakit Anda.`}
             />
 
             <form onSubmit={applyFilter} className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-white p-4">
+                <MonthInput aria-label="Periode harga" value={month} onChange={setMonth} required />
                 <input
                     type="search" aria-label="Cari nama bahan"
                     value={search}
@@ -80,6 +83,11 @@ export default function CustomerPortalCatalog({ customerName, period, items, cat
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-line">
+                        {items.data.length === 0 && (
+                            <tr><td colSpan={4} className="px-4 py-6 text-center text-muted">
+                                {search || category ? 'Tidak ada bahan yang cocok.' : 'Belum ada harga terbit untuk bulan ini.'}
+                            </td></tr>
+                        )}
                         {items.data.map((item) => (
                             <tr key={item.id} className="hover:bg-slate-50/70">
                                 <td className="px-4 py-2.5 font-semibold text-ink">{item.name}</td>

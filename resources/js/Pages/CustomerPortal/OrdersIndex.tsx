@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { TextInput } from '@/Components/Forms/FormInputs';
+import { DateInput, TextInput } from '@/Components/Forms/FormInputs';
 import Button from '@/Components/Ui/Button';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
@@ -16,13 +16,25 @@ interface Props {
 }
 
 export default function CustomerPortalOrdersIndex({ customerName, orders }: Props) {
+    const [page, setPage] = useState(1);
     const [search, setSearch] = useState('');
+    const [deliveryDate, setDeliveryDate] = useState('');
+    const [newestFirst, setNewestFirst] = useState(true);
     const query = search.trim().toLowerCase();
     const visibleOrders = orders.filter((order) =>
+        (!deliveryDate || order.delivery_date === deliveryDate) &&
         [order.order_number, order.external_po_number, order.nota_number].some((value) =>
             value?.toLowerCase().includes(query),
         ),
     );
+
+    if (!newestFirst) {
+        visibleOrders.reverse();
+    }
+
+    const pageCount = Math.max(1, Math.ceil(visibleOrders.length / 10));
+    const currentPage = Math.min(page, pageCount);
+    const pageOrders = visibleOrders.slice((currentPage - 1) * 10, currentPage * 10);
 
     return (
         <ErpLayout title="Riwayat Pesanan & Nota">
@@ -42,15 +54,32 @@ export default function CustomerPortalOrdersIndex({ customerName, orders }: Prop
                 }
             />
 
-            <div className="mb-4 flex items-center gap-2">
+            <div className="mb-4 grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_auto]">
                 <TextInput
                     type="search"
                     aria-label="Cari nomor pesanan, PO, atau nota"
                     placeholder="Cari nomor pesanan, PO, atau nota"
                     value={search}
-                    onChange={(event) => setSearch(event.target.value)}
+                    onChange={(event) => { setSearch(event.target.value); setPage(1); }}
                 />
-                <Button variant="outline" onClick={() => setSearch('')}>Atur Ulang</Button>
+                <div>
+                    <label htmlFor="delivery-date" className="mb-1 block text-sm font-medium text-ink">Tanggal kirim</label>
+                    <DateInput id="delivery-date" value={deliveryDate} onChange={value => { setDeliveryDate(value); setPage(1); }} />
+                </div>
+                <label className="grid gap-1 text-sm font-medium text-ink">
+                    Urutkan pesanan
+                    <select className="rounded-lg border-line text-sm" value={newestFirst ? 'desc' : 'asc'}
+                        onChange={(event) => { setNewestFirst(event.target.value === 'desc'); setPage(1); }}>
+                        <option value="desc">Terbaru</option>
+                        <option value="asc">Terlama</option>
+                    </select>
+                </label>
+                <Button variant="outline" onClick={() => {
+                    setPage(1);
+                    setSearch('');
+                    setDeliveryDate('');
+                    setNewestFirst(true);
+                }}>Atur Ulang</Button>
             </div>
 
             <div className="rounded-xl border border-line bg-white overflow-x-auto">
@@ -70,11 +99,11 @@ export default function CustomerPortalOrdersIndex({ customerName, orders }: Prop
                         {visibleOrders.length === 0 ? (
                             <tr>
                                 <td colSpan={7} className="px-4 py-8 text-center text-sm text-muted">
-                                    {query ? 'Pesanan tidak ditemukan. Coba nomor lain atau hapus pencarian.' : 'Belum ada pesanan tercatat.'}
+                                    {query || deliveryDate ? 'Tidak ada pesanan yang cocok. Coba atur ulang filter.' : 'Belum ada pesanan tercatat.'}
                                 </td>
                             </tr>
                         ) : (
-                            visibleOrders.map((order) => {
+                            pageOrders.map((order) => {
                                 const meta = getSupplyOrderStatus(order.status);
                                 return (
                                     <tr key={order.id} className="hover:bg-slate-50/70">
@@ -122,6 +151,13 @@ export default function CustomerPortalOrdersIndex({ customerName, orders }: Prop
                     </tbody>
                 </table>
             </div>
+            {pageCount > 1 && (
+                <nav aria-label="Halaman pesanan" className="mt-4 flex flex-wrap items-center justify-center gap-3 text-sm">
+                    <Button variant="outline" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Sebelumnya</Button>
+                    <span aria-live="polite">Halaman {currentPage} dari {pageCount}</span>
+                    <Button variant="outline" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>Berikutnya</Button>
+                </nav>
+            )}
         </ErpLayout>
     );
 }

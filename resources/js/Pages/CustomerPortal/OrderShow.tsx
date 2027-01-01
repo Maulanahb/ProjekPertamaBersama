@@ -47,7 +47,7 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                                 className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
                             >
                                 <Icon name="printer" className="h-4 w-4" />
-                                <span>{order.draft_nota_url ? 'Unduh Draf Nota PDF' : 'Unduh Nota Final PDF'}</span>
+                                <span>{order.draft_nota_url ? 'Unduh Draf Nota PDF' : 'Unduh Nota PDF'}</span>
                             </a>
                         )}
                         {order.invoice_pdf_url && (

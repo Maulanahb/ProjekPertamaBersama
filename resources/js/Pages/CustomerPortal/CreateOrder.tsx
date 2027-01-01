@@ -17,12 +17,11 @@ interface Props {
         city?: string | null;
         preferred_intake_channel: string;
     };
-    apiEndpoint: string;
 }
 
-type OrderTab = 'file' | 'text' | 'api';
+type OrderTab = 'file' | 'text';
 
-export default function CustomerCreateOrder({ poNumber, today, customer, apiEndpoint }: Props) {
+export default function CustomerCreateOrder({ poNumber, today, customer }: Props) {
     const { errors } = usePage().props;
     const todayIso = today || new Date().toISOString().slice(0, 10);
     const defaultTab: OrderTab =
@@ -88,20 +87,18 @@ export default function CustomerCreateOrder({ poNumber, today, customer, apiEndp
             <PageHeader
                 eyebrow={`Portal ${customer.name}`}
                 title="Kirim Pesanan Bahan Makanan"
-                subtitle="Pilih cara kirim yang paling nyaman untuk tim Anda — unggah dokumen PO, tempel daftar WA, atau integrasi API SIMRS."
+                subtitle="Unggah dokumen PO atau tempel daftar pesanan dari WhatsApp."
             />
 
             <div className="mb-4">
                 <ErrorSummary errors={{ ...errors, ...intakeForm.errors }} />
             </div>
 
-            {/* 4 Mode Tabs */}
-            <p className="mb-3 text-sm font-semibold">Tanggal pesanan · {formatCompactDate(todayIso)}</p>
-            <div className="mb-5 grid gap-2 sm:grid-cols-3">
+            <p className="mb-3 text-lg font-semibold">Tanggal pesanan · {formatCompactDate(todayIso)}</p>
+            <div className="mb-5 grid gap-2 sm:grid-cols-2">
                 {[
                     { key: 'file' as OrderTab, label: 'Unggah Berkas PO', sub: 'PDF · Foto · Excel · CSV', icon: 'inbox' },
                     { key: 'text' as OrderTab, label: 'Tempel Teks WA', sub: 'Tempel teks catatan belanja', icon: 'file' },
-                    { key: 'api' as OrderTab, label: 'Integrasi SIMRS', sub: 'REST API + Bearer Token', icon: 'key' },
                 ].map((item) => (
                     <button
                         key={item.key}
@@ -142,11 +139,11 @@ export default function CustomerCreateOrder({ poNumber, today, customer, apiEndp
                 <form onSubmit={handleSubmitIntake} className="rounded-xl border border-line bg-white p-6 space-y-4">
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div>
-                            <label htmlFor="file-po-number" className="mb-1 block text-xs font-semibold text-ink">Nomor PO otomatis</label>
+                            <label htmlFor="file-po-number" className="mb-1 block text-base font-semibold text-ink">Nomor PO otomatis</label>
                             <input id="file-po-number" readOnly value={poNumber} className="w-full rounded-lg border-line bg-slate-50 font-mono text-sm" />
                         </div>
                         <div>
-                            <label htmlFor="file-date" className="mb-1 block text-xs font-semibold text-ink">
+                            <label htmlFor="file-date" className="mb-1 block text-base font-semibold text-ink">
                                 Tanggal Kirim *
                             </label>
                             <DateInput id="file-date" required min={todayIso}
@@ -157,7 +154,7 @@ export default function CustomerCreateOrder({ poNumber, today, customer, apiEndp
                         </div>
                     </div>
                     <div>
-                        <span className="mb-1 block text-xs font-semibold text-ink">Unggah Berkas PO (.pdf, .xlsx, .csv, .jpg, .png)</span>
+                        <span className="mb-1 block text-base font-semibold text-ink">Unggah Berkas PO (.pdf, .xlsx, .csv, .jpg, .png)</span>
                         <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-3 focus-within:ring-2 focus-within:ring-primary">
                             <label
                                 htmlFor="po-file"
@@ -203,11 +200,11 @@ export default function CustomerCreateOrder({ poNumber, today, customer, apiEndp
                 <form onSubmit={handleSubmitIntake} className="rounded-xl border border-line bg-white p-6 space-y-4">
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div>
-                            <label htmlFor="text-po-number" className="mb-1 block text-xs font-semibold text-ink">Nomor PO otomatis</label>
+                            <label htmlFor="text-po-number" className="mb-1 block text-base font-semibold text-ink">Nomor PO otomatis</label>
                             <input id="text-po-number" readOnly value={poNumber} className="w-full rounded-lg border-line bg-slate-50 font-mono text-sm" />
                         </div>
                         <div>
-                            <label htmlFor="text-date" className="mb-1 block text-xs font-semibold text-ink">
+                            <label htmlFor="text-date" className="mb-1 block text-base font-semibold text-ink">
                                 Tanggal Kirim *
                             </label>
                             <DateInput id="text-date" required min={todayIso}
@@ -218,7 +215,7 @@ export default function CustomerCreateOrder({ poNumber, today, customer, apiEndp
                         </div>
                     </div>
                     <div>
-                        <label htmlFor="po-text" className="mb-1 block text-xs font-semibold text-ink">Tempel Daftar Belanja / Pesan WA</label>
+                        <label htmlFor="po-text" className="mb-1 block text-base font-semibold text-ink">Tempel Daftar Belanja / Pesan WA</label>
                         <textarea id="po-text"
                             rows={6}
                             value={intakeForm.data.raw_text}
@@ -230,29 +227,6 @@ export default function CustomerCreateOrder({ poNumber, today, customer, apiEndp
                     </div>
                     {intakeSubmit}
                 </form>
-            )}
-
-            {tab === 'api' && (
-                <div className="rounded-xl border border-line bg-white p-6 space-y-4">
-                    <h2 className="text-base font-bold text-ink">Integrasi Langsung SIMRS / ERP Rumah Sakit</h2>
-                    <p className="text-sm text-muted">
-                        Tim IT rumah sakit dapat menembakkan PO secara otomatis ke endpoint berikut menggunakan token Sanctum yang terikat ke profil rumah sakit Anda.
-                    </p>
-                    <div className="rounded-lg border border-line bg-slate-900 p-4 font-mono text-xs text-slate-100 overflow-x-auto">
-                        <pre>{`POST ${apiEndpoint}
-Authorization: Bearer <TOKEN_RS_ANDA>
-Idempotency-Key: <KODE_UNIK_PO_ANDA>
-Content-Type: application/json
-
-{
-  "external_po_number": "SIMRS-2026-12-001",
-  "delivery_date": "${deliveryDate}",
-  "items": [
-    { "ingredient_id": 10, "quantity": 15.5, "notes": "potong sedang" }
-  ]
-}`}</pre>
-                    </div>
-                </div>
             )}
         </ErpLayout>
     );

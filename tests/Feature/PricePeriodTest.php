@@ -18,7 +18,7 @@ class PricePeriodTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_po_sequence_and_free_text_purpose_are_independent_of_nota_suffix(): void
+    public function test_po_sequence_and_one_purpose_per_order_determine_document_numbers(): void
     {
         $this->travelTo('2026-12-22 10:00:00');
         $admin = User::factory()->admin()->create();
@@ -27,24 +27,24 @@ class PricePeriodTest extends TestCase
         $item = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true]);
         $this->publishTestPrices([$item->id => 25000]);
         $this->actingAs($admin)->post(route('order-intakes.store'), [
-            'customer_id' => $rs->id, 'source_type' => 'manual', 'nota_category' => 'Dapur Utara',
+            'customer_id' => $rs->id, 'source_type' => 'manual', 'nota_category' => 'Pasien',
         ])->assertSessionHasNoErrors();
         $draft = OrderIntake::sole();
-        $this->assertSame('PO-011226-HPSN', $draft->parsed_payload['po_number']);
+        $this->assertSame('011226-HPSN', $draft->parsed_payload['po_number']);
         $this->assertNull($draft->delivery_date);
-        $this->assertSame('PO-021226-HPSN', OrderIntake::poNumber($rs));
-        $this->assertSame('PO-011226-HKPN', OrderIntake::poNumber($other));
+        $this->assertSame('021226-HPSN', OrderIntake::poNumber($rs));
+        $this->assertSame('011226-HKPN', OrderIntake::poNumber($other));
         $this->post(route('order-intakes.approve', $draft), [
-            'delivery_date' => '2026-12-23', 'order_date' => '2026-12-01', 'nota_category' => 'Dapur Barat',
+            'delivery_date' => '2026-12-23', 'order_date' => '2026-12-01', 'nota_category' => 'Pasien',
             'items' => [['raw_name' => $item->name, 'ingredient_id' => $item->id, 'unit' => 'kg', 'quantity' => 1]],
         ])->assertSessionHasNoErrors();
         $order = SupplyOrder::sole();
-        $this->assertSame('PO-011226-HPSN', $order->order_number);
-        $this->assertSame('011226-HPSN', $order->nota_number);
-        $this->assertSame('Dapur Barat', $order->nota_category);
+        $this->assertSame('011226-HPSN', $order->order_number);
+        $this->assertSame('011226-HPSN-Pasien', $order->nota_number);
+        $this->assertSame('Pasien', $order->nota_category);
         $this->assertSame('2026-12-22', $order->order_date->toDateString());
         $this->travelTo('2027-01-01 10:00:00');
-        $this->assertSame('PO-010127-HPSN', OrderIntake::poNumber($rs));
+        $this->assertSame('010127-HPSN', OrderIntake::poNumber($rs));
     }
 
     public function test_admin_adds_new_goods_only_to_the_po_period_without_changing_existing_prices(): void
@@ -107,6 +107,7 @@ class PricePeriodTest extends TestCase
 
     public function test_original_po_date_controls_price_even_after_month_changes(): void
     {
+        $this->travelTo('2026-12-31 10:00:00');
         $admin = User::factory()->admin()->create();
         $item = Ingredient::create(['name' => 'Ayam', 'category' => 'Hewani', 'unit' => 'kg', 'current_stock' => 0, 'minimum_stock' => 0, 'is_active' => true]);
         $this->actingAs($admin);
@@ -173,14 +174,14 @@ class PricePeriodTest extends TestCase
         $this->assertSame('011226-HKPN', SupplyOrder::generateNotaNumber($hkpn, null, $dec));
 
         $notaHpsn1 = SupplyOrder::generateNotaNumber($hpsn, 'Pasien', $dec);
-        $this->assertSame('011226-HPSN', $notaHpsn1);
+        $this->assertSame('011226-HPSN-Pasien', $notaHpsn1);
         SupplyOrder::create([
             'order_number' => 'SO-TEST-2', 'nota_number' => $notaHpsn1, 'nota_category' => 'Pasien', 'customer_id' => $hpsn->id,
             'source_type' => 'manual', 'order_date' => '2026-12-22', 'delivery_date' => '2026-12-22', 'status' => 'confirmed',
         ]);
-        $this->assertSame('021226-HPSN', SupplyOrder::generateNotaNumber($hpsn, 'Marketing', $dec));
+        $this->assertSame('021226-HPSN-Marketing', SupplyOrder::generateNotaNumber($hpsn, 'Marketing', $dec));
 
-        $this->assertSame('011226-HBBD', SupplyOrder::generateNotaNumber($hbbd, 'Karyawan', $dec));
+        $this->assertSame('011226-HBBD-Karyawan', SupplyOrder::generateNotaNumber($hbbd, 'Karyawan', $dec));
 
         // Ekspor Excel & CSV format PT MAS (khusus Admin)
         $xlsxRes = $this->actingAs($admin)->get('/admin/price-periods/2/export?format=xlsx');

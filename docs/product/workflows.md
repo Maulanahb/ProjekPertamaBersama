@@ -48,7 +48,9 @@ Pada tampilan Gabungan, Admin memilih PO lalu menekan **Simpan pilihan untuk Gud
 
 ## FR-06 · Realisasi pengiriman
 
-Di portal RS, buka **Riwayat & Nota → Detail pesanan → Unduh Draf Nota PDF** saat Confirmed atau Preparing. Draf memakai jumlah PO yang disetujui dan nomor versi. Unduh ulang setelah revisi disetujui. Saat Delivered, tombol berubah menjadi **Unduh Nota Final PDF** dengan jumlah realisasi. Hanya nota final yang dapat direkap.
+Dashboard memuat lima pesanan terbaru. Riwayat menampilkan sepuluh pesanan per halaman dengan filter tanggal kirim. Katalog dan invoice memiliki filter bulan. Peringatan duplikat berlaku pada tanggal kirim yang sama.
+
+Di portal RS, buka **Dashboard → Lihat Semua Pesanan → Detail pesanan → Unduh Draf Nota PDF** saat Confirmed atau Preparing. Draf memakai jumlah PO yang disetujui dan nomor versi. Unduh ulang setelah revisi disetujui. Saat Delivered, tombol berubah menjadi **Unduh Nota PDF** dengan jumlah realisasi. Hanya nota final yang dapat direkap.
 
 Angka awal mengikuti jumlah PO jika belum ada hasil timbang tersimpan. Isi setiap baris, termasuk angka nol untuk barang yang tidak dikirim. **Simpan Draf Timbang** menyimpan hingga tiga angka desimal tanpa memotong stok atau mengubah estimasi PO. Untuk pengiriman final dan koreksi, periksa ulang angka yang melebihi dua desimal sesuai presisi stok. Sistem tidak membulatkannya otomatis.
 
