@@ -379,6 +379,7 @@ export interface PurchasePriceTransaction {
     unit_price: number;
     comparable: boolean;
     normalized_unit_price: number | null;
+    normalized_quantity?: number | null;
     total_value: number;
     receipt_url: string;
 }
@@ -415,4 +416,53 @@ export interface PurchasePriceAnalytics {
     active_price_as_of: string;
     active_price_period_label: string | null;
     items: PurchasePriceRiskItem[];
+}
+
+export interface PurchaseMarketNote {
+    id: number;
+    date: string;
+    price: number;
+    reason: string | null;
+    changed_by: string;
+    recorded_at: string;
+    unit: string;
+}
+
+export interface PurchaseReferenceDailyTrendPoint {
+    date: string;
+    min_buy_price: number;
+    max_buy_price: number;
+    weighted_avg_buy_price: number | null;
+    total_quantity?: number;
+    total_value?: number;
+    line_count: number;
+    is_multi_price: boolean;
+}
+
+export interface PreviousMonthPurchaseReferenceItem {
+    ingredient_id: number;
+    name: string;
+    unit: string;
+    min_buy_price: number | null;
+    max_buy_price: number | null;
+    weighted_avg_buy_price: number | null;
+    period_transaction_count: number;
+    comparable_lines_count: number;
+    incompatible_lines_count: number;
+    same_day_order_ambiguous: boolean;
+    same_day_order_note: string | null;
+    multi_price_dates: string[];
+    daily_trend: PurchaseReferenceDailyTrendPoint[];
+    transactions: PurchasePriceTransaction[];
+    market_notes?: PurchaseMarketNote[];
+}
+
+export interface PreviousMonthPurchaseReferenceResponse {
+    draft_starts_on: string;
+    reference_period: string;
+    reference_start: string;
+    reference_end: string;
+    reference_period_label: string;
+    is_read_only: boolean;
+    items: PreviousMonthPurchaseReferenceItem[];
 }

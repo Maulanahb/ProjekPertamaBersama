@@ -15,6 +15,7 @@ return [
         ['title' => 'Operasional RS', 'items' => [
             ['label' => 'Intake PO Masuk', 'route' => ['order-intakes.index'], 'icon' => 'inbox'],
             ['label' => 'Pesanan & Nota Kirim', 'route' => ['supply-orders.index'], 'icon' => 'cart'],
+            ['label' => 'Harga Beli', 'route' => ['admin.purchase-prices.index'], 'icon' => 'book'],
             ['label' => 'Harga Jual / Kontrak', 'route' => ['admin.price-periods.index'], 'icon' => 'file'],
         ]],
         ['title' => 'Persediaan', 'items' => [

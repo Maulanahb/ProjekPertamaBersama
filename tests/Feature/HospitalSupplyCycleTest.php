@@ -210,6 +210,7 @@ class HospitalSupplyCycleTest extends TestCase
                         'Beranda & Margin',
                         'Intake PO Masuk',
                         'Pesanan & Nota Kirim',
+                        'Harga Beli',
                         'Harga Jual / Kontrak',
                         'Daftar Belanja',
                         'Penerimaan Bahan',

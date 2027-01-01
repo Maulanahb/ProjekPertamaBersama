@@ -19,7 +19,7 @@ export type CatalogItem = {
     id: number;
     name: string;
     unit: string;
-    selling_price: string | null;
+    selling_price?: string | null;
 };
 
 type ImportPreviewApiRow = {

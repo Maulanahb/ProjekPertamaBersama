@@ -99,7 +99,10 @@ class ShoppingListController extends Controller
             }
         }
 
-        return Inertia::render('ShoppingList/Index', compact('rows', 'today', 'from', 'to', 'all', 'sources', 'admin') + ['tomorrow' => today()->addDay()->toDateString()]);
+        return Inertia::render('ShoppingList/Index', compact('rows', 'today', 'from', 'to', 'all', 'sources', 'admin') + [
+            'isOwner' => $admin,
+            'tomorrow' => today()->addDay()->toDateString(),
+        ]);
     }
 
     public function reserve(Request $request, SupplyOrder $supplyOrder): RedirectResponse

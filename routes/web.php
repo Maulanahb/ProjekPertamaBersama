@@ -78,6 +78,9 @@ Route::middleware(['auth', 'active', 'role:super_admin'])->prefix('admin')->name
     Route::put('/account-requests/{accountRequest}/approve', [AdminAccountRequestController::class, 'approve'])->name('account-requests.approve');
     Route::patch('/account-requests/{accountRequest}/reject', [AdminAccountRequestController::class, 'reject'])->name('account-requests.reject');
 
+    Route::get('/purchase-prices', [PricePeriodController::class, 'purchasePrices'])->name('purchase-prices.index');
+    Route::get('/price-periods/purchase-reference', [PricePeriodController::class, 'purchaseReference'])->middleware('throttle:60,1')->name('price-periods.purchase-reference');
+    Route::post('/price-periods/market-notes', [PricePeriodController::class, 'storeMarketNote'])->middleware('throttle:60,1')->name('price-periods.market-notes.store');
     Route::post('/price-periods/{id}/publish', [PricePeriodController::class, 'publish'])->whereNumber('id')->name('price-periods.publish');
 
     // Dashboard Margin & Profit Bersih Owner + Harga Beli Pasar & Beban Operasional

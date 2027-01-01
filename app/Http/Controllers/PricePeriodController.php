@@ -2,12 +2,17 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\MaterialReceiptStatus;
 use App\Models\Customer;
 use App\Models\Ingredient;
+use App\Models\MarketPriceNote;
+use App\Models\User;
 use App\Services\ExportService;
+use App\Services\PtMas\MarginAnalyticsService;
 use App\Services\PtMas\PricePeriodImportPreviewService;
 use App\Services\PtMas\PricePeriodService;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -23,8 +28,24 @@ use ZipArchive;
 
 class PricePeriodController extends Controller
 {
-    public function index(Request $request): \Inertia\Response
+    public const MAX_REFERENCE_RANGE_DAYS = 366;
+
+    private function isOwner(?User $user): bool
     {
+        if (! $user instanceof User) {
+            return false;
+        }
+
+        return method_exists($user, 'isSuperAdmin') ? $user->isSuperAdmin() : $user->isAdmin();
+    }
+
+    public function index(Request $request): RedirectResponse|\Inertia\Response
+    {
+        $isOwner = $this->isOwner($request->user());
+        if ($isOwner && $request->query('tab') === 'daily') {
+            return redirect()->route('admin.purchase-prices.index', ['tab' => 'daily']);
+        }
+
         $customers = Customer::query()
             ->where('is_active', true)
             ->orderBy('name')
@@ -44,14 +65,58 @@ class PricePeriodController extends Controller
             'customers' => $customers,
             'selectedCustomerId' => $selectedCustomerId,
             'catalog' => Ingredient::where('is_active', true)->orderBy('name')->get(['id', 'name', 'unit', 'selling_price']),
-            'periods' => DB::table('price_periods')->latest('id')->get()->map(function (object $row) use ($customerNames, $customerCodes): object {
+            'periods' => DB::table('price_periods')->latest('id')->get()->map(function (object $row) use ($customerNames, $customerCodes, $isOwner): object {
                 $row->prices = json_decode($row->prices, true);
                 $row->customer_id = $row->customer_id !== null ? (int) $row->customer_id : null;
                 $row->customer_name = $row->customer_id !== null ? ($customerNames[$row->customer_id] ?? 'RS #'.$row->customer_id) : null;
                 $row->customer_nota_code = $row->customer_id !== null ? ($customerCodes[$row->customer_id] ?? null) : null;
+                if (! $isOwner) {
+                    unset($row->reference_start, $row->reference_end);
+                }
 
                 return $row;
             }),
+        ]);
+    }
+
+    public function purchasePrices(Request $request): \Inertia\Response
+    {
+        $catalog = Ingredient::query()
+            ->where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'name', 'unit']);
+
+        $rawIngredientId = $request->query('ingredient_id');
+        if ($rawIngredientId === null) {
+            $latestIngredientId = DB::table('material_receipt_details as mrd')
+                ->join('material_receipts as mr', 'mr.id', '=', 'mrd.material_receipt_id')
+                ->join('ingredients as i', 'i.id', '=', 'mrd.ingredient_id')
+                ->whereNull('mr.deleted_at')
+                ->whereNull('mrd.deleted_at')
+                ->whereNull('i.deleted_at')
+                ->where('i.is_active', true)
+                ->whereIn('mr.status', MaterialReceiptStatus::confirmedValues())
+                ->orderByRaw('COALESCE(mr.purchase_date, mr.receipt_date) DESC')
+                ->orderByDesc('mr.confirmed_at')
+                ->orderByDesc('mrd.id')
+                ->value('mrd.ingredient_id');
+
+            $initialIngredientId = $latestIngredientId !== null && $catalog->contains('id', (int) $latestIngredientId)
+                ? (int) $latestIngredientId
+                : null;
+        } else {
+            $initialIngredientId = (is_string($rawIngredientId) || is_int($rawIngredientId))
+                && ctype_digit((string) $rawIngredientId)
+                && $catalog->contains('id', (int) $rawIngredientId)
+                ? (int) $rawIngredientId
+                : null;
+        }
+
+        return Inertia::render('PurchasePrices/Index', [
+            'catalog' => $catalog,
+            'today' => now((string) config('app.timezone', 'Asia/Jakarta'))->toDateString(),
+            'initialTab' => $request->query('tab') === 'daily' ? 'daily' : 'item',
+            'initialIngredientId' => $initialIngredientId,
         ]);
     }
 
@@ -65,6 +130,159 @@ class PricePeriodController extends Controller
         $customerId = isset($validated['customer_id']) ? (int) $validated['customer_id'] : null;
 
         return response()->json(PricePeriodService::quote($validated['date'], $customerId));
+    }
+
+    public function purchaseReference(Request $request, MarginAnalyticsService $analytics): JsonResponse
+    {
+        $validated = $request->validate([
+            'starts_on' => ['required', 'date_format:Y-m-d'],
+            'ingredient_ids' => ['required', 'array', 'min:1', 'max:100'],
+            'ingredient_ids.*' => ['required', 'integer', 'distinct'],
+            'reference_start' => ['nullable', 'required_with:reference_end', 'date_format:Y-m-d'],
+            'reference_end' => ['nullable', 'required_with:reference_start', 'date_format:Y-m-d', 'after_or_equal:reference_start', 'before_or_equal:today'],
+        ], [
+            'starts_on.required' => 'Isi tanggal mulai draf terlebih dahulu.',
+            'starts_on.date_format' => 'Format tanggal mulai draf tidak valid.',
+            'ingredient_ids.required' => 'Pilih minimal satu barang (SKU).',
+            'ingredient_ids.min' => 'Pilih minimal satu barang (SKU).',
+            'ingredient_ids.max' => 'Pilih maksimal 100 SKU sekaligus.',
+            'reference_start.required_with' => 'Tanggal awal dan akhir acuan harus diisi berpasangan.',
+            'reference_end.required_with' => 'Tanggal awal dan akhir acuan harus diisi berpasangan.',
+            'reference_start.date_format' => 'Format tanggal awal acuan tidak valid.',
+            'reference_end.date_format' => 'Format tanggal akhir acuan tidak valid.',
+            'reference_end.after_or_equal' => 'Tanggal akhir acuan harus sama atau setelah tanggal awal.',
+            'reference_end.before_or_equal' => 'Tanggal akhir acuan tidak boleh melewati hari ini.',
+        ]);
+
+        $this->assertReferenceRangeWithinLimit(
+            $validated['reference_start'] ?? null,
+            $validated['reference_end'] ?? null,
+        );
+
+        $ingredientIds = array_map('intval', $validated['ingredient_ids']);
+        $activeCount = Ingredient::query()
+            ->where('is_active', true)
+            ->whereNull('deleted_at')
+            ->whereIntegerInRaw('id', $ingredientIds)
+            ->count();
+
+        if ($activeCount !== count($ingredientIds)) {
+            throw ValidationException::withMessages([
+                'ingredient_ids' => 'SKU tidak ditemukan atau tidak aktif.',
+            ]);
+        }
+
+        return response()
+            ->json($analytics->purchasePriceReferenceForPreviousMonth(
+                $validated['starts_on'],
+                $ingredientIds,
+                $validated['reference_start'] ?? null,
+                $validated['reference_end'] ?? null,
+            ))
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    public function storeMarketNote(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'ingredient_id' => [
+                'required',
+                'integer',
+                Rule::exists('ingredients', 'id')->where('is_active', true)->whereNull('deleted_at'),
+            ],
+            'date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'price' => ['required', 'numeric', 'min:0.01', 'max:999999999999.99', 'decimal:0,2'],
+            'reason' => ['nullable', 'string', 'max:500'],
+            'previous_id' => ['nullable', 'integer'],
+        ], [
+            'ingredient_id.required' => 'Bahan wajib dipilih.',
+            'ingredient_id.exists' => 'Bahan tidak ditemukan atau tidak aktif.',
+            'date.required' => 'Tanggal catatan wajib diisi.',
+            'date.date_format' => 'Format tanggal catatan tidak valid.',
+            'date.before_or_equal' => 'Tanggal catatan tidak boleh melewati hari ini.',
+            'price.required' => 'Harga pasar wajib diisi.',
+            'price.min' => 'Harga pasar harus lebih dari nol.',
+            'price.decimal' => 'Harga pasar maksimal dua angka desimal.',
+        ]);
+
+        $reason = trim((string) ($validated['reason'] ?? ''));
+        $previousId = isset($validated['previous_id']) ? (int) $validated['previous_id'] : null;
+        if ($previousId !== null && $reason === '') {
+            throw ValidationException::withMessages([
+                'reason' => 'Alasan koreksi wajib diisi.',
+            ]);
+        }
+
+        /** @var User $actor */
+        $actor = $request->user();
+
+        try {
+            $note = DB::transaction(function () use ($validated, $reason, $previousId, $actor): MarketPriceNote {
+                /** @var Ingredient $ingredient */
+                $ingredient = Ingredient::query()->where('is_active', true)->lockForUpdate()->findOrFail((int) $validated['ingredient_id']);
+                $unit = strtolower(trim((string) $ingredient->unit));
+
+                $activeNoteId = DB::table('market_price_notes')
+                    ->where('ingredient_id', $ingredient->id)
+                    ->where('unit', $unit)
+                    ->where('date', $validated['date'])
+                    ->orderByDesc('id')
+                    ->lockForUpdate()
+                    ->value('id');
+
+                if ($previousId === null) {
+                    if ($activeNoteId !== null) {
+                        throw ValidationException::withMessages([
+                            'previous_id' => 'Catatan pasar untuk tanggal ini sudah ada. Muat ulang lalu koreksi catatan aktif.',
+                        ]);
+                    }
+                } elseif ($activeNoteId === null || (int) $activeNoteId !== $previousId) {
+                    throw ValidationException::withMessages([
+                        'previous_id' => 'Catatan pasar yang dikoreksi sudah berubah. Muat ulang data terbaru.',
+                    ]);
+                }
+
+                $note = MarketPriceNote::query()->create([
+                    'ingredient_id' => $ingredient->id,
+                    'unit' => $unit,
+                    'date' => $validated['date'],
+                    'price' => round((float) $validated['price'], 2),
+                    'reason' => $reason !== '' ? $reason : null,
+                    'previous_id' => $previousId,
+                    'initial_slot' => $previousId === null ? 1 : null,
+                    'changed_by' => $actor->id,
+                    'recorded_at' => now(),
+                ]);
+
+                return $note->load('changer:id,name');
+            });
+        } catch (QueryException $exception) {
+            $sqlState = (string) ($exception->errorInfo[0] ?? $exception->getCode());
+            $driverCode = (int) ($exception->errorInfo[1] ?? 0);
+            if (in_array($sqlState, ['23000', '23505'], true) || in_array($driverCode, [19, 5], true)) {
+                throw ValidationException::withMessages([
+                    'previous_id' => 'Catatan pasar untuk tanggal ini sudah diperbarui. Muat ulang data terbaru.',
+                ]);
+            }
+
+            throw $exception;
+        }
+
+        $history = MarketPriceNote::query()
+            ->with('changer:id,name')
+            ->where('ingredient_id', $note->ingredient_id)
+            ->where('date', $validated['date'])
+            ->where('unit', $note->unit)
+            ->orderByDesc('date')
+            ->orderByDesc('id')
+            ->get()
+            ->map(static fn (MarketPriceNote $row): array => $row->toAuditPayload())
+            ->all();
+
+        return response()->json([
+            'note' => $note->toAuditPayload(),
+            'market_notes' => $history,
+        ], 201)->header('Cache-Control', 'private, no-store');
     }
 
     public function importPreview(Request $request, PricePeriodImportPreviewService $importer): JsonResponse
@@ -97,14 +315,33 @@ class PricePeriodController extends Controller
 
     public function save(Request $request): RedirectResponse
     {
-        $data = $request->validate([
+        $isOwner = $this->isOwner($request->user());
+        $rules = [
             'id' => 'nullable|integer',
             'customer_id' => 'nullable|integer|exists:customers,id',
             'starts_on' => 'required|date_format:Y-m-d',
             'ends_on' => 'required|date_format:Y-m-d|after_or_equal:starts_on',
             'prices' => 'required|array',
             'prices.*' => 'nullable|numeric|min:0|max:999999999999|decimal:0,2',
+        ];
+        if ($isOwner) {
+            $rules['reference_start'] = ['nullable', 'required_with:reference_end', 'date_format:Y-m-d'];
+            $rules['reference_end'] = ['nullable', 'required_with:reference_start', 'date_format:Y-m-d', 'after_or_equal:reference_start', 'before_or_equal:today'];
+        }
+        $data = $request->validate($rules, [
+            'reference_start.required_with' => 'Tanggal awal dan akhir acuan harus diisi berpasangan.',
+            'reference_end.required_with' => 'Tanggal awal dan akhir acuan harus diisi berpasangan.',
+            'reference_start.date_format' => 'Format tanggal awal acuan tidak valid.',
+            'reference_end.date_format' => 'Format tanggal akhir acuan tidak valid.',
+            'reference_end.after_or_equal' => 'Tanggal akhir acuan harus sama atau setelah tanggal awal.',
+            'reference_end.before_or_equal' => 'Tanggal akhir acuan tidak boleh melewati hari ini.',
         ]);
+        if ($isOwner) {
+            $this->assertReferenceRangeWithinLimit(
+                $data['reference_start'] ?? null,
+                $data['reference_end'] ?? null,
+            );
+        }
         $prices = [];
         foreach (Ingredient::where('is_active', true)->get(['id', 'name', 'unit']) as $item) {
             $value = $data['prices'][$item->id] ?? null;
@@ -122,6 +359,10 @@ class PricePeriodController extends Controller
             'prices' => json_encode($prices, JSON_THROW_ON_ERROR),
             'updated_at' => now(),
         ];
+        if ($isOwner && ($request->exists('reference_start') || $request->exists('reference_end'))) {
+            $attributes['reference_start'] = $data['reference_start'] ?? null;
+            $attributes['reference_end'] = $data['reference_end'] ?? null;
+        }
         if (isset($data['id'])) {
             abort_unless(DB::table('price_periods')->where('id', $data['id'])->whereNull('published_at')->update($attributes), 409);
         } else {
@@ -129,6 +370,22 @@ class PricePeriodController extends Controller
         }
 
         return back()->with('success', 'Draf harga tersimpan.');
+    }
+
+    private function assertReferenceRangeWithinLimit(?string $start, ?string $end): void
+    {
+        if (! $start || ! $end) {
+            return;
+        }
+
+        $days = (int) Carbon::createFromFormat('!Y-m-d', $start)
+            ->diffInDays(Carbon::createFromFormat('!Y-m-d', $end), true) + 1;
+
+        if ($days > self::MAX_REFERENCE_RANGE_DAYS) {
+            throw ValidationException::withMessages([
+                'reference_end' => 'Rentang tanggal acuan maksimal '.self::MAX_REFERENCE_RANGE_DAYS.' hari (1 tahun).',
+            ]);
+        }
     }
 
     public function publish(int $id): RedirectResponse
