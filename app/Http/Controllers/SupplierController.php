@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreSupplierRequest;
 use App\Http\Requests\UpdateSupplierRequest;
+use App\Models\MaterialReceipt;
 use App\Models\Supplier;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -111,7 +112,7 @@ class SupplierController extends Controller
     public function update(UpdateSupplierRequest $request, Supplier $supplier): RedirectResponse
     {
         $data = $request->validated();
-        $data['is_active'] = $request->boolean('is_active');
+        $data['is_active'] = $request->has('is_active') ? $request->boolean('is_active') : $supplier->is_active;
 
         $supplier->update($data);
 
@@ -138,11 +139,10 @@ class SupplierController extends Controller
      */
     public function destroy(Supplier $supplier): RedirectResponse
     {
-        // Periksa apakah supplier sudah terikat dengan pesanan pengadaan (purchase_orders)
         $hasOrders = Schema::hasTable('purchase_orders')
             && DB::table('purchase_orders')->where('vendor_id', $supplier->id)->exists();
 
-        if ($hasOrders) {
+        if ($hasOrders || MaterialReceipt::where('supplier_id', $supplier->id)->exists()) {
             // Sesuai BR-02: jangan hapus fisik jika sudah ada transaksi, cukup nonaktifkan
             $supplier->update(['is_active' => false]);
 

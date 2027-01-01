@@ -289,6 +289,21 @@ class MonthlyInvoiceFr07Test extends TestCase
             );
     }
 
+    public function test_duplicate_deduction_with_new_operation_id_keeps_original_corrected_total(): void
+    {
+        $owner = User::factory()->superAdmin()->create();
+        $invoice = MonthlyInvoice::query()->create([
+            'invoice_number' => 'INV-202602-0040', 'customer_id' => Customer::factory()->create()->id,
+            'billing_period' => '2026-02', 'issue_date' => '2026-02-10', 'due_date' => '2026-03-12',
+            'status' => MonthlyInvoice::STATUS_DRAFT, 'total_amount' => 161000, 'nota_count' => 1, 'created_by' => $owner->id,
+        ]);
+        $url = route('monthly-invoices.corrections.store', $invoice);
+        $payload = ['delta_amount' => -10000, 'reason' => 'Retur bahan'];
+        $this->actingAs($owner)->post($url, $payload + ['operation_id' => 'retur-1'])->assertSessionHas('success');
+        $this->post($url, $payload + ['operation_id' => 'retur-2'])->assertSessionHasErrors('reason');
+        $this->assertSame(151000.0, (float) $invoice->refresh()->total_amount);
+    }
+
     public function test_issue_sent_overdue_corrections_proof_mismatch_and_paid_lifecycle(): void
     {
         Storage::fake('local');

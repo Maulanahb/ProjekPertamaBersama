@@ -781,6 +781,17 @@ class MonthlyInvoiceService
                 throw ValidationException::withMessages(['invoice' => 'Invoice yang sudah Lunas tidak dapat dikoreksi lagi.']);
             }
 
+            $normalizedReason = Str::lower(Str::squish($cleanReason));
+            foreach (is_array($locked->audit_trail) ? $locked->audit_trail : [] as $entry) {
+                if (($entry['type'] ?? null) === 'correction'
+                    && round((float) ($entry['delta_amount'] ?? 0), 2) === $cleanDelta
+                    && Str::lower(Str::squish((string) ($entry['reason'] ?? ''))) === $normalizedReason) {
+                    throw ValidationException::withMessages([
+                        'reason' => 'Koreksi dengan nominal dan alasan ini sudah tercatat. Periksa riwayat koreksi sebelum melanjutkan.',
+                    ]);
+                }
+            }
+
             $previousTotal = round((float) $locked->total_amount, 2);
             $newAdjustment = round((float) ($locked->adjustment_amount ?? 0) + $cleanDelta, 2);
             $newTotal = round($locked->notaSubtotal() + $newAdjustment, 2);
