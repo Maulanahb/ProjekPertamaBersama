@@ -311,6 +311,26 @@ def test_admin_margin_three_tabs_inline_rs_and_form_errors(page: Page, login_as)
     check_layout(page)
 
 
+@pytest.mark.parametrize("width", [390, 1440])
+def test_login_logo_motion_respects_preferences(page: Page, width: int):
+    page.set_viewport_size({"width": width, "height": 844})
+    page.emulate_media(reduced_motion="no-preference")
+    page.goto("/login")
+    logo = page.locator(".login-brand img:visible")
+    expect(logo).to_have_css("animation-name", "login-float")
+    expect(logo).not_to_have_css("transform", "none")
+    page.wait_for_function("""
+        () => {
+            const logo = [...document.querySelectorAll('.login-brand img')].find(img => img.offsetWidth);
+            return new DOMMatrix(getComputedStyle(logo).transform).m42 < -4;
+        }
+    """, timeout=5000)
+    if width >= 1024:
+        expect(page.locator(".login-wave-front")).to_have_css("animation-name", "login-flow")
+    page.emulate_media(reduced_motion="reduce")
+    expect(logo).to_have_css("animation-name", "none")
+
+
 def test_portal_history_pages_and_invoice_fit_mobile(page: Page, login_as):
     login_as("customer")
     page.set_viewport_size({"width": 390, "height": 844})

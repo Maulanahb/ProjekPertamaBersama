@@ -26,6 +26,13 @@ export default function GuestLayout({
             <div data-portal="rs" className="min-h-screen lg:grid lg:grid-cols-2">
                 <aside className="relative isolate hidden min-h-screen overflow-hidden bg-[#102650] text-white lg:grid lg:place-items-center">
                     <div aria-hidden="true" className="login-glow absolute -inset-1/4 -z-10 bg-[radial-gradient(ellipse_at_35%_35%,#285da8,transparent_55%),radial-gradient(ellipse_at_80%_85%,#18488e,transparent_50%)]" />
+                    <svg aria-hidden="true" viewBox="0 0 1000 200" preserveAspectRatio="none"
+                        className="absolute inset-x-0 bottom-0 -z-10 h-[22%] w-full text-blue-300">
+                        <path className="login-wave" fill="currentColor" opacity=".14"
+                            d="M0 85 Q125 5 250 85 T500 85 T750 85 T1000 85 T1250 85 T1500 85 V200 H0Z" />
+                        <path className="login-wave login-wave-front" fill="currentColor" opacity=".2"
+                            d="M0 120 Q125 65 250 120 T500 120 T750 120 T1000 120 T1250 120 T1500 120 V200 H0Z" />
+                    </svg>
                     <div className="login-brand px-10 text-center">
                         <img src="/images/logo-ptmas-mark.png" alt="PT MAS" width="363" height="108"
                             className="mx-auto mb-8 w-36 brightness-0 invert xl:w-44" />

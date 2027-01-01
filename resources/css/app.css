@@ -631,6 +631,19 @@ progress.mas-progress::-moz-progress-bar {
         animation: login-arrive 600ms ease-out both;
     }
 
+    .login-brand img {
+        animation: login-float 3s ease-in-out infinite;
+    }
+
+    .login-wave {
+        animation: login-flow 9s linear infinite;
+    }
+
+    .login-wave-front {
+        animation-duration: 6s;
+        animation-direction: reverse;
+    }
+
     .login-glow {
         animation: login-drift 12s ease-in-out infinite alternate;
     }
@@ -644,4 +657,12 @@ progress.mas-progress::-moz-progress-bar {
 @keyframes login-drift {
     from { transform: translate(-6%, -4%); }
     to { transform: translate(6%, 4%); }
+}
+
+@keyframes login-float {
+    50% { transform: translateY(-8px); }
+}
+
+@keyframes login-flow {
+    to { transform: translateX(-50%); }
 }
