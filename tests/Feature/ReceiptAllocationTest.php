@@ -64,13 +64,13 @@ class ReceiptAllocationTest extends TestCase
         $file = UploadedFile::fake()->create('nota.pdf', 30, 'application/pdf');
         $url = '/material-receipts/interpret';
         $this->actingAs(User::factory()->customer(Customer::factory()->create()->id)->create())->postJson($url, ['document' => $file])->assertForbidden();
-        $draft = ['items' => [['name' => 'Beras', 'bought' => 10, 'price' => null, 'unit' => 'kg']]];
+        $draft = ['items' => [['name' => 'Beras', 'bought' => 10, 'price' => 10000, 'written' => 100000, 'unit' => 'kg']]];
         Http::fakeSequence()
             ->push(['candidates' => [['content' => ['parts' => [['text' => json_encode($draft)]]]]]])
             ->push(['candidates' => [['content' => ['parts' => [['text' => json_encode($draft)]]]]]])
             ->push([], 503);
-        $this->actingAs(User::factory()->gudang()->create())->postJson($url, ['document' => $file])->assertOk()->assertJsonPath('items.0.price', null);
-        $this->actingAs(User::factory()->superAdmin()->create())->postJson($url, ['document' => $file])->assertOk()->assertJsonPath('items.0.price', null);
+        $this->actingAs(User::factory()->gudang()->create())->postJson($url, ['document' => $file])->assertOk()->assertJsonMissingPath('items.0.price')->assertJsonMissingPath('total')->assertJsonMissingPath('items.0.written');
+        $this->actingAs(User::factory()->superAdmin()->create())->postJson($url, ['document' => $file])->assertOk()->assertJsonPath('items.0.price', 10000);
         $this->postJson($url, ['document' => $file])->assertUnprocessable();
         $this->assertDatabaseCount('material_receipts', 0);
     }

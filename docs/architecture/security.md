@@ -72,7 +72,7 @@ Batas berikut berasal dari `AppServiceProvider`. Semua angka berlaku per menit d
 
 - `ExportService::sanitizeCsvRow()` menerapkan `neutralizeCsvCell()` ke setiap sel. Karakter awal berisiko seperti `=`, `+`, `-` dan `@`, termasuk setelah spasi, dinetralkan dengan apostrof. Tab atau carriage return di awal juga diperiksa. Rute ekspor periode Invoice & Rekap PO (`/monthly-invoices/export/invoice/{pdf,xlsx}`, `/monthly-invoices/export/po-recap/{pdf,xlsx}`, dan `/monthly-invoices/{id}/xlsx`) dibatasi `auth`, `active`, `role:super_admin,admin` (403 bagi `gudang` dan `customer`), memvalidasi `customer_id` dan `billing_period`, menerapkan `neutralizeCsvCell()` pada seluruh sel teks XLSX, mengirim header `Cache-Control: private, no-store` dan `X-Content-Type-Options: nosniff`, mengisolasi data ketat per RS, serta bebas harga beli, margin, catatan internal, maupun bukti transfer.
 - Impor master menggunakan `fgetcsv`, mensyaratkan kolom `name` dan `unit` serta membatasi berkas hingga 1.000 baris data tidak kosong di luar header. `ProcessIngredientImport` memeriksa ulang batas dan akses Admin. `ExportDataJob` memeriksa kembali pengguna aktif dan izin harga saat dieksekusi.
-- Modal tanda tangan cetak memakai `sessionStorage` untuk gambar dan penanda waktu di tab terkait. Hindari penyimpanan permanen atau pencatatan isi tanda tangan.
+- Hanya Super Admin dapat mengubah tanda tangan pemilik atau mengambil preset privat melalui `/admin/owner-signature/preset`. Surat jalan Gudang tidak memuat tanda tangan digital. Catatan internal pesanan dan rincian barang tidak dikirim ke Portal RS.
 
 ## Perlindungan lingkungan
 

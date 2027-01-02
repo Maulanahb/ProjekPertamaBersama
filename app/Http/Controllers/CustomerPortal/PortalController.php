@@ -595,8 +595,8 @@ class PortalController extends Controller
         $flashMessage = ! $hasExtractedItems
             ? 'Dokumen PO tersimpan untuk preview split-screen, namun belum ada baris yang terekstrak otomatis. Lengkapi tabel di sebelah kanan atau aktifkan layanan pembaca otomatis untuk ekstraksi foto/PDF.'
             : ($isDuplicate
-                ? 'Hasil baca PO siap dicek (terdeteksi indikasi PO duplikat). Periksa & revisi tabel di bawah sebelum mengirim ke PT MAS.'
-                : 'PO berhasil dibaca menjadi tabel. Silakan crosscheck & revisi bila ada hasil ekstraksi yang kurang tepat sebelum dikirim ke PT MAS.');
+                ? 'Hasil baca PO siap dicek (terdeteksi indikasi PO duplikat). Pastikan data sudah sesuai dengan pesanan Anda sebelum mengirim ke PT MAS.'
+                : 'PO berhasil dibaca menjadi tabel. Pastikan data sudah sesuai dengan pesanan Anda sebelum dikirim ke PT MAS.');
 
         return redirect()
             ->route('portal.intakes.review', $intake)
@@ -1126,7 +1126,6 @@ class PortalController extends Controller
                 'status' => $supplyOrder->status,
                 'draft_nota_url' => $draft ? route('supply-orders.draft-nota-pdf', $supplyOrder) : null,
                 'total_sell_amount' => $draft ? $supplyOrder->draftNotaTotal() : (float) $supplyOrder->total_sell_amount,
-                'notes' => $supplyOrder->notes,
                 'monthly_invoice_id' => $finalInvoice?->id,
                 'invoice_number' => $finalInvoice?->invoice_number,
                 'nota_pdf_url' => ($supplyOrder->status === 'delivered' && $supplyOrder->nota_number)
@@ -1146,7 +1145,6 @@ class PortalController extends Controller
                     'unit_sell_price' => (float) $it->unit_sell_price,
                     'subtotal_sell' => $draft ? $it->orderedSubtotal() : (float) $it->subtotal_sell,
                     'has_price_discrepancy' => (bool) $it->has_price_discrepancy,
-                    'notes' => $it->notes,
                 ])->values()->all(),
             ],
         ]);

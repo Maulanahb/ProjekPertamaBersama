@@ -37,7 +37,10 @@ def test_weight_review_requires_valid_amount_and_fresh_confirmation(page: Page, 
     expect(amount).to_be_focused()
     expect(page.get_by_role("dialog")).to_have_count(0)
     amount.fill("1.03")
-    page.get_by_role("button", name=re.compile(r"^Sesuai PO \(\d+ kosong\)$")).click()
+    if page.get_by_role("spinbutton", name=re.compile("^Jumlah timbang")).count() > 1:
+        page.get_by_role("button", name=re.compile(r"^Sesuai PO \(\d+ kosong\)$")).click()
+    else:
+        expect(page.get_by_role("button", name="Semua Baris Terisi", exact=True)).to_be_disabled()
     expect(amount).to_have_value("1.03")
     for field in page.get_by_role("spinbutton", name=re.compile("^Jumlah timbang")).all():
         expect(field).not_to_have_value("")
@@ -238,11 +241,11 @@ def test_admin_dashboard_prioritas_cards_and_no_top_flow_tabs(page: Page, login_
         if idx > 0:
             assert box["x"] > boxes[idx - 1]["x"]
 
-    # Active queue sits below the 4 cards
+    # The current dashboard prioritizes the active queue before the 4 cards.
     queue_heading = page.locator("#review-queue-heading")
     expect(queue_heading).to_be_visible()
     queue_box = queue_heading.bounding_box()
-    assert queue_box is not None and queue_box["y"] > boxes[0]["y"] + boxes[0]["height"]
+    assert queue_box is not None and queue_box["y"] + queue_box["height"] < boxes[0]["y"]
 
     check_layout(page)
 

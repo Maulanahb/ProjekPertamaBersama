@@ -371,6 +371,8 @@ class MarginAnalyticsService
                 'monthly_invoices.invoice_number',
                 'monthly_invoices.status',
                 'monthly_invoices.billing_period',
+                'monthly_invoices.period_start',
+                'monthly_invoices.period_end',
                 'monthly_invoices.customer_id',
                 'monthly_invoices.adjustment_amount',
                 'monthly_invoices.issue_date',
@@ -382,7 +384,12 @@ class MarginAnalyticsService
                 'monthly_invoices.issued_at',
                 'monthly_invoices.audit_trail',
                 'inv_c.name as customer_name',
+                'inv_c.city as customer_city',
             ])
+            ->withExists(['supplyOrders as has_delivered_nota' => static function (Builder $query): void {
+                $query->where('supply_orders.status', 'delivered')
+                    ->whereColumn('supply_orders.customer_id', 'monthly_invoices.customer_id');
+            }])
             ->whereIn('monthly_invoices.status', MonthlyInvoice::FINAL_STATUSES)
             ->where(static function (Builder $query) use ($invoicePaidWindowStart, $endExclusive, $resolvedPeriod, $linkedInvoiceIds): void {
                 $query->where(static function (Builder $paidInPeriod) use ($invoicePaidWindowStart, $endExclusive): void {
@@ -1045,6 +1052,24 @@ class MarginAnalyticsService
         ];
     }
 
+    /** @return array<string, mixed> */
+    private function emptyHospital(int $customerId, string $customerName, ?string $customerCity): array
+    {
+        return [
+            'customer_id' => $customerId,
+            'customer_name' => $customerName,
+            'city' => $customerCity,
+            'order_ids' => [],
+            'revenue' => 0.0,
+            'invoice_adjustment' => 0.0,
+            'known_cogs' => 0.0,
+            'incomplete_lines_count' => 0,
+            'items' => [],
+            'notas' => [],
+            'invoice_corrections' => [],
+        ];
+    }
+
     /**
      * @param  Collection<int, SupplyOrder>  $orders
      * @param  Collection<int, MaterialReceiptDetail>  $confirmedReceiptDetails
@@ -1097,26 +1122,14 @@ class MarginAnalyticsService
             $notaPdfUrl = $order->nota_number ? route('supply-orders.nota-pdf', $order) : null;
             $intakeUrl = $order->intake_id !== null ? route('order-intakes.review', $order->intake_id) : null;
 
-            if (! isset($hospitals[$customerId])) {
-                $hospitals[$customerId] = [
-                    'customer_id' => $customerId,
-                    'customer_name' => $customerName,
-                    'city' => $customerCity,
-                    'order_ids' => [],
-                    'revenue' => 0.0,
-                    'invoice_adjustment' => 0.0,
-                    'known_cogs' => 0.0,
-                    'incomplete_lines_count' => 0,
-                    'items' => [],
-                    'notas' => [],
-                    'invoice_corrections' => [],
-                ];
-            }
+            $hospitals[$customerId] ??= $this->emptyHospital($customerId, $customerName, $customerCity);
 
             if ($order->monthly_invoice_id !== null) {
                 $linkedInvoice = $relevantFinalInvoices->get((int) $order->monthly_invoice_id);
                 if ($linkedInvoice !== null) {
-                    $periodMismatch = $linkedInvoice->billing_period !== $resolvedPeriod;
+                    $periodMismatch = $linkedInvoice->isCustomPeriod()
+                        ? $realizationDate < $linkedInvoice->period_start->toDateString() || $realizationDate > $linkedInvoice->period_end->toDateString()
+                        : $linkedInvoice->billing_period !== $resolvedPeriod;
                     $customerMismatch = (int) $linkedInvoice->customer_id !== $customerId;
                     if ($periodMismatch || $customerMismatch) {
                         $discInvId = (int) $linkedInvoice->id;
@@ -1145,37 +1158,7 @@ class MarginAnalyticsService
 
             $finalInvoiceId = $order->getAttribute('final_invoice_id');
             if ($finalInvoiceId !== null) {
-                $invKey = (int) $finalInvoiceId;
-                if (! isset($seenInvoiceIds[$invKey])) {
-                    $seenInvoiceIds[$invKey] = true;
-                    $adj = round((float) ($order->getAttribute('final_invoice_adjustment') ?? 0), 2);
-                    $totalInvoiceAdjustment += $adj;
-                    $hospitals[$customerId]['invoice_adjustment'] += $adj;
-
-                    $matchedInv = $relevantFinalInvoices->get($invKey);
-                    if ($matchedInv instanceof MonthlyInvoice && abs($adj) >= 0.01) {
-                        $correctionEntries = collect(is_array($matchedInv->audit_trail) ? $matchedInv->audit_trail : [])
-                            ->filter(static fn (mixed $e): bool => is_array($e) && ($e['type'] ?? null) === 'correction')
-                            ->map(static fn (array $e): array => [
-                                'at' => (string) ($e['at'] ?? ''),
-                                'actor_name' => (string) ($e['actor_name'] ?? 'Sistem'),
-                                'delta_amount' => isset($e['delta_amount']) ? round((float) $e['delta_amount'], 2) : null,
-                                'reason' => (string) ($e['reason'] ?? ($e['detail'] ?? '')),
-                            ])
-                            ->values()
-                            ->all();
-
-                        $hospitals[$customerId]['invoice_corrections'][] = [
-                            'invoice_id' => $invKey,
-                            'invoice_number' => (string) $matchedInv->invoice_number,
-                            'invoice_status' => (string) $matchedInv->status,
-                            'billing_period' => (string) $matchedInv->billing_period,
-                            'adjustment_amount' => $adj,
-                            'invoice_url' => route('monthly-invoices.show', $invKey),
-                            'entries' => $correctionEntries,
-                        ];
-                    }
-                }
+                $seenInvoiceIds[(int) $finalInvoiceId] = true;
             }
 
             $hospitals[$customerId]['order_ids'][$order->id] = true;
@@ -1356,6 +1339,48 @@ class MarginAnalyticsService
                 'order_url' => $orderUrl,
                 'nota_pdf_url' => $notaPdfUrl,
                 'intake_url' => $intakeUrl,
+            ];
+        }
+
+        foreach ($relevantFinalInvoices as $matchedInv) {
+            $invKey = (int) $matchedInv->id;
+            $adj = round((float) $matchedInv->adjustment_amount, 2);
+            if ($adj === 0.0 || $matchedInv->billing_period !== $resolvedPeriod) {
+                continue;
+            }
+
+            // A cross-month invoice can have its first delivery after its billing month.
+            if (! isset($seenInvoiceIds[$invKey])) {
+                if (! $matchedInv->isCustomPeriod() || ! $matchedInv->has_delivered_nota
+                    || $matchedInv->period_end->format('Y-m') === $resolvedPeriod || isset($invoiceDiscrepancyMap[$invKey])) {
+                    continue;
+                }
+                $seenInvoiceIds[$invKey] = true;
+            }
+
+            $customerId = (int) $matchedInv->customer_id;
+            $hospitals[$customerId] ??= $this->emptyHospital($customerId, $matchedInv->customer_name ?? '-', $matchedInv->customer_city);
+            $totalInvoiceAdjustment += $adj;
+            $hospitals[$customerId]['invoice_adjustment'] += $adj;
+            $correctionEntries = collect(is_array($matchedInv->audit_trail) ? $matchedInv->audit_trail : [])
+                ->filter(static fn (mixed $e): bool => is_array($e) && ($e['type'] ?? null) === 'correction')
+                ->map(static fn (array $e): array => [
+                    'at' => (string) ($e['at'] ?? ''),
+                    'actor_name' => (string) ($e['actor_name'] ?? 'Sistem'),
+                    'delta_amount' => isset($e['delta_amount']) ? round((float) $e['delta_amount'], 2) : null,
+                    'reason' => (string) ($e['reason'] ?? ($e['detail'] ?? '')),
+                ])
+                ->values()
+                ->all();
+
+            $hospitals[$customerId]['invoice_corrections'][] = [
+                'invoice_id' => $invKey,
+                'invoice_number' => (string) $matchedInv->invoice_number,
+                'invoice_status' => (string) $matchedInv->status,
+                'billing_period' => (string) $matchedInv->billing_period,
+                'adjustment_amount' => $adj,
+                'invoice_url' => route('monthly-invoices.show', $invKey),
+                'entries' => $correctionEntries,
             ];
         }
 

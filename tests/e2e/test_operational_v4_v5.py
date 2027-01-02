@@ -137,8 +137,8 @@ def test_tinjau_po_v4_columns_process_label_and_save_draft_redirect(page: Page, 
     page.goto("/order-intakes?search=TEST-R4-02-PO-049&status=needs_review")
     expect(page.locator("td:visible, p:visible", has_text="TEST-R4-02-PO-049").first).to_be_visible()
 
-    # Cek tombol Proses di modal Tambah Pesanan (tanpa branding Gemini)
-    page.get_by_role("button", name="Tambah Pesanan").click()
+    # Cek tombol Proses di modal Unggah / Input PO (tanpa branding Gemini)
+    page.get_by_role("button", name="Unggah / Input PO").click()
     modal = page.get_by_role("dialog")
     expect(modal.get_by_role("button", name="Proses", exact=True)).to_be_visible()
     modal_text = modal.inner_text()
@@ -226,7 +226,7 @@ def test_handoff_operasional_to_gudang_option_b_surplus_and_back(page: Page, log
         table = gp.get_by_role("region", name="Tabel realisasi belanja dan packing")
         expect(table).to_be_visible()
         headers = table.locator("thead th").all_inner_texts()
-        assert "Bahan" in headers[0] and "Kebutuhan" in headers[1] and "Gunakan Stok" in headers[2] and "Dibeli" in headers[3], f"Urutan kolom tidak sesuai: {headers}"
+        assert "Bahan" in headers[0] and "Kebutuhan" in headers[1] and "Dibeli" in headers[2] and "Kirim Aktual" in headers[3], f"Urutan kolom tidak sesuai: {headers}"
         expect(table.get_by_role("columnheader", name="Kontrak")).to_have_count(0)
         expect(table.get_by_role("columnheader", name="Tagihan")).to_have_count(0)
 

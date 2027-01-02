@@ -128,7 +128,12 @@ def test_flow_and_purchase_control_accessibility(page: Page, login_as):
     page.goto("/shopping-list")
     group = page.get_by_role("tab", name="Gabungan", exact=True)
     expect(group).to_be_visible()
-    expect(group).not_to_have_css("border-top-width", "0px")
+    tabs = page.get_by_role("tablist", name="Mode tampilan daftar belanja")
+    expect(tabs).not_to_have_css("border-top-width", "0px")
+    expect(group).to_have_attribute("aria-selected", "false")
+    tabs.get_by_role("tab", name="Per RS", exact=True).press("ArrowRight")
+    expect(group).to_be_focused()
+    expect(group).to_have_attribute("aria-selected", "true")
 
     page.goto("/purchase-orders/create")
     expect(page.get_by_text("Kolom bertanda * wajib diisi.")).to_be_visible()

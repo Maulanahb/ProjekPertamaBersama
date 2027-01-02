@@ -17,6 +17,7 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -34,9 +35,9 @@ class MonthlyInvoiceController extends Controller
     {
         $now = now((string) config('app.timezone', 'Asia/Jakarta'));
         $defaultPeriod = $now->format('Y-m');
-        $rawPeriod = trim((string) $request->query('billing_period', ''));
-        $selectedPeriod = preg_match(MonthlyInvoiceService::PERIOD_PATTERN, $rawPeriod)
-            ? $rawPeriod
+        $rawPeriod = $request->query('billing_period');
+        $selectedPeriod = is_string($rawPeriod) && preg_match(MonthlyInvoiceService::PERIOD_PATTERN, trim($rawPeriod))
+            ? trim($rawPeriod)
             : $defaultPeriod;
         $rawStatus = trim((string) $request->query('status', ''));
         $allowedStatuses = [
@@ -72,14 +73,22 @@ class MonthlyInvoiceController extends Controller
             $invoiceQuery->where('status', $statusFilter);
         }
 
-        $month = $this->invoiceService->validatePeriod($selectedPeriod);
-        $periodStart = $month->copy()->startOfMonth()->toDateString();
-        $periodEnd = $month->copy()->endOfMonth()->toDateString();
+        $periodStart = $request->query('period_start');
+        $periodEnd = $request->query('period_end');
+        try {
+            $window = $this->invoiceService->resolvePeriodWindow(
+                $selectedPeriod,
+                is_string($periodStart) ? $periodStart : null,
+                is_string($periodEnd) ? $periodEnd : null,
+            );
+        } catch (ValidationException) {
+            $window = $this->invoiceService->resolvePeriodWindow($selectedPeriod);
+        }
 
         $deliveredStats = SupplyOrder::query()
             ->whereNull('monthly_invoice_id')
             ->where('status', 'delivered')
-            ->realizedInPeriod($periodStart, $periodEnd)
+            ->realizedInPeriod($window['start'], $window['end'])
             ->get(['customer_id', 'total_sell_amount', 'billing_dispute_reason'])
             ->groupBy('customer_id');
 
@@ -125,21 +134,12 @@ class MonthlyInvoiceController extends Controller
             ->values()
             ->all();
 
-        $selection = $selectedCustomerId > 0
-            ? $this->invoiceService->inspectPeriodCandidates($selectedCustomerId, $selectedPeriod)
-            : [
-                'customer_id' => null,
-                'customer_name' => null,
-                'billing_period' => $selectedPeriod,
-                'eligible_count' => 0,
-                'eligible_total' => 0.0,
-                'cancelled_count' => 0,
-                'already_billed_count' => 0,
-                'disputed_count' => 0,
-                'not_delivered_count' => 0,
-                'existing_draft' => null,
-                'orders' => [],
-            ];
+        $selection = $this->invoiceService->inspectPeriodCandidates(
+            $selectedCustomerId,
+            $window['billing_period'],
+            $window['is_custom'] ? $window['start'] : null,
+            $window['is_custom'] ? $window['end'] : null,
+        );
 
         return Inertia::render('MonthlyInvoices/Index', [
             'invoices' => $invoices,
@@ -147,7 +147,10 @@ class MonthlyInvoiceController extends Controller
             'defaultPeriod' => $defaultPeriod,
             'filters' => [
                 'customer_id' => $selectedCustomerId > 0 ? (string) $selectedCustomerId : '',
-                'billing_period' => $selectedPeriod,
+                'billing_period' => $window['billing_period'],
+                'period_start' => $window['start'],
+                'period_end' => $window['end'],
+                'is_custom_period' => $window['is_custom'],
                 'status' => $statusFilter,
                 'filter_customer' => $applyCustomerFilter,
             ],
@@ -160,7 +163,9 @@ class MonthlyInvoiceController extends Controller
     {
         $validated = $request->validate([
             'customer_id' => ['required', 'integer', 'exists:customers,id'],
-            'billing_period' => ['required', 'regex:'.MonthlyInvoiceService::PERIOD_PATTERN],
+            'billing_period' => ['nullable', 'required_without:period_start', 'regex:'.MonthlyInvoiceService::PERIOD_PATTERN],
+            'period_start' => ['nullable', 'required_with:period_end', 'date_format:Y-m-d'],
+            'period_end' => ['nullable', 'required_with:period_start', 'date_format:Y-m-d', 'after_or_equal:period_start'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ], [
             'billing_period.regex' => 'Format periode penagihan harus YYYY-MM (contoh: 2026-12).',
@@ -170,9 +175,11 @@ class MonthlyInvoiceController extends Controller
         $actor = $request->user();
         $invoice = $this->invoiceService->generateForCustomerPeriod(
             (int) $validated['customer_id'],
-            $validated['billing_period'],
+            $validated['billing_period'] ?? null,
             $actor,
             $validated['notes'] ?? null,
+            $validated['period_start'] ?? null,
+            $validated['period_end'] ?? null,
         );
 
         if (! $invoice instanceof MonthlyInvoice) {
@@ -228,6 +235,10 @@ class MonthlyInvoiceController extends Controller
             : route('monthly-invoices.index', [
                 'customer_id' => $monthlyInvoice->customer_id,
                 'billing_period' => $monthlyInvoice->billing_period,
+                ...($monthlyInvoice->isCustomPeriod() ? [
+                    'period_start' => $monthlyInvoice->period_start->toDateString(),
+                    'period_end' => $monthlyInvoice->period_end->toDateString(),
+                ] : []),
             ]);
         $backUrl = $listUrl;
         $backLabel = 'Kembali ke Daftar';
@@ -253,6 +264,10 @@ class MonthlyInvoiceController extends Controller
                 'customer_city' => $monthlyInvoice->customer?->city,
                 'customer_address' => $monthlyInvoice->customer?->address,
                 'billing_period' => $monthlyInvoice->billing_period,
+                'period_start' => $monthlyInvoice->resolvedPeriodStart()?->toDateString(),
+                'period_end' => $monthlyInvoice->resolvedPeriodEnd()?->toDateString(),
+                'period_label' => $monthlyInvoice->periodLabel(),
+                'is_custom_period' => $monthlyInvoice->isCustomPeriod(),
                 'issue_date' => $monthlyInvoice->issue_date->toDateString(),
                 'due_date' => $monthlyInvoice->due_date->toDateString(),
                 'payment_term_days' => $monthlyInvoice->resolvedPaymentTermDays(),
@@ -361,6 +376,12 @@ class MonthlyInvoiceController extends Controller
         $rawPeriod = trim((string) $request->query('billing_period', ''));
         if (preg_match(MonthlyInvoiceService::PERIOD_PATTERN, $rawPeriod) === 1) {
             $params['billing_period'] = $rawPeriod;
+        }
+        foreach (['period_start', 'period_end'] as $key) {
+            $date = $request->query($key);
+            if (is_string($date) && preg_match('/^\d{4}-\d{2}-\d{2}\z/', $date)) {
+                $params[$key] = $date;
+            }
         }
 
         $rawStatus = trim((string) $request->query('status', ''));
@@ -758,6 +779,10 @@ class MonthlyInvoiceController extends Controller
             'customer_name' => $inv->customer?->name ?? '-',
             'customer_city' => $inv->customer?->city,
             'billing_period' => $inv->billing_period,
+            'period_start' => $inv->resolvedPeriodStart()?->toDateString(),
+            'period_end' => $inv->resolvedPeriodEnd()?->toDateString(),
+            'period_label' => $inv->periodLabel(),
+            'is_custom_period' => $inv->isCustomPeriod(),
             'issue_date' => $inv->issue_date->toDateString(),
             'due_date' => $inv->due_date->toDateString(),
             'payment_term_days' => $inv->resolvedPaymentTermDays(),

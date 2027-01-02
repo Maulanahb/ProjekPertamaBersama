@@ -1049,7 +1049,7 @@ export default function MonthlyInvoiceShow({
     return (
         <ErpLayout title={`Invoice ${invoice.invoice_number}`}>
             <PageHeader
-                eyebrow={`Invoice Bulanan / ${formatPeriodMonth(invoice.billing_period)}`}
+                eyebrow={`Invoice Bulanan / ${invoice.period_label || formatPeriodMonth(invoice.billing_period)}`}
                 title={invoice.invoice_number}
                 subtitle={[invoice.customer_name, invoice.customer_address, invoice.customer_city].filter(Boolean).join(', ')}
                 actions={

@@ -33,9 +33,11 @@
                     <svg class="h-3.5 w-3.5 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
                     Goreskan tanda tangan pakai mouse, stylus, atau sentuhan jari:
                 </span>
-                <button type="button" @click="usePresetSignature()" class="font-bold text-primary hover:text-primary-dark transition-colors flex items-center gap-1">
+                @if (auth()->user()?->isSuperAdmin())
+                <button type="button" x-show="activeKey === 'signer1'" @click="usePresetSignature()" class="font-bold text-primary hover:text-primary-dark transition-colors flex items-center gap-1">
                     <span>Ttd Otomatis</span>
                 </button>
+                @endif
             </div>
 
             <div class="relative overflow-hidden rounded-xl border-2 border-line bg-canvas">
@@ -261,12 +263,12 @@ function digitalSignatureApp(
                 this.ctx.drawImage(img, dx, dy, drawW, drawH);
                 this.hasDrawn = true;
             };
-            img.src = '/images/ttd-pak-iwan.png';
+            img.src = @js(auth()->user()?->isSuperAdmin() ? route('admin.owner-signature.preset') : '');
         },
 
         saveSignature() {
             if (!this.hasDrawn) {
-                alert('Silakan goreskan tanda tangan pada canvas terlebih dahulu, atau klik "Ttd Otomatis"');
+                alert('Silakan goreskan tanda tangan pada canvas terlebih dahulu');
                 return;
             }
 
@@ -313,7 +315,7 @@ function digitalSignatureApp(
             }
             if (!this.hasDrawn) {
                 this.persistError = true;
-                this.persistMessage = 'Silakan goreskan tanda tangan pada kanvas terlebih dahulu, atau klik "Ttd Otomatis".';
+                this.persistMessage = 'Silakan goreskan tanda tangan pada kanvas terlebih dahulu.';
                 return;
             }
 

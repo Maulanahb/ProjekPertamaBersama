@@ -66,39 +66,18 @@ class LocalTextOrderParser
                 $cleanLine = trim((string) preg_replace('/@\s*(?:rp\.?\s*)?[\d\.,]+\s*$/i', '', $cleanLine));
             }
 
-            // Pola nominal rupiah (Opsi A R5): "wortel Rp10.000", "wortel 10 ribu", "item Rp0", "item -Rp10.000"
-            // Simpan sebagai catatan nominal (qty=0, unit='') dan tahan approval agar tidak dibaca sebagai qty fisik.
-            if ($poPrice === null && preg_match('/^(.+?)\s*[:=]?\s*(-)?\s*(?:(?:rp\.?|rupiah)\s*(-)?\s*([\d\.,]+)(?:\s*(ribu|rb|k))?|([\d\.,]+)\s*(ribu|rb|k))$/iu', $cleanLine, $rm)
-                && ! preg_match('/^(?:total|subtotal|jumlah|harga|ongkir|diskon)\b/i', trim($rm[1]))) {
-                $name = trim($rm[1], " \t:-");
-                $isNeg = ($rm[2] ?? '') === '-' || ($rm[3] ?? '') === '-';
-                $rawNum = ($rm[4] ?? '') !== '' ? $rm[4] : ($rm[6] ?? '');
-                $suffix = strtolower(($rm[5] ?? '') !== '' ? $rm[5] : ($rm[7] ?? ''));
-                $parsedNominal = $this->parseRupiahNominal($rawNum, $suffix);
-                if ($isNeg) {
-                    $parsedNominal = -$parsedNominal;
-                }
+            $nominal = $poPrice === null ? self::rupiahOrder($cleanLine) : null;
+            if ($nominal !== null) {
+                $warnings[] = $nominal['warning'];
+                $items[] = [
+                    'raw_name' => $nominal['name'],
+                    'quantity' => 0.0,
+                    'unit' => '',
+                    'po_unit_price' => null,
+                    'notes' => $notes ? $notes.' · '.$nominal['note'] : $nominal['note'],
+                ];
 
-                if ($name !== '') {
-                    if ($parsedNominal > 0) {
-                        $formattedRp = 'Rp'.number_format($parsedNominal, 0, ',', '.');
-                        $nominalNote = "Pesanan nominal {$formattedRp} — isi jumlah & satuan aktual sebelum menyetujui";
-                        $warnings[] = "Baris «{$cleanLine}» memakai nominal rupiah ({$formattedRp}), bukan jumlah fisik. Konfirmasi jumlah dan satuan aktual sebelum menyetujui.";
-                    } else {
-                        $nominalNote = "Nominal rupiah tidak valid pada «{$cleanLine}» — isi jumlah positif & satuan sebelum menyetujui";
-                        $warnings[] = "Nominal rupiah pada «{$cleanLine}» harus lebih dari Rp0. Perbaiki sebelum menyetujui.";
-                    }
-
-                    $items[] = [
-                        'raw_name' => $name,
-                        'quantity' => 0.0,
-                        'unit' => '',
-                        'po_unit_price' => null,
-                        'notes' => trim(($notes !== null ? $notes.' · ' : '').$nominalNote),
-                    ];
-
-                    continue;
-                }
+                continue;
             }
 
             // Pola 1: "Nama barang 3,5 kg [catatan]" (termasuk deteksi qty <= 0 seperti "Wortel 0 kg" atau "sawi -2 ikat")
@@ -239,23 +218,39 @@ class LocalTextOrderParser
         return $fields;
     }
 
-    private function parseRupiahNominal(string $rawNumber, string $suffix): float
+    /** @return array{name: string, note: string, warning: string}|null */
+    public static function rupiahOrder(string $line): ?array
     {
-        $trimmed = trim($rawNumber);
-        if ($trimmed === '') {
-            return 0.0;
+        if (! preg_match('/^(.+?)\s*[:=]?\s*(-)?\s*(?:(?:rp\.?|rupiah)\s*(-)?\s*(\d+(?:[.,]\d+)*)(?:\s*(ribu|rb|k))?|(\d+(?:[.,]\d+)?)\s*(ribu|rb|k))$/iu', $line, $match)) {
+            return null;
         }
 
-        if ($suffix !== '') {
-            $base = (float) str_replace(',', '.', $trimmed);
-
-            return round($base * 1000, 2);
+        $name = trim($match[1], " \t:-");
+        if ($name === '' || str_contains($name, '@') || preg_match('/^(?:total|subtotal|jumlah|harga|ongkir|diskon)\b/i', $name)) {
+            return null;
         }
 
-        if (preg_match('/^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/', $trimmed)) {
-            return round((float) str_replace(',', '.', str_replace('.', '', $trimmed)), 2);
+        $number = $match[4] !== '' ? $match[4] : $match[6];
+        $thousands = ! empty($match[5]) || ! empty($match[7]);
+        if (! $thousands && preg_match('/^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/', $number)) {
+            $number = str_replace('.', '', $number);
+        }
+        $number = str_replace(',', '.', $number);
+        $amount = is_numeric($number) ? (float) $number * ($thousands ? 1000 : 1) : 0;
+        if ($match[2] === '-' || $match[3] === '-' || $amount <= 0) {
+            return [
+                'name' => $name,
+                'note' => "Nominal rupiah tidak valid pada «{$line}»",
+                'warning' => "Nominal rupiah pada «{$line}» harus lebih dari Rp0. Perbaiki sebelum menyetujui.",
+            ];
         }
 
-        return round((float) str_replace(',', '.', $trimmed), 2);
+        $rupiah = 'Rp'.number_format($amount, 0, ',', '.');
+
+        return [
+            'name' => $name,
+            'note' => "Pesanan nominal {$rupiah} · isi jumlah dan satuan aktual sebelum menyetujui",
+            'warning' => "Baris «{$name}» memakai nominal rupiah ({$rupiah}). Konfirmasi jumlah dan satuan aktual.",
+        ];
     }
 }

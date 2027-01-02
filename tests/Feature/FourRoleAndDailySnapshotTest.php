@@ -352,32 +352,21 @@ class FourRoleAndDailySnapshotTest extends TestCase
             ->where('canViewMargin', true)->has('matchedItems.0.cost_price'));
     }
 
-    public function test_promotion_selects_one_configured_or_oldest_active_admin(): void
+    public function test_owner_promotion_is_idempotent_and_never_falls_back_to_an_inactive_admin(): void
     {
         $inactive = User::factory()->admin()->inactive()->create();
-        $first = User::factory()->admin()->create();
-        $second = User::factory()->admin()->create();
+        User::factory()->admin()->create();
+        $owner = User::factory()->admin()->create();
         $migration = require database_path('migrations/2026_12_28_000002_promote_existing_admins_to_super_admin.php');
-        $key = 'PTMAS_SUPER_ADMIN_EMAIL';
-        $previous = $_SERVER[$key] ?? null;
-        try {
-            foreach ([' '.$second->email.' ' => $second, 'unknown@example.test' => $first, '' => $inactive] as $email => $expected) {
-                if ($email === '') {
-                    User::query()->update(['status' => 'tidak_aktif']);
-                }
-                $_SERVER[$key] = $email;
-                $migration->up();
-                $migration->up();
-                $this->assertSame([$expected->id], DB::table('users')->where('role', 'super_admin')->pluck('id')->all());
-                DB::table('users')->where('id', $expected->id)->update(['role' => 'admin']);
-            }
-        } finally {
-            if ($previous === null) {
-                unset($_SERVER[$key]);
-            } else {
-                $_SERVER[$key] = $previous;
-            }
-        }
+
+        config(['mitra.super_admin_email' => $inactive->email]);
+        $migration->up();
+        $this->assertDatabaseMissing('users', ['role' => 'super_admin']);
+
+        config(['mitra.super_admin_email' => ' '.$owner->email.' ']);
+        $migration->up();
+        $migration->up();
+        $this->assertSame([$owner->id], DB::table('users')->where('role', 'super_admin')->pluck('id')->all());
     }
 
     public function test_daily_operational_snapshot_captures_idempotently_and_feeds_dashboard_trend(): void

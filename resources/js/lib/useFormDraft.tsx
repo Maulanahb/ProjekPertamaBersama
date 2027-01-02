@@ -224,7 +224,7 @@ function sanitizeValue(value: unknown, role: string, depth = 0): unknown {
     }
 
     if (typeof value === 'object') {
-        const restrictPrices = role === 'gudang' || role === 'customer';
+        const restrictPrices = role !== 'super_admin';
         const output: Record<string, unknown> = {};
         for (const [entryKey, entryValue] of Object.entries(
             value as Record<string, unknown>,

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MonthInput } from '@/Components/Forms/FormInputs';
+import { DateInput, MonthInput } from '@/Components/Forms/FormInputs';
 import Button from '@/Components/Ui/Button';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
@@ -40,10 +40,54 @@ function getPortalNextStep(inv: MonthlyInvoiceRow, company: string): string {
     return `Unduh PDF, cocokkan dengan Nota Kirim, lalu transfer sesuai termin dan kirim bukti ke ${company}.`;
 }
 
+function getMonthBounds(billingPeriod: string): { start: string; end: string } | null {
+    const match = /^(\d{4})-(\d{2})$/.exec(billingPeriod.trim());
+    if (!match) return null;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    if (month < 1 || month > 12) return null;
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const ym = `${match[1]}-${match[2]}`;
+    return {
+        start: `${ym}-01`,
+        end: `${ym}-${String(lastDay).padStart(2, '0')}`,
+    };
+}
+
+function getInvoiceRange(inv: MonthlyInvoiceRow): { start: string; end: string } | null {
+    if (inv.period_start && inv.period_end) {
+        return { start: inv.period_start, end: inv.period_end };
+    }
+    return getMonthBounds(inv.billing_period);
+}
+
+function matchesMonthFilter(inv: MonthlyInvoiceRow, month: string): boolean {
+    if (!month) return true;
+    if (inv.billing_period === month) return true;
+    const monthBounds = getMonthBounds(month);
+    if (!monthBounds || !inv.period_start || !inv.period_end) return false;
+    return inv.period_start <= monthBounds.end && inv.period_end >= monthBounds.start;
+}
+
+function matchesDateRangeFilter(inv: MonthlyInvoiceRow, rangeStart: string, rangeEnd: string): boolean {
+    if (!rangeStart && !rangeEnd) return true;
+    const invoiceRange = getInvoiceRange(inv);
+    if (!invoiceRange) return false;
+    if (rangeStart && invoiceRange.end < rangeStart) return false;
+    if (rangeEnd && invoiceRange.start > rangeEnd) return false;
+    return true;
+}
+
 export default function CustomerPortalInvoicesIndex({ customerName, invoices, paymentGuide }: Props) {
     const [month, setMonth] = useState('');
-    const published = invoices.filter((inv) =>
-        ['issued', 'sent', 'paid'].includes(inv.status) && (!month || inv.billing_period === month),
+    const [dateStart, setDateStart] = useState('');
+    const [dateEnd, setDateEnd] = useState('');
+    const hasFilter = Boolean(month || dateStart || dateEnd);
+    const published = invoices.filter(
+        (inv) =>
+            ['issued', 'sent', 'paid'].includes(inv.status) &&
+            matchesMonthFilter(inv, month) &&
+            matchesDateRangeFilter(inv, dateStart, dateEnd),
     );
     const company = paymentGuide?.company_name || 'PT MAS Supply';
     const contact = [paymentGuide?.phone_display, paymentGuide?.email].filter(Boolean).join(' atau ');
@@ -54,6 +98,12 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
     const awaiting = unpaid.filter((inv) => inv.awaiting_payment_verification);
     const paid = published.filter((inv) => inv.status === 'paid');
     const paidTotal = paid.reduce((sum, inv) => sum + (inv.paid_amount ?? inv.total_amount), 0);
+
+    function resetFilters() {
+        setMonth('');
+        setDateStart('');
+        setDateEnd('');
+    }
 
     return (
         <ErpLayout title="Invoice Bulanan">
@@ -107,6 +157,35 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                 <h2 id="published-invoices" className="border-b border-line px-5 py-4 font-semibold text-ink">
                     {`Daftar Invoice (${published.length})`}
                 </h2>
+                <search>
+                    <div className="flex flex-wrap items-end gap-3 border-b border-line px-5 py-3">
+                        <div className="space-y-1">
+                            <label htmlFor="billing-period" className="block text-xs font-medium text-muted">Bulan tagihan</label>
+                            <MonthInput id="billing-period" value={month} onChange={setMonth} />
+                        </div>
+                        <div className="w-40 space-y-1">
+                            <label htmlFor="period-start-filter" className="block text-xs font-medium text-muted">Dari tanggal</label>
+                            <DateInput
+                                id="period-start-filter"
+                                value={dateStart}
+                                max={dateEnd || undefined}
+                                onChange={setDateStart}
+                                className="min-h-[42px] py-2 text-body"
+                            />
+                        </div>
+                        <div className="w-40 space-y-1">
+                            <label htmlFor="period-end-filter" className="block text-xs font-medium text-muted">Sampai tanggal</label>
+                            <DateInput
+                                id="period-end-filter"
+                                value={dateEnd}
+                                min={dateStart || undefined}
+                                onChange={setDateEnd}
+                                className="min-h-[42px] py-2 text-body"
+                            />
+                        </div>
+                        <Button variant="outline" className="min-h-[42px]" onClick={resetFilters}>Atur Ulang</Button>
+                    </div>
+                </search>
 
                 {/* Mobile cards */}
                 <div className="divide-y divide-line md:hidden">
@@ -188,7 +267,7 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                             {published.length === 0 && (
                                 <tr>
                                     <td colSpan={7} className="py-8 text-center text-muted">
-                                        <p className="font-medium text-ink">Belum ada invoice bulanan yang diterbitkan.</p>
+                                        <p className="font-medium text-ink">{hasFilter ? 'Tidak ada invoice untuk periode ini.' : 'Belum ada invoice bulanan yang diterbitkan.'}</p>
                                         <p className="mt-1 text-xs text-muted">
                                             Invoice diterbitkan oleh {company} setelah nota pengiriman terealisasi direkap pada akhir periode.{' '}
                                             <AppLink href="/portal/orders" routeName="portal.orders.index" className="font-semibold text-primary underline">
@@ -203,7 +282,7 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                                 return (
                                     <tr key={inv.id} className="align-top hover:bg-canvas">
                                         <th scope="row" className="px-4 py-4 font-mono text-xs">{inv.invoice_number}</th>
-                                        <td className="tabular-nums">{formatPeriodMonth(inv.billing_period)}</td>
+                                        <td className="whitespace-nowrap tabular-nums">{inv.period_label || formatPeriodMonth(inv.billing_period)}</td>
                                         <td className="whitespace-nowrap space-y-1 tabular-nums">
                                             <p className="text-xs text-muted">{`TOP ${inv.payment_term_days} hari`}</p>
                                             <p>{formatCompactDate(inv.due_date)}</p>

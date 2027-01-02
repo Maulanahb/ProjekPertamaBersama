@@ -607,6 +607,7 @@ export default function Index({
 
     const formSerialized = useMemo(() => JSON.stringify(form.data), [form.data]);
     const isFormDirty = isDraftOpen && initialFormSnapshot !== '' && formSerialized !== initialFormSnapshot;
+    const restoredCreateRef = useRef(false);
 
     const createDraft = useFormDraft<Draft>({
         key: `price-period:create:${createScope}`,
@@ -617,6 +618,7 @@ export default function Index({
             if (!saved || typeof saved !== 'object') {
                 return;
             }
+            restoredCreateRef.current = true;
             const { prices: defaultPrices, baseline, label } = buildDraftBaseline(latestPublished ?? undefined);
             const restoredRefStart =
                 canViewPurchaseReference && typeof saved.reference_start === 'string'
@@ -1012,7 +1014,8 @@ export default function Index({
         const focusId = focusRaw && /^\d+$/.test(focusRaw) ? Number(focusRaw) : undefined;
         const focusItem = focusId ? catalog.find((c) => c.id === focusId) : undefined;
 
-        if (isDraftOpen && isFormDirty) {
+        if ((isDraftOpen && isFormDirty) || restoredCreateRef.current) {
+            restoredCreateRef.current = false;
             setPendingIncomingRef({
                 start: refStartParam,
                 end: refEndParam,

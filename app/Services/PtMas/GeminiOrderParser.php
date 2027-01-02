@@ -395,33 +395,6 @@ class GeminiOrderParser
     }
 
     /**
-     * Mencegah nominal rupiah (mis. "wortel Rp10.000" / "wortel 10 ribu") terbaca AI sebagai qty fisik.
-     */
-    private function looksLikeRupiahNominalMisread(string $itemName, float $qty, string $sourceText): bool
-    {
-        if ($itemName === '' || $qty < 100) {
-            return false;
-        }
-
-        $quotedName = preg_quote($itemName, '/');
-        if (! preg_match('/'.$quotedName.'[^\r\n@]{0,25}?(?:(?:rp\.?|rupiah)\s*([\d\.,]+)(?:\s*(ribu|rb|k))?|([\d\.,]+)\s*(ribu|rb|k))/iu', $sourceText, $m)) {
-            return false;
-        }
-
-        $rawNum = ($m[1] ?? '') !== '' ? $m[1] : ($m[3] ?? '');
-        $suffix = strtolower(($m[2] ?? '') !== '' ? $m[2] : ($m[4] ?? ''));
-        if ($suffix !== '') {
-            $nominal = round((float) str_replace(',', '.', $rawNum) * 1000, 2);
-        } elseif (preg_match('/^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/', $rawNum)) {
-            $nominal = round((float) str_replace(',', '.', str_replace('.', '', $rawNum)), 2);
-        } else {
-            $nominal = round((float) str_replace(',', '.', $rawNum), 2);
-        }
-
-        return abs($nominal - $qty) < 0.01;
-    }
-
-    /**
      * @return array{
      *     customer_name: ?string,
      *     order_date: ?string,
@@ -445,6 +418,7 @@ class GeminiOrderParser
             return null;
         }
 
+        $sourceLines = preg_split('/\R/u', (string) $sourceText) ?: [];
         $warnings = [];
         $items = [];
         foreach ($decoded['items'] as $row) {
@@ -452,7 +426,9 @@ class GeminiOrderParser
                 continue;
             }
             $name = trim((string) ($row['raw_name'] ?? ''));
-            $qty = is_numeric($row['quantity'] ?? null) ? (float) $row['quantity'] : 0;
+            $rawQty = $row['quantity'] ?? null;
+            $number = is_string($rawQty) ? str_replace(',', '.', $rawQty) : $rawQty;
+            $qty = is_numeric($number) ? round((float) $number, 3) : 0.0;
             if ($name === '' && $qty <= 0) {
                 continue;
             }
@@ -461,32 +437,48 @@ class GeminiOrderParser
                 : null;
             $rawUnit = trim((string) ($row['unit'] ?? ''));
             $unit = $rawUnit === '' ? '' : UnitNormalizer::normalize($rawUnit);
-            $note = isset($row['notes']) && trim((string) $row['notes']) !== '' ? trim((string) $row['notes']) : null;
-
-            if ($qty < 0) {
-                $warnings[] = "Jumlah pada «{$name}» harus lebih dari 0. Perbaiki sebelum menyetujui.";
-                $note = trim(($note !== null ? $note.' · ' : '')."Jumlah asli tidak valid: {$qty}");
-                $qty = 0.0;
+            $notes = trim((string) ($row['notes'] ?? ''));
+            $nominal = null;
+            if ($name !== '') {
+                // Consume each source line once when a PO repeats a name with different quantities.
+                $pattern = '/^\s*(?:[-*•]+\s+|\d+[.)]\s+)?('.preg_quote($name, '/').'\s*[:=]?\s*-?\s*(?:rp|rupiah|\d).*?)\s*(?:\([^)]*\))?$/iu';
+                foreach ($sourceLines as $index => $line) {
+                    if (preg_match($pattern, $line, $match)) {
+                        $nominal = LocalTextOrderParser::rupiahOrder($match[1]);
+                        unset($sourceLines[$index]);
+                        break;
+                    }
+                }
             }
-
-            if ($sourceText !== null && $qty > 0 && $this->looksLikeRupiahNominalMisread($name, $qty, $sourceText)) {
-                $formattedRp = 'Rp'.number_format($qty, 0, ',', '.');
-                $warnings[] = "Baris «{$name}» memakai nominal rupiah ({$formattedRp}), bukan jumlah fisik. Konfirmasi jumlah dan satuan aktual sebelum menyetujui.";
-                $note = trim(($note !== null ? $note.' · ' : '')."Pesanan nominal {$formattedRp} — isi jumlah & satuan aktual sebelum menyetujui");
+            if ($nominal !== null) {
+                $warnings[] = $nominal['warning'];
+                if (! str_contains($notes, 'Pesanan nominal')) {
+                    $notes = ($notes !== '' ? $notes.' · ' : '').$nominal['note'];
+                }
                 $qty = 0.0;
                 $unit = '';
-            }
-
-            if ($unit !== '' && ! UnitNormalizer::isKnown($unit)) {
-                $warnings[] = "Satuan «{$rawUnit}» pada «{$name}» belum dikenali. Sesuaikan dengan satuan katalog/kontrak sebelum menyetujui.";
+                $poPrice = null;
+            } else {
+                if ($qty <= 0) {
+                    $warnings[] = "Jumlah pada «{$name}» harus lebih dari 0. Perbaiki sebelum menyetujui.";
+                    if ($qty < 0) {
+                        $notes = ($notes !== '' ? $notes.' · ' : '')."Jumlah asli tidak valid: {$rawQty}";
+                    }
+                    $qty = 0.0;
+                }
+                if ($unit === '') {
+                    $warnings[] = "Satuan belum tercantum pada «{$name}». Lengkapi satuan sebelum menyetujui.";
+                } elseif (! UnitNormalizer::isKnown($unit)) {
+                    $warnings[] = "Satuan «{$rawUnit}» pada «{$name}» belum dikenali. Sesuaikan dengan satuan kontrak.";
+                }
             }
 
             $items[] = [
                 'raw_name' => $name,
-                'quantity' => round($qty, 3),
+                'quantity' => $qty,
                 'unit' => $unit,
                 'po_unit_price' => $poPrice !== null && $poPrice > 0 ? $poPrice : null,
-                'notes' => $note,
+                'notes' => $notes !== '' ? $notes : null,
             ];
         }
 
