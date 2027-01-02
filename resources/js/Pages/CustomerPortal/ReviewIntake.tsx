@@ -389,7 +389,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
     const priceNotice = !periodPricing ? ''
         : quote?.date !== orderDate ? 'Memuat harga…' : quote.error;
     const skuOptions = useMemo(() => [
-        { value: '', label: 'Belum terpetakan' },
+        { value: '', label: 'Sesuaikan Nama Bahan' },
         ...catalog.map(sku => {
             const price = periodPricing ? prices[sku.id]?.price : sku.contract_price;
             return {
@@ -600,7 +600,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                         {(missingNames > 0 || missingUnits > 0 || invalidQty > 0) && (
                             <p>Lengkapi sebelum mengirim: {[missingNames && `${missingNames} nama kosong`, missingUnits && `${missingUnits} satuan kosong`, invalidQty && `${invalidQty} jumlah tidak valid`].filter(Boolean).join(', ')}.</p>
                         )}
-                        {unmapped > 0 && <p>{unmapped} bahan belum terpetakan. Pilih barang di kolom SKU katalog atau kirim agar admin mencocokkannya.</p>}
+                        {unmapped > 0 && <p>{unmapped} bahan perlu disesuaikan namanya. Pilih barang di kolom SKU katalog atau kirim agar admin mencocokkannya.</p>}
                         {priceIssues > 0 && <p>Periksa satuan dan harga untuk {priceIssues} bahan. Harga yang belum tersedia akan dikonfirmasi admin.</p>}
                     </div>
                     <button type="button" onClick={jumpToFirstPortalIssue} className="min-h-11 rounded-lg border border-amber-300 bg-white px-4 font-semibold hover:bg-amber-100">
@@ -861,7 +861,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                             </div>
                             <div>
                                 <label htmlFor="delivery_date" className="mb-1 block text-sm font-semibold text-ink">
-                                    Tanggal Kirim
+                                    Rencana Kirim
                                     {isEditable && (
                                         <>
                                             {' '}
@@ -1000,7 +1000,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                                 {listedPrice && price === null && ' (cek satuan)'}
                                                             </span>
                                                         ) : (
-                                                            <Badge variant="warning">Belum terpetakan</Badge>
+                                                            <Badge variant="warning">Sesuaikan Nama Bahan</Badge>
                                                         )}
                                                     </div>
                                                 </td>
