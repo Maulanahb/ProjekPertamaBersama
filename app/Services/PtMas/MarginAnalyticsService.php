@@ -209,10 +209,22 @@ class MarginAnalyticsService
         $transactingCustomersCount = $orders->pluck('customer_id')->filter()->unique()->count();
 
         $needsReviewIntakes = OrderIntake::query()
-            ->with('customer:id,name')
-            ->where('status', 'needs_review')
-            ->when($scopeCustomerId !== null, fn ($query) => $query->where('customer_id', $scopeCustomerId))
-            ->get(['id', 'customer_id', 'external_po_number', 'nota_category', 'delivery_date', 'parsed_payload', 'created_at']);
+            ->leftJoin('customers as oi_c', static function (JoinClause $join): void {
+                $join->on('oi_c.id', '=', 'order_intakes.customer_id')
+                    ->whereNull('oi_c.deleted_at');
+            })
+            ->where('order_intakes.status', 'needs_review')
+            ->when($scopeCustomerId !== null, fn ($query) => $query->where('order_intakes.customer_id', $scopeCustomerId))
+            ->get([
+                'order_intakes.id',
+                'order_intakes.customer_id',
+                'order_intakes.external_po_number',
+                'order_intakes.nota_category',
+                'order_intakes.delivery_date',
+                'order_intakes.parsed_payload',
+                'order_intakes.created_at',
+                'oi_c.name as joined_customer_name',
+            ]);
 
         $queueEntries = $needsReviewIntakes->map(static function (OrderIntake $intake) use ($nowTz, $todayTz, $tz): array {
             $isNew = $intake->isNewIntakeToday($nowTz);
@@ -233,7 +245,7 @@ class MarginAnalyticsService
                     ?: $intake->external_po_number
                     ?: sprintf('PO-%06d', $intake->id),
                 'external_po_number' => $intake->external_po_number,
-                'customer_name' => $intake->customer?->name ?? '-',
+                'customer_name' => (string) ($intake->getAttribute('joined_customer_name') ?? '-'),
                 'nota_category' => $intake->nota_category,
                 'created_at' => $intake->created_at?->copy()->timezone($tz)->toIso8601String(),
                 'delivery_date' => $deliveryDate,

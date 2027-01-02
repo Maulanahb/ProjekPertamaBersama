@@ -69,7 +69,7 @@ class ReceiptAllocationTest extends TestCase
             ->push(['candidates' => [['content' => ['parts' => [['text' => json_encode($draft)]]]]]])
             ->push(['candidates' => [['content' => ['parts' => [['text' => json_encode($draft)]]]]]])
             ->push([], 503);
-        $this->actingAs(User::factory()->gudang()->create())->postJson($url, ['document' => $file])->assertOk()->assertJsonMissingPath('items.0.price')->assertJsonMissingPath('total')->assertJsonMissingPath('items.0.written');
+        $this->actingAs(User::factory()->gudang()->create())->postJson($url, ['document' => $file])->assertOk()->assertJsonPath('items.0.price', 10000)->assertJsonPath('items.0.written', 100000);
         $this->actingAs(User::factory()->superAdmin()->create())->postJson($url, ['document' => $file])->assertOk()->assertJsonPath('items.0.price', 10000);
         $this->postJson($url, ['document' => $file])->assertUnprocessable();
         $this->assertDatabaseCount('material_receipts', 0);

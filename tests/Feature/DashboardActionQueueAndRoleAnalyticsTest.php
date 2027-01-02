@@ -336,8 +336,10 @@ class DashboardActionQueueAndRoleAnalyticsTest extends TestCase
                 ->where('deliveryQuality.exact_rate_pct', 33.3)
                 ->where('actionQueue.0.severity', 'critical')
                 ->where('actionQueue.0.owner_label', 'Gudang')
-                ->where('actionQueue.1.id', fn (string $id): bool => str_starts_with($id, 'gudang-stock-'))
-                ->where('actionQueue.2.href', route('material-receipts.show', [
+                ->where('actionQueue.0.id', fn (string $id): bool => str_starts_with($id, 'gudang-po-shortfall-'))
+                ->where('actionQueue.1.id', fn (string $id): bool => str_starts_with($id, 'gudang-overdue-'))
+                ->where('actionQueue.2.id', fn (string $id): bool => str_starts_with($id, 'gudang-stock-'))
+                ->where('actionQueue.3.href', route('material-receipts.show', [
                     'materialReceipt' => $receipt->id,
                     'from' => 'gudang-dashboard',
                     'gd_customer_id' => $rsA->id,
