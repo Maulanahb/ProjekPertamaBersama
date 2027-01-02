@@ -72,7 +72,7 @@ Periksa ketersediaan setelah cadangan PO lain. Pilih Isi sesuai PO atau koreksi 
 |---|---|---|---|---|
 | Dashboard Margin & Analitik BI (`/admin/margin`) | Penuh | Dasbor operasional (`/admin/dashboard`, tanpa HPP/laba) | Tidak | Tidak |
 | Manajemen Pengguna, Reset Password & Pengajuan Akun | Penuh | Tidak | Tidak | Tidak |
-| Harga Beli Harian & Catatan Pasar (`/admin/purchase-prices`) | Penuh | Tidak | Tidak | Tidak |
+| Harga Beli Harian, Catatan Pasar & Scan Foto Nota Beli (`/admin/purchase-prices`) | Penuh (+ tautan ke draf Harga Kontrak) | Tidak | Catat harga beli harian & verifikasi foto nota beli (**tanpa akses Harga Kontrak RS & Margin**) | Tidak |
 | Master Rumah Sakit & Harga Kontrak (`/customers`, `/admin/price-periods`) | Penuh + publikasi kontrak | Kelola RS & draf kontrak (**tanpa publikasi**) | Tidak | Lihat katalog kontrak sendiri (`/portal/catalog`) |
 | Master Bahan Baku / SKU (`/ingredients`) | Penuh + stok, `standard_price`, Impor CSV | Metadata SKU & Impor CSV (**tanpa stok & harga beli**) | Lihat katalog & stok (**tanpa harga beli & impor CSV**) | Tidak |
 | Master Vendor / Pasar (`/suppliers`) | Penuh | Tidak | Lihat daftar & detail | Tidak |

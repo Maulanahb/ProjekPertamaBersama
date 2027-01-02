@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
+import Combobox from '@/Components/Ui/Combobox';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/Components/Ui/Dialog';
 import { formatCompactDate, formatCompactDateTime, formatDecimal, formatPercent, formatRupiah } from '@/lib/units';
 import type { PurchasePriceAnalytics, PurchasePriceRiskItem } from '@/types/ptmas';
@@ -96,9 +97,14 @@ function RiskRow({ item }: { item: PurchasePriceRiskItem }) {
                 <div className="text-xs text-muted">
                     <p>{formatCompactDate(item.latest_buy_date)}</p>
                     <p>{item.latest_supplier_name}</p>
+                    {item.latest_buy_source === 'market_note' && (
+                        <Badge variant="warning" className="mt-1">Harga beli harian</Badge>
+                    )}
                     {item.latest_receipt_url && (
                         <AppLink href={item.latest_receipt_url} className={linkStyle}>
-                            {item.latest_receipt_number ?? 'Lihat penerimaan'}
+                            {item.latest_buy_source === 'market_note'
+                                ? 'Buka harga beli'
+                                : (item.latest_receipt_number ?? 'Lihat penerimaan')}
                         </AppLink>
                     )}
                     {item.same_day_order_ambiguous && item.same_day_order_note && (
@@ -134,11 +140,24 @@ const pageSize = 15;
 
 export default function PurchasePriceRiskPanel({ analytics }: { analytics: PurchasePriceAnalytics }) {
     const [filters, setFilters] = useState(defaultFilters);
+    const [draftIndicator, setDraftIndicator] = useState(defaultFilters.indicator);
     const [page, setPage] = useState(1);
-    const indicators = new Map<string, string>([
-        ['ambiguous_price', 'Urutan harga beli belum pasti'],
-        ...analytics.items.map((item): [string, string] => [item.indicator_code, item.indicator_label]),
-    ]);
+    const indicators = useMemo(
+        () =>
+            new Map<string, string>([
+                ['ambiguous_price', 'Urutan harga beli belum pasti'],
+                ...analytics.items.map((item): [string, string] => [item.indicator_code, item.indicator_label]),
+            ]),
+        [analytics.items],
+    );
+    const indicatorOptions = useMemo(
+        () => [
+            { value: 'attention', label: 'Perlu Perhatian (Risiko & Belum Pasti)' },
+            { value: '', label: `Semua (${analytics.items.length} barang)` },
+            ...Array.from(indicators, ([code, label]) => ({ value: code, label })),
+        ],
+        [analytics.items.length, indicators],
+    );
     const items = analytics.items.filter((item) =>
         (filters.indicator === 'attention'
             ? attentionCodes.includes(item.indicator_code)
@@ -155,19 +174,19 @@ export default function PurchasePriceRiskPanel({ analytics }: { analytics: Purch
         setPage(1);
         setFilters({
             query: String(form.get('query') ?? '').trim().toLocaleLowerCase('id-ID'),
-            indicator: String(form.get('indicator') ?? ''),
+            indicator: draftIndicator,
         });
     }
 
     return (
         <Card className="mb-6 min-w-0">
-            <h2 id="purchase-risk-title" className="font-display text-h3 text-ink">Analisis Risiko Harga Beli</h2>
+            <h2 id="purchase-risk-title" className="font-display text-h3 text-ink">Analisis Risiko Harga Beli vs Harga Kontrak</h2>
             <p className="mt-1 text-sm text-ink">
-                Harga jual aktif per {formatCompactDate(analytics.active_price_as_of)} · Periode {analytics.active_price_period_label?.split(' s.d. ').map(formatCompactDate).join(' – ') ?? 'Belum tersedia'}
+                Harga Kontrak aktif per {formatCompactDate(analytics.active_price_as_of)} · Periode {analytics.active_price_period_label?.split(' s.d. ').map(formatCompactDate).join(' – ') ?? 'Belum tersedia'}
             </p>
             <p className="mt-1 text-sm text-muted">
-                Harga minimum, maksimum, dan rata-rata tertimbang hanya mencakup pembelian dengan satuan yang sebanding pada bulan laporan.
-                Indikator risiko tidak mengubah harga jual periode berjalan secara otomatis.
+                Harga minimum, maksimum, dan rata-rata tertimbang mencakup pembelian dengan satuan sebanding pada bulan laporan; harga beli terbaru otomatis menggabungkan nota pembelian dan catatan harga beli harian.
+                Indikator risiko tidak mengubah Harga Kontrak berjalan secara otomatis.
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Ambang margin">
                 <Badge variant="danger">Merugi &lt;0%</Badge>
@@ -180,19 +199,28 @@ export default function PurchasePriceRiskPanel({ analytics }: { analytics: Purch
                 <form aria-labelledby="purchase-risk-title" onSubmit={applyFilters} className="my-4 flex flex-wrap items-end gap-3">
                     <div className="min-w-0 flex-1 basis-52">
                         <label htmlFor="purchase-query" className="mb-1 block text-xs font-semibold text-ink">Nama komoditas</label>
-                        <input id="purchase-query" name="query" type="search" autoCapitalize="none" spellCheck={false} className="w-full rounded-lg border-line text-sm focus-visible:ring-2 focus-visible:ring-primary" />
+                        <input id="purchase-query" name="query" type="search" placeholder="Ketik nama bahan..." autoCapitalize="none" spellCheck={false} className="w-full rounded-lg border-line text-sm focus-visible:ring-2 focus-visible:ring-primary" />
                     </div>
                     <div className="min-w-0 flex-1 basis-52">
                         <label htmlFor="purchase-indicator" className="mb-1 block text-xs font-semibold text-ink">Indikator risiko</label>
-                        <select id="purchase-indicator" name="indicator" defaultValue={defaultFilters.indicator} className="w-full rounded-lg border-line text-sm focus-visible:ring-2 focus-visible:ring-primary">
-                            <option value="attention">Perlu Perhatian (Risiko &amp; Belum Pasti)</option>
-                            <option value="">Semua ({analytics.items.length} barang)</option>
-                            {Array.from(indicators, ([code, label]) => <option key={code} value={code}>{label}</option>)}
-                        </select>
+                        <Combobox
+                            id="purchase-indicator"
+                            name="indicator"
+                            value={draftIndicator}
+                            options={indicatorOptions}
+                            onValueChange={(next) => {
+                                setDraftIndicator(next);
+                                setPage(1);
+                                setFilters((prev) => ({ ...prev, indicator: next }));
+                            }}
+                            placeholder="Cari indikator risiko..."
+                            className="py-2 text-sm"
+                        />
                     </div>
                     <Button type="submit">Terapkan</Button>
                     <Button type="button" variant="outline" onClick={(event) => {
                         event.currentTarget.form?.reset();
+                        setDraftIndicator(defaultFilters.indicator);
                         setFilters(defaultFilters);
                         setPage(1);
                     }}>Atur Ulang</Button>
@@ -209,7 +237,7 @@ export default function PurchasePriceRiskPanel({ analytics }: { analytics: Purch
                         <thead className="sticky top-0 z-10 bg-canvas text-xs text-muted">
                             <tr>
                                 <th scope="col" className="p-3">Barang &amp; Satuan</th>
-                                <th scope="col" className="p-3 text-right">Harga Jual Aktif</th>
+                                <th scope="col" className="p-3 text-right">Harga Kontrak Aktif</th>
                                 <th scope="col" className="p-3 text-right">Beli Terakhir &amp; Tanggal</th>
                                 <th scope="col" className="p-3 text-right">Min</th>
                                 <th scope="col" className="p-3 text-right">Maks</th>

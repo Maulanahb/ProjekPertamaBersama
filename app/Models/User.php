@@ -295,15 +295,20 @@ class User extends Authenticatable
         }
 
         if (
+            str_starts_with($path, '/admin/purchase-prices')
+            || str_starts_with($path, '/admin/price-periods/purchase-reference')
+            || str_starts_with($path, '/admin/price-periods/market-notes')
+        ) {
+            return $this->canAccessWarehouse();
+        }
+
+        if (
             str_starts_with($path, '/admin/users')
             || str_starts_with($path, '/admin/margin')
             || str_starts_with($path, '/admin/expenses')
             || str_starts_with($path, '/admin/market-prices')
             || str_starts_with($path, '/admin/account-requests')
             || str_starts_with($path, '/admin/password-resets')
-            || str_starts_with($path, '/admin/purchase-prices')
-            || str_starts_with($path, '/admin/price-periods/purchase-reference')
-            || str_starts_with($path, '/admin/price-periods/market-notes')
             || str_starts_with($path, '/purchase-orders')
             || str_starts_with($path, '/reports/purchase-orders')
             || str_starts_with($path, '/reports/suppliers')

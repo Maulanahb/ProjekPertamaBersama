@@ -1,6 +1,7 @@
 import { router, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
+import Button from '@/Components/Ui/Button';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
@@ -8,6 +9,7 @@ import DailyPurchaseLog from '@/Pages/PricePeriods/DailyPurchaseLog';
 import type { CatalogItem } from '@/Pages/PricePeriods/ImportPreviewPanel';
 import { getTodayJakartaIso } from '@/Pages/PricePeriods/referenceUtils';
 import ItemPurchaseAnalysis from './ItemPurchaseAnalysis';
+import PurchaseReceiptScanDialog from './PurchaseReceiptScanDialog';
 
 type PurchasePriceTab = 'item' | 'daily';
 
@@ -32,6 +34,14 @@ export default function Index({
     );
     const [selectedIngredientId, setSelectedIngredientId] = useState<number | null>(
         () => initialIngredientId ?? catalog[0]?.id ?? null,
+    );
+    const [scanDialogOpen, setScanDialogOpen] = useState(false);
+    const [externalReloadTick, setExternalReloadTick] = useState(0);
+    const [scanBanner, setScanBanner] = useState('');
+
+    const ownerView = Boolean(isOwner ?? auth.permissions['ptmas.margin.view']);
+    const canRecordPurchasePrices = Boolean(
+        ownerView || auth.permissions['ptmas.market_price.input'],
     );
 
     const tabItemRef = useRef<HTMLButtonElement>(null);
@@ -109,31 +119,66 @@ export default function Index({
         });
     };
 
-    if (!(isOwner ?? auth.permissions['ptmas.margin.view'])) {
+    if (!canRecordPurchasePrices) {
         return (
-            <ErpLayout title="Harga beli">
-                <p className="text-sm text-muted">Harga beli hanya tersedia untuk Pemilik.</p>
+            <ErpLayout title="Harga Beli">
+                <p className="text-sm text-muted">
+                    Pencatatan harga beli hanya tersedia untuk Pemilik dan Staf Gudang.
+                </p>
             </ErpLayout>
         );
     }
 
     return (
-        <ErpLayout title="Harga beli">
+        <ErpLayout title="Harga Beli">
             <section className="space-y-4 text-ink">
                 <PageHeader
-                    title="Harga Beli"
-                    subtitle="Pantau tren harga beli per bahan dengan rata-rata bergerak 7 hari dan buku belanja harian sebagai acuan kontrak RS."
+                    title="Harga Beli Harian"
+                    subtitle={
+                        ownerView
+                            ? 'Catat harga beli pasar (manual atau scan foto nota), pantau tren per bahan, dan perbarui analitik margin secara otomatis.'
+                            : 'Catat harga beli harian dari nota pembelian (manual atau unggah foto nota) dan pantau riwayat belanja harian.'
+                    }
                     actions={
-                        <AppLink
-                            href={route('admin.price-periods.index')}
-                            routeName="admin.price-periods.index"
-                            className="inline-flex min-h-[38px] items-center gap-2 rounded-btn border border-outline bg-white px-3.5 py-2 text-xs font-semibold text-ink shadow-card transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                        >
-                            <Icon name="file" className="h-4 w-4 text-muted" />
-                            <span>Buka Harga Jual</span>
-                        </AppLink>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="primary"
+                                onClick={() => setScanDialogOpen(true)}
+                            >
+                                <Icon name="inbox" className="h-4 w-4" />
+                                <span>Upload Foto Nota Beli</span>
+                            </Button>
+                            {ownerView && (
+                                <AppLink
+                                    href={route('admin.price-periods.index')}
+                                    routeName="admin.price-periods.index"
+                                    className="inline-flex min-h-[38px] items-center gap-2 rounded-btn border border-outline bg-white px-3.5 py-2 text-xs font-semibold text-ink shadow-card transition-colors hover:bg-surface-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                >
+                                    <Icon name="file" className="h-4 w-4 text-muted" />
+                                    <span>Buka Harga Kontrak</span>
+                                </AppLink>
+                            )}
+                        </div>
                     }
                 />
+
+                {scanBanner && (
+                    <div
+                        role="status"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-success-border bg-success-bg px-4 py-2.5 text-xs text-success-text"
+                    >
+                        <span>{scanBanner}</span>
+                        <button
+                            type="button"
+                            onClick={() => setScanBanner('')}
+                            className="font-semibold underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                            Tutup
+                        </button>
+                    </div>
+                )}
 
                 <div
                     role="tablist"
@@ -191,6 +236,8 @@ export default function Index({
                             selectedIngredientId={selectedIngredientId}
                             onSelectIngredient={setSelectedIngredientId}
                             onUseRangeInDraft={handleUseRangeInDraft}
+                            canUseInContractDraft={ownerView}
+                            externalReloadTick={externalReloadTick}
                         />
                     )}
                 </div>
@@ -213,6 +260,8 @@ export default function Index({
                                 endsOn: '',
                             }}
                             onUseRangeInDraft={handleUseRangeInDraft}
+                            canUseInContractDraft={ownerView}
+                            externalReloadTick={externalReloadTick}
                             onInspectItem={(ingredientId) => {
                                 setSelectedIngredientId(ingredientId);
                                 switchTab('item');
@@ -220,6 +269,20 @@ export default function Index({
                         />
                     )}
                 </div>
+
+                <PurchaseReceiptScanDialog
+                    open={scanDialogOpen}
+                    onOpenChange={setScanDialogOpen}
+                    catalog={catalog}
+                    todayIso={todayIso}
+                    onSaved={(info) => {
+                        setScanBanner(info.message);
+                        if (info.ingredientIds.length > 0 && activeTab === 'item') {
+                            setSelectedIngredientId(info.ingredientIds[0]);
+                        }
+                        setExternalReloadTick((t) => t + 1);
+                    }}
+                />
             </section>
         </ErpLayout>
     );

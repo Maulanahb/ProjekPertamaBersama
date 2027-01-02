@@ -63,6 +63,8 @@ export interface ItemPurchaseAnalysisProps {
         ingredientId: number;
         ingredientName: string;
     }) => void;
+    canUseInContractDraft?: boolean;
+    externalReloadTick?: number;
 }
 
 export default function ItemPurchaseAnalysis({
@@ -71,6 +73,8 @@ export default function ItemPurchaseAnalysis({
     selectedIngredientId,
     onSelectIngredient,
     onUseRangeInDraft,
+    canUseInContractDraft = true,
+    externalReloadTick = 0,
 }: ItemPurchaseAnalysisProps) {
     const comboboxId = useId();
     const startInputId = useId();
@@ -191,7 +195,7 @@ export default function ItemPurchaseAnalysis({
                 }
             }
         })();
-    }, [selectedItem, appliedRange, reloadTick]);
+    }, [selectedItem, appliedRange, reloadTick, externalReloadTick]);
 
     const applyRange = (nextStart: string, nextEnd: string, nextPreset: RangePreset) => {
         const check = validateReferenceRange(nextStart, nextEnd, todayIso);
@@ -329,12 +333,12 @@ export default function ItemPurchaseAnalysis({
         const datasets: ChartConfiguration<'line'>['data']['datasets'] = [];
         if (hasDaily) {
             datasets.push({
-                label: `Harga harian (per ${itemData.unit})`,
+                label: `Harga beli harian (per ${itemData.unit})`,
                 data: dailySeries as Array<{ x: number; y: number }>,
                 spanGaps: false,
-                borderColor: '#3E68A8',
-                backgroundColor: '#3E68A8',
-                borderWidth: 1.75,
+                borderColor: '#EA580C',
+                backgroundColor: '#EA580C',
+                borderWidth: 2,
                 pointRadius: 4,
                 pointHoverRadius: 6,
                 pointHitRadius: 14,
@@ -345,8 +349,8 @@ export default function ItemPurchaseAnalysis({
                 label: 'MA 7 hari (tertimbang volume)',
                 data: ma7Series.chartPoints as Array<{ x: number; y: number }>,
                 spanGaps: false,
-                borderColor: '#276C55',
-                backgroundColor: '#276C55',
+                borderColor: '#15803D',
+                backgroundColor: '#15803D',
                 borderWidth: 2.5,
                 pointRadius: 3,
                 pointHoverRadius: 5,
@@ -358,14 +362,14 @@ export default function ItemPurchaseAnalysis({
 
         if (notePoints.length > 0) {
             datasets.push({
-                label: 'Catatan pasar manual (terpisah)',
+                label: 'Catatan harga beli harian',
                 data: notePoints.map((pt) => ({ x: pt.x, y: pt.y })),
                 showLine: false,
                 pointStyle: 'triangle',
                 pointRadius: 6,
                 pointHoverRadius: 8,
                 pointHitRadius: 14,
-                pointBackgroundColor: '#B45309',
+                pointBackgroundColor: '#1D4ED8',
                 pointBorderColor: '#FFFFFF',
                 pointBorderWidth: 1.5,
             });
@@ -791,23 +795,25 @@ export default function ItemPurchaseAnalysis({
                                     {`Rentang aktif: ${formatRangeLabel(appliedRange.start, appliedRange.end)}`}
                                 </p>
                             </div>
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="primary"
-                                disabled={rangePending}
-                                onClick={() =>
-                                    onUseRangeInDraft({
-                                        referenceStart: appliedRange.start,
-                                        referenceEnd: appliedRange.end,
-                                        ingredientId: selectedItem.id,
-                                        ingredientName: selectedItem.name,
-                                    })
-                                }
-                            >
-                                <span>Gunakan rentang di draf</span>
-                                <Icon name="arrow-right" className="h-3.5 w-3.5" />
-                            </Button>
+                            {canUseInContractDraft && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="primary"
+                                    disabled={rangePending}
+                                    onClick={() =>
+                                        onUseRangeInDraft({
+                                            referenceStart: appliedRange.start,
+                                            referenceEnd: appliedRange.end,
+                                            ingredientId: selectedItem.id,
+                                            ingredientName: selectedItem.name,
+                                        })
+                                    }
+                                >
+                                    <span>Gunakan rentang di draf</span>
+                                    <Icon name="arrow-right" className="h-3.5 w-3.5" />
+                                </Button>
+                            )}
                         </div>
 
                         {chartConfig ? (
@@ -824,7 +830,7 @@ export default function ItemPurchaseAnalysis({
                         )}
 
                         <p className="mt-3 text-xs text-muted">
-                            Garis merah menampilkan harga beli harian dari nota terkonfirmasi (terputus pada hari tanpa beli). Garis hijau menampilkan MA 7 hari tertimbang volume pada jendela [H-6..H] (garis terputus saat jeda lebih dari 6 hari tanpa pembelian); rata-rata tertimbang seluruh rentang tetap dipakai pada simulasi kontrak RS.
+                            Garis oranye menampilkan harga beli harian dari nota terkonfirmasi, segitiga biru menampilkan catatan harga beli harian, dan garis hijau menampilkan rata-rata bergerak 7 hari (MA 7 hari).
                         </p>
                     </section>
 
