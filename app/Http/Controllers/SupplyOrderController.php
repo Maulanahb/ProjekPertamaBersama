@@ -474,7 +474,7 @@ class SupplyOrderController extends Controller
                 $origin['oi_page'] = $oiPage;
             }
 
-            return [route('order-intakes.index', $oiParams), 'Kembali ke Antrean PO', $origin];
+            return [route('order-intakes.index', $oiParams), 'Kembali ke Antrean Pesanan', $origin];
         }
 
         if ($user->isAdmin() && $from === 'order-intake-review') {
@@ -719,7 +719,7 @@ class SupplyOrderController extends Controller
         $supplyOrder->load(['customer', 'items.ingredient']);
         $version = $draft ? app(OrderRevisionService::class)->version($supplyOrder) : null;
         $showPrices = ! $user->isGudang();
-        $ownerSignatureDataUri = (! $draft && $showPrices)
+        $ownerSignatureDataUri = ! $draft
             ? app(OwnerSignatureService::class)->resolveDataUri()
             : null;
 

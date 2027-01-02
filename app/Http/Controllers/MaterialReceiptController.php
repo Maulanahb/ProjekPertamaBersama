@@ -463,8 +463,21 @@ class MaterialReceiptController extends Controller
         $data['submission_key'] = $key;
         $data['receipt_fingerprint'] = ! $file && $key && $request->boolean('separate_purchase') ? null : $fingerprint;
 
+        $confirmImmediately = $request->boolean('confirm_immediately') && (bool) $request->user()?->canAccessWarehouse();
+
         try {
-            $receipt = $this->receiptService->createDraft($data, $request->user());
+            $receipt = DB::transaction(function () use ($data, $request, $confirmImmediately): MaterialReceipt {
+                $draft = $this->receiptService->createDraft($data, $request->user());
+                if ($confirmImmediately) {
+                    return $this->receiptService->confirmReceipt(
+                        $draft,
+                        $request->user(),
+                        'Konfirmasi langsung saat pencatatan penerimaan.',
+                    );
+                }
+
+                return $draft;
+            });
         } catch (UniqueConstraintViolationException $exception) {
             if ($key && MaterialReceipt::withTrashed()->where('submission_key', $key)->exists()) {
                 throw ValidationException::withMessages(['submission_id' => 'Formulir ini sudah disimpan. Periksa daftar penerimaan.']);
@@ -480,10 +493,13 @@ class MaterialReceiptController extends Controller
         }
 
         $flowContext = $this->extractFlowContext($request);
+        $message = $confirmImmediately
+            ? "Penerimaan bahan {$receipt->receipt_number} berhasil disimpan dan langsung dikonfirmasi. Stok bahan kondisi Baik telah bertambah ke Kartu Stok."
+            : "Draft penerimaan bahan {$receipt->receipt_number} berhasil disimpan dengan status Menunggu Konfirmasi Gudang. Stok belum bertambah sampai dikonfirmasi oleh Gudang.";
 
         return redirect()
             ->route('material-receipts.show', ['materialReceipt' => $receipt, ...$flowContext])
-            ->with('success', "Draft penerimaan bahan {$receipt->receipt_number} berhasil disimpan dengan status Menunggu Konfirmasi Gudang. Stok belum bertambah sampai dikonfirmasi oleh Gudang.");
+            ->with('success', $message);
     }
 
     /**
@@ -577,7 +593,13 @@ class MaterialReceiptController extends Controller
      */
     public function show(Request $request, MaterialReceipt $materialReceipt): InertiaResponse
     {
-        $canViewPrices = (bool) $request->user()?->isSuperAdmin();
+        $user = $request->user();
+        $isSuperAdmin = (bool) $user?->isSuperAdmin();
+        $canViewPrices = $isSuperAdmin
+            || ((bool) $user?->isGudang()
+                && $materialReceipt->purchase_order_id === null
+                && (int) $materialReceipt->created_by === (int) $user->id);
+        $canViewEvidence = $canViewPrices;
 
         $materialReceipt->load([
             'purchaseOrder.vendor',
@@ -634,7 +656,7 @@ class MaterialReceiptController extends Controller
 
         return Inertia::render('MaterialReceipts/Show', [
             'canViewPrices' => $canViewPrices,
-            'evidenceId' => $canViewPrices ? DB::table('operational_evidence')->where('kind', 'receipt')->where('record_id', $materialReceipt->id)->value('id') : null,
+            'evidenceId' => $canViewEvidence ? DB::table('operational_evidence')->where('kind', 'receipt')->where('record_id', $materialReceipt->id)->value('id') : null,
             'purchaseReview' => $purchaseReview,
             'allocations' => $allocations,
             'flowContext' => $flowContext,

@@ -25,7 +25,7 @@ def test_receipt_quantity_error_is_visible_and_announced(page: Page, login_as):
     login_as("admin")
     page.goto("/material-receipts/create")
     bought = page.locator('[id="items.0.bought"]')
-    submit = page.get_by_role("button", name=re.compile("Kirim ke Gudang"))
+    submit = page.get_by_role("button", name="Simpan sebagai Draf", exact=True)
     for value, message in (("", "wajib diisi"), ("-1", "tidak boleh negatif")):
         bought.fill(value)
         submit.click()

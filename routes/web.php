@@ -293,13 +293,13 @@ Route::middleware(['auth', 'active', 'role:super_admin,admin'])->prefix('supply-
 });
 
 Route::middleware(['auth', 'active', 'role:super_admin,gudang'])->group(function (): void {
+    Route::get('/operational-evidence/{id}', [OperationalEvidence::class, 'download'])->whereNumber('id')->name('operational-evidence.download');
     Route::get('/shopping-list', [ShoppingListController::class, 'index'])->name('shopping-list.index');
     Route::post('/shopping-list/{supplyOrder}/reserve', [ShoppingListController::class, 'reserve'])->name('shopping-list.reserve');
     Route::post('/shopping-list/{supplyOrder}/complete-packing', [ShoppingListController::class, 'completePacking'])->name('shopping-list.complete-packing');
 });
 
 Route::middleware(['auth', 'active', 'role:super_admin'])->group(function (): void {
-    Route::get('/operational-evidence/{id}', [OperationalEvidence::class, 'download'])->whereNumber('id')->name('operational-evidence.download');
     Route::post('/shopping-list/selection', [ShoppingListController::class, 'selection'])->name('shopping-list.selection');
     Route::post('/shopping-list/allocate', [ReceiptAllocationController::class, 'store'])->name('shopping-list.allocate');
 });

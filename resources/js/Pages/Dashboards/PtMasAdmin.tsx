@@ -471,7 +471,7 @@ export default function PtMasAdminDashboard({
                                     routeName="order-intakes.index"
                                     className="inline-flex min-h-9 items-center rounded-full border border-line bg-white px-4 text-xs font-semibold text-ink transition-colors hover:bg-surface-low"
                                 >
-                                    Semua PO Masuk
+                                    Semua Pesanan (PO) Masuk
                                 </AppLink>
                                 <AppLink
                                     href={canAccessWarehouse ? '/shopping-list' : '/supply-orders?tab=nota'}

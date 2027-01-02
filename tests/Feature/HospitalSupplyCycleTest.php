@@ -213,8 +213,8 @@ class HospitalSupplyCycleTest extends TestCase
                         ->all();
 
                     return $labels === [
-                        'Beranda & Margin',
-                        'Pesanan RS',
+                        'Margin & Analitik',
+                        'Pesanan (PO) Masuk',
                         'Belanja & Packing',
                         'Riwayat Transaksi',
                         'Harga Beli',

@@ -430,7 +430,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
             const tbody = rowElementsRef.current[firstIssueIdx];
             tbody?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
             const target = tbody?.querySelector<HTMLElement>('input[aria-invalid="true"]')
-                ?? tbody?.querySelector<HTMLElement>('button[role="combobox"]')
+                ?? tbody?.querySelector<HTMLElement>('[role="combobox"]')
                 ?? tbody?.querySelector<HTMLElement>('input:not(:disabled)');
             target?.focus({ preventScroll: true });
         }, 0);

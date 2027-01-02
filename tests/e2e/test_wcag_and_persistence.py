@@ -589,15 +589,52 @@ def test_wcag14_date_month_invoice_legend_and_import_preview_privacy(page: Page,
 
     # WCAG-14 DateInput aria-required + PERSIST-03 ImportPreviewPanel tidak menyimpan nama berkas mentah
     page.goto("/admin/price-periods")
-    page.get_by_role("button", name="Buat Periode Harga").click()
+    hospital_card = (
+        page.locator("details")
+        .filter(has_not_text="Harga Umum (Acuan Semua RS)")
+        .filter(has=page.get_by_role("button", name=re.compile(r"^Buat Periode (Baru|Kontrak)$")))
+        .first
+    )
+    expect(hospital_card).to_be_visible()
+    hospital_name = hospital_card.locator("summary span.font-bold").first.inner_text().strip()
+    assert hospital_name and hospital_name != "Harga Umum (Acuan Semua RS)"
+    hospital_card.get_by_role("button", name=re.compile(r"^Buat Periode (Baru|Kontrak)$")).click()
     expect(page.locator("#starts_on")).to_have_attribute("aria-required", "true")
     expect(page.locator("#ends_on")).to_have_attribute("aria-required", "true")
     page.locator("#starts_on").fill("01/01/2027")
     page.locator("#ends_on").fill("31/01/2027")
-    customer_select = page.locator("#draft-customer")
-    first_customer = customer_select.locator("option:not([value=''])").first.get_attribute("value")
-    assert first_customer
-    customer_select.select_option(first_customer)
+    locked_customer = page.locator("#draft-customer-locked")
+    expect(locked_customer).to_be_visible()
+    expect(locked_customer).to_contain_text(hospital_name)
+    expect(page.locator("#draft-customer")).to_have_count(0)
+    expect(page.get_by_role("heading", name=re.compile(r"Buat Draf Periode Kontrak Baru"))).to_be_visible()
+    price_input = (
+        page.get_by_role("region", name="Form input harga draf periode")
+        .locator('input[type="text"][inputmode="decimal"]')
+        .first
+    )
+    price_input.fill("")
+    price_input.press_sequentially("90000.5")
+    expect(price_input).to_have_value("90.000,5")
+    price_input.fill("90000")
+    expect(price_input).to_have_value("90.000")
+    price_input.focus()
+    price_input.press("End")
+    price_input.press("Backspace")
+    expect(price_input).to_have_value("9.000")
+    price_input.fill("90000")
+    expect(price_input).to_have_value("90.000")
+    price_input.focus()
+    price_input.press("End")
+    page.keyboard.insert_text("0")
+    expect(price_input).to_have_value("900.000")
+    price_input.fill("90000,")
+    price_input.blur()
+    expect(price_input).to_have_value("90.000")
+    price_input.fill("")
+    expect(price_input).to_have_value("")
+    price_input.fill("0")
+    expect(price_input).to_have_value("0")
 
     secret_filename = "RAHASIA-KONTRAK-RS-2026.csv"
     file_input = page.locator('input[type="file"][accept*=".csv"]').first

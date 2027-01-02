@@ -211,7 +211,7 @@ export default function SupplyOrdersIndex({
                                     className="inline-flex min-h-8 min-w-8 items-center gap-1.5 rounded-full border border-outline bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                 >
                                     <Icon name="inbox" className="h-4 w-4" />
-                                    Buka Intake PO
+                                    Buka Pesanan (PO) Masuk
                                 </AppLink>
                                 {activeTab === 'timbang' ? (
                                     <AppLink

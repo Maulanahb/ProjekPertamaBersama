@@ -209,10 +209,23 @@ class MarginAnalyticsService
         $transactingCustomersCount = $orders->pluck('customer_id')->filter()->unique()->count();
 
         $needsReviewIntakes = OrderIntake::query()
-            ->with('customer:id,name')
-            ->where('status', 'needs_review')
-            ->when($scopeCustomerId !== null, fn ($query) => $query->where('customer_id', $scopeCustomerId))
-            ->get(['id', 'customer_id', 'external_po_number', 'nota_category', 'delivery_date', 'parsed_payload', 'created_at']);
+            ->leftJoin('customers as oi_c', static function (JoinClause $join): void {
+                $join->on('oi_c.id', '=', 'order_intakes.customer_id')
+                    ->whereNull('oi_c.deleted_at');
+            })
+            ->where('order_intakes.status', 'needs_review')
+            ->when($scopeCustomerId !== null, fn ($query) => $query->where('order_intakes.customer_id', $scopeCustomerId))
+            ->get([
+                'order_intakes.id',
+                'order_intakes.customer_id',
+                'order_intakes.external_po_number',
+                'order_intakes.nota_category',
+                'order_intakes.delivery_date',
+                'order_intakes.submitted_at',
+                'order_intakes.parsed_payload',
+                'order_intakes.created_at',
+                'oi_c.name as joined_customer_name',
+            ]);
 
         $queueEntries = $needsReviewIntakes->map(static function (OrderIntake $intake) use ($nowTz, $todayTz, $tz): array {
             $isNew = $intake->isNewIntakeToday($nowTz);
@@ -233,7 +246,7 @@ class MarginAnalyticsService
                     ?: $intake->external_po_number
                     ?: sprintf('PO-%06d', $intake->id),
                 'external_po_number' => $intake->external_po_number,
-                'customer_name' => $intake->customer?->name ?? '-',
+                'customer_name' => (string) ($intake->getAttribute('joined_customer_name') ?? '-'),
                 'nota_category' => $intake->nota_category,
                 'created_at' => $intake->created_at?->copy()->timezone($tz)->toIso8601String(),
                 'delivery_date' => $deliveryDate,
@@ -287,26 +300,45 @@ class MarginAnalyticsService
                 ->filter(static fn (MaterialReceiptDetail $detail): bool => $detail->unit_price !== null)
                 ->values()
             : collect();
-        $inPeriodReceiptIds = $includeProfit
-            ? $pricedPurchaseDetails
-                ->filter(fn (MaterialReceiptDetail $detail): bool => $this->detailEffectivePurchaseDate($detail) >= $start)
-                ->pluck('ingredient_id')
-            : collect();
-        $priorReceiptIds = $includeProfit
-            ? $pricedPurchaseDetails
-                ->filter(fn (MaterialReceiptDetail $detail): bool => $this->detailEffectivePurchaseDate($detail) < $start)
-                ->pluck('ingredient_id')
-            : collect();
+        $marketNotesUpToEnd = $includeProfit
+            ? $this->loadActiveMarketPriceNotesUpTo($end)
+            : [];
+
+        $latestActivityByIngredient = [];
+        if ($includeProfit) {
+            foreach ($pricedPurchaseDetails as $detail) {
+                $ingId = (int) $detail->ingredient_id;
+                if ($ingId <= 0) {
+                    continue;
+                }
+                $key = [
+                    $this->detailEffectivePurchaseDate($detail),
+                    $this->detailConfirmedAtIso($detail) ?? '',
+                    (int) $detail->id,
+                ];
+                if (! isset($latestActivityByIngredient[$ingId]) || $key > $latestActivityByIngredient[$ingId]) {
+                    $latestActivityByIngredient[$ingId] = $key;
+                }
+            }
+            foreach ($marketNotesUpToEnd as $ingId => $notes) {
+                $latestNote = $notes[array_key_last($notes)] ?? null;
+                if ($latestNote === null) {
+                    continue;
+                }
+                $key = [
+                    (string) $latestNote['date'],
+                    (string) $latestNote['recorded_at'],
+                    (int) $latestNote['id'],
+                ];
+                if (! isset($latestActivityByIngredient[$ingId]) || $key > $latestActivityByIngredient[$ingId]) {
+                    $latestActivityByIngredient[$ingId] = $key;
+                }
+            }
+            arsort($latestActivityByIngredient);
+        }
 
         $watchedIds = $includeProfit
-            ? $inPeriodReceiptIds
-                ->concat($priorReceiptIds)
-                ->filter()
-                ->map(static fn (mixed $id): int => (int) $id)
-                ->unique()
-                ->take(6)
-                ->values()
-                ->all()
+            ? array_slice(array_keys($latestActivityByIngredient), 0, 10)
             : [];
 
         $recentPriceLogRows = $includeProfit
@@ -337,6 +369,9 @@ class MarginAnalyticsService
         }
         foreach ($watchedIds as $watchedId) {
             $referencedIngredientIds[(int) $watchedId] = true;
+        }
+        foreach (array_keys($marketNotesUpToEnd) as $noteIngredientId) {
+            $referencedIngredientIds[(int) $noteIngredientId] = true;
         }
         foreach ($recentPriceLogRows as $logRow) {
             if ($logRow->ingredient_id !== null) {
@@ -459,6 +494,7 @@ class MarginAnalyticsService
                 $orders,
                 $purchaseReceiptDetails,
                 $allIngredients,
+                $marketNotesUpToEnd,
             )
             : null;
 
@@ -479,9 +515,11 @@ class MarginAnalyticsService
             'is_cost_complete' => $row['is_cost_complete'],
         ], $ownerReport['by_hospital']);
 
+        $watchedRank = array_flip($watchedIds);
         $watchedItems = $includeProfit
             ? $allIngredients
-                ->filter(static fn (Ingredient $i): bool => in_array($i->id, $watchedIds, true))
+                ->filter(static fn (Ingredient $i): bool => isset($watchedRank[$i->id]))
+                ->sortBy(static fn (Ingredient $i): int => $watchedRank[$i->id])
                 ->values()
             : collect();
 
@@ -491,6 +529,7 @@ class MarginAnalyticsService
                 $prices,
                 $pricedPurchaseDetails->groupBy('ingredient_id'),
                 $start,
+                $marketNotesUpToEnd,
             )
             : [];
 
@@ -917,6 +956,25 @@ class MarginAnalyticsService
         }
 
         return 'Pembelian Pasar Langsung';
+    }
+
+    private function isMarketNoteNewerThanReceipt(
+        string $noteDate,
+        ?string $noteRecordedAt,
+        ?string $latestReceiptDate,
+        ?string $latestReceiptConfirmedAt,
+    ): bool {
+        if ($latestReceiptDate === null || $noteDate > $latestReceiptDate) {
+            return true;
+        }
+        if ($noteDate < $latestReceiptDate) {
+            return false;
+        }
+        if ($noteRecordedAt === null || $noteRecordedAt === '' || $latestReceiptConfirmedAt === null || $latestReceiptConfirmedAt === '') {
+            return false;
+        }
+
+        return Carbon::parse($noteRecordedAt)->getTimestamp() > Carbon::parse($latestReceiptConfirmedAt)->getTimestamp();
     }
 
     private function detailConfirmedAtIso(MaterialReceiptDetail $detail): ?string
@@ -1933,6 +1991,7 @@ class MarginAnalyticsService
      * @param  Collection<int, SupplyOrder>  $orders
      * @param  Collection<int, MaterialReceiptDetail>  $confirmedReceiptDetails
      * @param  Collection<int, Ingredient>  $allIngredients
+     * @param  array<int, list<array{id: int, date: string, unit: string, price: float, recorded_at: string}>>  $marketNotesByIngredient
      * @return array<string, mixed>
      */
     private function buildPurchasePriceAnalytics(
@@ -1944,6 +2003,7 @@ class MarginAnalyticsService
         Collection $orders,
         Collection $confirmedReceiptDetails,
         Collection $allIngredients,
+        array $marketNotesByIngredient = [],
     ): array {
         $pricedDetailsByIngredient = [];
         foreach ($confirmedReceiptDetails as $detail) {
@@ -1965,6 +2025,7 @@ class MarginAnalyticsService
 
         $relevantIdSet = array_fill_keys(array_values(array_unique(array_merge(
             array_keys($pricedDetailsByIngredient),
+            array_keys($marketNotesByIngredient),
             $orderedIds,
             array_map('intval', array_keys($prices)),
         ))), true);
@@ -1982,22 +2043,71 @@ class MarginAnalyticsService
             $activeSellPrice = $this->extractSellPrice($sellRow);
             $activeSellUnit = $sellRow !== null && isset($sellRow['unit']) ? (string) $sellRow['unit'] : null;
             $targetUnit = $activeSellUnit ?: (string) $ingredient->unit;
+            $normTargetUnit = UnitNormalizer::normalize($targetUnit);
 
             /** @var list<MaterialReceiptDetail> $rawDetails */
             $rawDetails = $pricedDetailsByIngredient[$ingId] ?? [];
             $history = $this->summarizeIngredientPurchaseHistory($rawDetails, $targetUnit, $start, $end, $converter);
             $latestTx = $history['latest_tx'];
 
-            $refBuy = ($latestTx !== null && $latestTx['comparable'])
-                ? (float) ($latestTx['_norm_price'] ?? $latestTx['unit_price'])
-                : null;
-            $risk = $this->classifyPriceRisk(
-                $activeSellPrice,
-                $refBuy,
-                $history['has_raw_transactions'],
-                $latestTx === null || (bool) $latestTx['comparable'],
-                $history['same_day_order_ambiguous'],
-            );
+            $latestNote = null;
+            foreach (array_reverse($marketNotesByIngredient[$ingId] ?? []) as $note) {
+                $sameNoteUnit = UnitNormalizer::normalize($note['unit']) === $normTargetUnit;
+                $noteFactor = $sameNoteUnit ? 1.0 : $converter->convert(1.0, $note['unit'], $targetUnit);
+                if ($noteFactor === null || $noteFactor <= 0) {
+                    continue;
+                }
+                $latestNote = [
+                    'date' => $note['date'],
+                    'recorded_at' => $note['recorded_at'],
+                    'norm_price' => (float) $note['price'] / $noteFactor,
+                ];
+                break;
+            }
+
+            $latestReceiptConfirmedAt = $history['transactions'][0]['confirmed_at'] ?? null;
+            $useMarketNote = $latestNote !== null
+                && $this->isMarketNoteNewerThanReceipt(
+                    $latestNote['date'],
+                    $latestNote['recorded_at'],
+                    $history['latest_date'],
+                    $latestReceiptConfirmedAt,
+                );
+
+            if ($useMarketNote && $latestNote !== null) {
+                $latestBuyPrice = round($latestNote['norm_price'], 2);
+                $latestBuyDate = $latestNote['date'];
+                $priceSource = 'market_note';
+                $priceSourceLabel = 'Catatan pasar';
+                $sameDayAmbiguous = false;
+                $sameDayNote = null;
+                $risk = $this->classifyPriceRisk($activeSellPrice, $latestNote['norm_price'], true, true, false);
+                $latestReceiptId = null;
+                $latestReceiptNumber = null;
+                $latestSupplierName = null;
+                $latestReceiptUrl = null;
+            } else {
+                $refBuy = ($latestTx !== null && $latestTx['comparable'])
+                    ? (float) ($latestTx['_norm_price'] ?? $latestTx['unit_price'])
+                    : null;
+                $latestBuyPrice = $latestTx !== null ? ($latestTx['comparable'] ? $latestTx['normalized_unit_price'] : $latestTx['unit_price']) : null;
+                $latestBuyDate = $history['latest_date'];
+                $priceSource = $history['has_raw_transactions'] ? 'purchase_receipt' : 'none';
+                $priceSourceLabel = $history['has_raw_transactions'] ? 'Harga beli nota' : null;
+                $sameDayAmbiguous = $history['same_day_order_ambiguous'];
+                $sameDayNote = $history['same_day_order_note'];
+                $risk = $this->classifyPriceRisk(
+                    $activeSellPrice,
+                    $refBuy,
+                    $history['has_raw_transactions'],
+                    $latestTx === null || (bool) $latestTx['comparable'],
+                    $sameDayAmbiguous,
+                );
+                $latestReceiptId = $latestTx['receipt_id'] ?? null;
+                $latestReceiptNumber = $latestTx['receipt_number'] ?? null;
+                $latestSupplierName = $latestTx['supplier_name'] ?? null;
+                $latestReceiptUrl = $latestTx['receipt_url'] ?? null;
+            }
 
             $analyticsItems[] = [
                 'ingredient_id' => $ingId,
@@ -2006,19 +2116,21 @@ class MarginAnalyticsService
                 'active_sell_price' => $activeSellPrice,
                 'active_sell_unit' => $activeSellUnit,
                 'active_price_period_label' => $activeSellPrice !== null ? $activePricePeriodLabel : null,
-                'latest_buy_price' => $latestTx !== null ? ($latestTx['comparable'] ? $latestTx['normalized_unit_price'] : $latestTx['unit_price']) : null,
-                'latest_buy_date' => $history['latest_date'],
-                'latest_receipt_id' => $latestTx['receipt_id'] ?? null,
-                'latest_receipt_number' => $latestTx['receipt_number'] ?? null,
-                'latest_supplier_name' => $latestTx['supplier_name'] ?? null,
-                'latest_receipt_url' => $latestTx['receipt_url'] ?? null,
+                'latest_buy_price' => $latestBuyPrice,
+                'latest_buy_date' => $latestBuyDate,
+                'price_source' => $priceSource,
+                'price_source_label' => $priceSourceLabel,
+                'latest_receipt_id' => $latestReceiptId,
+                'latest_receipt_number' => $latestReceiptNumber,
+                'latest_supplier_name' => $latestSupplierName,
+                'latest_receipt_url' => $latestReceiptUrl,
                 'min_buy_price' => $history['min_buy_price'],
                 'max_buy_price' => $history['max_buy_price'],
                 'weighted_avg_buy_price' => $history['weighted_avg_buy_price'],
                 'period_transaction_count' => $history['period_transaction_count'],
                 'total_transaction_count' => $history['total_transaction_count'],
-                'same_day_order_ambiguous' => $history['same_day_order_ambiguous'],
-                'same_day_order_note' => $history['same_day_order_note'],
+                'same_day_order_ambiguous' => $sameDayAmbiguous,
+                'same_day_order_note' => $sameDayNote,
                 'spread_rp' => $risk['spread_rp'],
                 'risk_margin_pct' => $risk['risk_margin_pct'],
                 'indicator_code' => $risk['code'],
@@ -2029,6 +2141,11 @@ class MarginAnalyticsService
         }
 
         usort($analyticsItems, static function (array $a, array $b): int {
+            $dateCmp = strcmp((string) ($b['latest_buy_date'] ?? ''), (string) ($a['latest_buy_date'] ?? ''));
+            if ($dateCmp !== 0) {
+                return $dateCmp;
+            }
+
             $cmp = (self::RISK_ORDER[$a['indicator_code']] ?? 99) <=> (self::RISK_ORDER[$b['indicator_code']] ?? 99);
             if ($cmp !== 0) {
                 return $cmp;
@@ -2042,6 +2159,48 @@ class MarginAnalyticsService
             'active_price_period_label' => $activePricePeriodLabel,
             'items' => $analyticsItems,
         ];
+    }
+
+    /**
+     * Muat catatan harga pasar aktif (versi koreksi terbaru per bahan+tanggal+satuan) hingga tanggal akhir.
+     *
+     * @return array<int, list<array{id: int, date: string, unit: string, price: float, recorded_at: string}>>
+     */
+    private function loadActiveMarketPriceNotesUpTo(string $end): array
+    {
+        $rows = MarketPriceNote::query()
+            ->whereDate('date', '<=', $end)
+            ->orderByDesc('date')
+            ->orderByDesc('id')
+            ->get(['id', 'ingredient_id', 'unit', 'date', 'price', 'recorded_at']);
+
+        $activeByIngredient = [];
+        $seenSlots = [];
+
+        foreach ($rows as $row) {
+            $ingId = (int) $row->ingredient_id;
+            $date = Carbon::parse((string) $row->date)->toDateString();
+            $normUnit = UnitNormalizer::normalize((string) $row->unit);
+            $slotKey = "{$ingId}|{$date}|{$normUnit}";
+            if (isset($seenSlots[$slotKey])) {
+                continue;
+            }
+            $seenSlots[$slotKey] = true;
+            $activeByIngredient[$ingId][] = [
+                'id' => (int) $row->id,
+                'date' => $date,
+                'unit' => (string) $row->unit,
+                'price' => round((float) $row->price, 2),
+                'recorded_at' => $row->recorded_at?->toIso8601String() ?? '',
+            ];
+        }
+
+        foreach ($activeByIngredient as &$notes) {
+            usort($notes, static fn (array $a, array $b): int => [$a['date'], $a['id']] <=> [$b['date'], $b['id']]);
+        }
+        unset($notes);
+
+        return $activeByIngredient;
     }
 
     /**
@@ -2308,6 +2467,7 @@ class MarginAnalyticsService
      * @param  list<Ingredient>  $watchedItems
      * @param  array<int|string, array{name?: string, unit?: string, price?: float|int|string|null}>  $prices
      * @param  Collection<int, Collection<int, MaterialReceiptDetail>>  $receiptDetailsByIngredient
+     * @param  array<int, list<array{id: int, date: string, unit: string, price: float, recorded_at: string}>>  $marketNotesByIngredient
      * @return list<array<string, mixed>>
      */
     private function buildMarketTrendAnalytics(
@@ -2315,6 +2475,7 @@ class MarginAnalyticsService
         array $prices,
         Collection $receiptDetailsByIngredient,
         string $start,
+        array $marketNotesByIngredient = [],
     ): array {
         if ($watchedItems === []) {
             return [];
@@ -2360,7 +2521,9 @@ class MarginAnalyticsService
             }
             usort($entries, static fn (array $a, array $b): int => [$a['date'], $a['confirmed_at'], $a['id']] <=> [$b['date'], $b['confirmed_at'], $b['id']]);
 
-            $latestReceiptDate = $entries[array_key_last($entries)]['date'] ?? null;
+            $latestReceiptEntry = $entries[array_key_last($entries)] ?? null;
+            $latestReceiptDate = $latestReceiptEntry['date'] ?? null;
+            $latestReceiptConfirmedAt = $latestReceiptEntry['confirmed_at'] ?? null;
             $ambiguousDates = [];
             $priceSource = 'none';
             $priceSourceLabel = 'Belum ada sumber harga';
@@ -2403,6 +2566,50 @@ class MarginAnalyticsService
             $lastPoint = $points[array_key_last($points)] ?? null;
             $ambiguous = isset($ambiguousDates[$latestReceiptDate]) && $priceSource === 'purchase_receipt';
             $latestBuy = $ambiguous ? null : ($entries[array_key_last($entries)]['buy_price'] ?? null);
+
+            $newerNotePoints = [];
+            foreach ($marketNotesByIngredient[$ing->id] ?? [] as $note) {
+                if (! $this->isMarketNoteNewerThanReceipt($note['date'], $note['recorded_at'], $latestReceiptDate, $latestReceiptConfirmedAt)) {
+                    continue;
+                }
+                $sameNoteUnit = UnitNormalizer::normalize($note['unit']) === $normIngUnit;
+                $noteFactor = $sameNoteUnit ? 1.0 : $converter->convert(1.0, $note['unit'], (string) $ing->unit);
+                if ($noteFactor === null || $noteFactor <= 0) {
+                    continue;
+                }
+                $newerNotePoints[] = [
+                    'date' => $note['date'],
+                    'buy_price' => (float) $note['price'] / $noteFactor,
+                ];
+            }
+
+            if ($newerNotePoints !== []) {
+                foreach ($newerNotePoints as $index => $notePoint) {
+                    $prior = $notePoint['date'] < $start;
+                    if ($prior && $points === [] && ($newerNotePoints[$index + 1]['date'] ?? $start) < $start) {
+                        continue;
+                    }
+                    if ($points === []) {
+                        $startBuy = $notePoint['buy_price'];
+                    }
+                    $points[] = [
+                        'label' => $formatLabel(Carbon::createFromFormat('!Y-m-d', $notePoint['date'])),
+                        'date' => $notePoint['date'],
+                        'buy_price' => round($notePoint['buy_price'], 2),
+                        'contract_price' => $displayContract,
+                        'source' => 'market_note',
+                        'source_label' => 'Catatan pasar',
+                        'receipt_number' => null,
+                        'is_carry_over' => $prior,
+                    ];
+                }
+                $lastPoint = $points[array_key_last($points)] ?? null;
+                $lastNote = $newerNotePoints[array_key_last($newerNotePoints)];
+                $priceSource = 'market_note';
+                $priceSourceLabel = 'Catatan pasar';
+                $latestBuy = $lastNote['buy_price'];
+                $ambiguous = false;
+            }
 
             $buyChangePct = $startBuy > 0 && $latestBuy !== null ? round((($latestBuy - $startBuy) / $startBuy) * 100, 1) : null;
             $risk = $this->classifyPriceRisk($comparable ? $chartContract : $contractPrice, $latestBuy, $latestBuy !== null, $comparable, $ambiguous);

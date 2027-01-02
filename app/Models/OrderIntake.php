@@ -36,6 +36,7 @@ class OrderIntake extends Model
         'parsed_payload',
         'review_draft',
         'status',
+        'submitted_at',
         'review_version',
         'supply_order_id',
         'notes',
@@ -70,6 +71,7 @@ class OrderIntake extends Model
             'review_draft' => 'array',
             'reviewed_at' => 'datetime',
             'approved_at' => 'datetime',
+            'submitted_at' => 'datetime',
             'review_version' => 'integer',
         ];
     }
@@ -158,6 +160,10 @@ class OrderIntake extends Model
     {
         $tz = (string) config('app.timezone', 'Asia/Jakarta');
         $todayIso = ($today ?? now($tz))->copy()->timezone($tz)->toDateString();
+        if ($this->submitted_at !== null) {
+            return $this->submitted_at->copy()->timezone($tz)->toDateString() === $todayIso;
+        }
+
         $rawSubmittedAt = is_array($this->parsed_payload) ? ($this->parsed_payload['submitted_at'] ?? null) : null;
 
         return (self::submissionTime($rawSubmittedAt)?->toDateString() ?? $this->inputDate()) === $todayIso;

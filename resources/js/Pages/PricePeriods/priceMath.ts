@@ -280,3 +280,309 @@ export function parseIndonesianPrice(raw: string): { value: number | null; error
 
     return { value: Number(value.toFixed(2)), error: null };
 }
+
+export interface FormatRupiahInputOptions {
+    preserveDecimalZeros?: boolean;
+}
+
+export interface RupiahInputChangeResult {
+    display: string;
+    normalized: string;
+    caret: number;
+}
+
+function isIndonesianThousandsGroup(cleaned: string): boolean {
+    return /^[1-9]\d{0,2}(?:\.\d{3})+$/.test(cleaned);
+}
+
+function findDecimalDotIndex(text: string): number {
+    const cleaned = text
+        .trim()
+        .replace(/^rp\.?\s*/i, '')
+        .replace(/[^\d.,]/g, '');
+    if (!cleaned || cleaned.includes(',')) {
+        return -1;
+    }
+    const dotCount = (cleaned.match(/\./g) ?? []).length;
+    if (dotCount === 1 && !isIndonesianThousandsGroup(cleaned)) {
+        return text.lastIndexOf('.');
+    }
+    return -1;
+}
+
+function parseRupiahInputParts(raw: string): {
+    intDigits: string;
+    decDigits: string;
+    hasDecimalSeparator: boolean;
+} | null {
+    const cleaned = raw
+        .trim()
+        .replace(/^rp\.?\s*/i, '')
+        .replace(/[^\d.,]/g, '');
+    if (!cleaned || !/\d/.test(cleaned)) {
+        return null;
+    }
+
+    let rawInt = '';
+    let rawDec = '';
+    let hasDecimalSeparator = false;
+
+    if (cleaned.includes(',')) {
+        hasDecimalSeparator = true;
+        const commaIndex = cleaned.indexOf(',');
+        rawInt = cleaned.slice(0, commaIndex).replace(/\D/g, '');
+        rawDec = cleaned.slice(commaIndex + 1).replace(/\D/g, '').slice(0, 2);
+    } else if (cleaned.includes('.')) {
+        const dotCount = (cleaned.match(/\./g) ?? []).length;
+        const isDotDecimal = dotCount === 1 && !isIndonesianThousandsGroup(cleaned);
+        if (isDotDecimal) {
+            hasDecimalSeparator = true;
+            const dotIndex = cleaned.indexOf('.');
+            rawInt = cleaned.slice(0, dotIndex).replace(/\D/g, '');
+            rawDec = cleaned.slice(dotIndex + 1).replace(/\D/g, '').slice(0, 2);
+        } else {
+            rawInt = cleaned.replace(/\D/g, '');
+        }
+    } else {
+        rawInt = cleaned.replace(/\D/g, '');
+    }
+
+    const intDigits = rawInt.replace(/^0+(?=\d)/, '') || '0';
+    return { intDigits, decDigits: rawDec, hasDecimalSeparator };
+}
+
+/**
+ * Format ketikan atau nilai numerik harga menjadi tampilan Rupiah Indonesia dengan titik ribuan.
+ * Nol desimal penuh (mis. ".00" atau ",00") dipangkas kecuali preserveDecimalZeros aktif.
+ */
+export function formatRupiahInputLive(
+    raw: string,
+    options?: FormatRupiahInputOptions,
+): string {
+    const parts = parseRupiahInputParts(raw);
+    if (!parts) {
+        return '';
+    }
+
+    const grouped = parts.intDigits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    if (!parts.hasDecimalSeparator) {
+        return grouped;
+    }
+
+    if (parts.decDigits === '') {
+        return `${grouped},`;
+    }
+
+    if (!options?.preserveDecimalZeros && /^0+$/.test(parts.decDigits)) {
+        return grouped;
+    }
+
+    return `${grouped},${parts.decDigits}`;
+}
+
+/**
+ * Normalisasi tampilan harga berformat Indonesia menjadi string numerik bersih untuk payload Laravel.
+ */
+export function normalizeRupiahInputValue(displayOrRaw: string): string {
+    const parts = parseRupiahInputParts(displayOrRaw);
+    if (!parts) {
+        return '';
+    }
+
+    const trimmedDec = parts.decDigits.replace(/0+$/, '');
+    return trimmedDec ? `${parts.intDigits}.${trimmedDec}` : parts.intDigits;
+}
+
+/**
+ * Hitung karakter signifikan (digit, koma desimal, atau titik desimal tunggal) sebelum endIndex.
+ */
+export function countSignificantInputChars(text: string, endIndex: number): number {
+    const decimalDotIndex = findDecimalDotIndex(text);
+    const limit = Math.min(Math.max(0, endIndex), text.length);
+    let count = 0;
+    for (let i = 0; i < limit; i++) {
+        const ch = text[i];
+        if ((ch >= '0' && ch <= '9') || ch === ',' || i === decimalDotIndex) {
+            count += 1;
+        }
+    }
+    return count;
+}
+
+/**
+ * Cari indeks kursor pada string terformat setelah targetCount karakter signifikan.
+ */
+export function caretIndexForSignificantCount(formatted: string, targetCount: number): number {
+    if (targetCount <= 0) {
+        return 0;
+    }
+
+    let seen = 0;
+    for (let i = 0; i < formatted.length; i++) {
+        const ch = formatted[i];
+        if ((ch >= '0' && ch <= '9') || ch === ',') {
+            seen += 1;
+            if (seen === targetCount) {
+                return i + 1;
+            }
+        }
+    }
+    return formatted.length;
+}
+
+export interface RupiahInputSelectionRange {
+    start: number;
+    end: number;
+}
+
+/**
+ * Proses satu event perubahan input Rupiah terhadap display sebelumnya agar titik ribuan
+ * hasil generate tidak pernah diperlakukan sebagai titik desimal saat tempel/edit parsial.
+ */
+export function applyRupiahInputChange(
+    previousDisplay: string,
+    nextRaw: string,
+    selectionEnd: number,
+    inputType = '',
+    data: string | null = null,
+    preEditRange?: RupiahInputSelectionRange | null,
+): RupiahInputChangeResult {
+    const safeSelectionEnd = Math.min(Math.max(0, selectionEnd), nextRaw.length);
+    const isDeletion =
+        inputType === 'deleteContentBackward' ||
+        inputType === 'deleteContentForward' ||
+        inputType === 'deleteByCut';
+    const isTextInsert =
+        inputType === 'insertText' || inputType === 'insertCompositionText';
+    const isSingleTyping =
+        inputType === 'insertText' &&
+        typeof data === 'string' &&
+        data.length === 1 &&
+        data !== '.' &&
+        data !== ',';
+    const preserveDecimalZeros =
+        isDeletion ||
+        isSingleTyping ||
+        (isTextInsert && (data === '.' || data === ','));
+
+    if (!previousDisplay) {
+        const display = formatRupiahInputLive(nextRaw, { preserveDecimalZeros });
+        const significantBefore = countSignificantInputChars(nextRaw, safeSelectionEnd);
+        return {
+            display,
+            normalized: normalizeRupiahInputValue(display),
+            caret: caretIndexForSignificantCount(display, significantBefore),
+        };
+    }
+
+    let prefixLen = 0;
+    let suffixLen = 0;
+    const validPreEditRange =
+        preEditRange &&
+        preEditRange.start >= 0 &&
+        preEditRange.end <= previousDisplay.length &&
+        preEditRange.start <= preEditRange.end &&
+        nextRaw.length >= preEditRange.start + (previousDisplay.length - preEditRange.end) &&
+        nextRaw.slice(0, preEditRange.start) === previousDisplay.slice(0, preEditRange.start) &&
+        nextRaw.slice(nextRaw.length - (previousDisplay.length - preEditRange.end)) ===
+            previousDisplay.slice(preEditRange.end);
+
+    if (validPreEditRange && preEditRange) {
+        prefixLen = preEditRange.start;
+        suffixLen = previousDisplay.length - preEditRange.end;
+    } else {
+        const maxPrefix = Math.min(previousDisplay.length, nextRaw.length, safeSelectionEnd);
+        while (prefixLen < maxPrefix && previousDisplay[prefixLen] === nextRaw[prefixLen]) {
+            prefixLen += 1;
+        }
+        const maxSuffix = Math.min(
+            previousDisplay.length - prefixLen,
+            nextRaw.length - prefixLen,
+            nextRaw.length - safeSelectionEnd,
+        );
+        while (
+            suffixLen < maxSuffix &&
+            previousDisplay[previousDisplay.length - 1 - suffixLen] ===
+                nextRaw[nextRaw.length - 1 - suffixLen]
+        ) {
+            suffixLen += 1;
+        }
+    }
+
+    const unchangedPrefix = previousDisplay.slice(0, prefixLen);
+    const unchangedSuffix = suffixLen > 0 ? previousDisplay.slice(previousDisplay.length - suffixLen) : '';
+    const inserted = nextRaw.slice(prefixLen, nextRaw.length - suffixLen);
+
+    if (!unchangedPrefix && !unchangedSuffix) {
+        const display = formatRupiahInputLive(nextRaw, { preserveDecimalZeros });
+        const significantBefore = countSignificantInputChars(nextRaw, safeSelectionEnd);
+        return {
+            display,
+            normalized: normalizeRupiahInputValue(display),
+            caret: caretIndexForSignificantCount(display, significantBefore),
+        };
+    }
+
+    const prefixDigitsAndComma = unchangedPrefix.replace(/\./g, '');
+    const suffixDigitsAndComma = unchangedSuffix.replace(/\./g, '');
+    const hasExistingComma =
+        prefixDigitsAndComma.includes(',') || suffixDigitsAndComma.includes(',');
+
+    const insertedClean = inserted.replace(/[^\d.,]/g, '');
+    let insertedPrepared = insertedClean;
+    let insertedCaretSource = inserted;
+
+    if (hasExistingComma) {
+        insertedPrepared = insertedClean.replace(/[.,]/g, '');
+        insertedCaretSource = inserted.replace(/[.,]/g, '');
+    } else if (insertedClean.includes(',')) {
+        insertedPrepared = insertedClean.replace(/\./g, '');
+        insertedCaretSource = inserted.replace(/\./g, '');
+    } else if (insertedClean.includes('.')) {
+        const dotCount = (insertedClean.match(/\./g) ?? []).length;
+        const isDecimalDotInsert =
+            dotCount === 1 &&
+            (insertedClean === '.' || !isIndonesianThousandsGroup(insertedClean));
+        if (isDecimalDotInsert) {
+            insertedPrepared = insertedClean.replace('.', ',');
+            insertedCaretSource = inserted.replace('.', ',');
+        } else {
+            insertedPrepared = insertedClean.replace(/\./g, '');
+            insertedCaretSource = inserted.replace(/\./g, '');
+        }
+    }
+
+    const combined = `${prefixDigitsAndComma}${insertedPrepared}${suffixDigitsAndComma}`;
+    const display = formatRupiahInputLive(combined, { preserveDecimalZeros });
+
+    let significantBefore: number;
+    if (safeSelectionEnd <= prefixLen) {
+        const dotsBefore = unchangedPrefix.slice(0, safeSelectionEnd).match(/\./g)?.length ?? 0;
+        significantBefore = countSignificantInputChars(
+            prefixDigitsAndComma,
+            safeSelectionEnd - dotsBefore,
+        );
+    } else if (safeSelectionEnd >= nextRaw.length - suffixLen) {
+        const suffixOffset = safeSelectionEnd - (nextRaw.length - suffixLen);
+        const dotsBefore = unchangedSuffix.slice(0, suffixOffset).match(/\./g)?.length ?? 0;
+        significantBefore =
+            countSignificantInputChars(prefixDigitsAndComma, prefixDigitsAndComma.length) +
+            countSignificantInputChars(insertedCaretSource, insertedCaretSource.length) +
+            countSignificantInputChars(suffixDigitsAndComma, suffixOffset - dotsBefore);
+    } else {
+        const insertedOffset = safeSelectionEnd - prefixLen;
+        const adjustedInsertedOffset =
+            insertedCaretSource.length === inserted.length
+                ? insertedOffset
+                : insertedOffset - (inserted.slice(0, insertedOffset).match(/[.,]/g)?.length ?? 0);
+        significantBefore =
+            countSignificantInputChars(prefixDigitsAndComma, prefixDigitsAndComma.length) +
+            countSignificantInputChars(insertedCaretSource, adjustedInsertedOffset);
+    }
+
+    return {
+        display,
+        normalized: normalizeRupiahInputValue(display),
+        caret: caretIndexForSignificantCount(display, significantBefore),
+    };
+}

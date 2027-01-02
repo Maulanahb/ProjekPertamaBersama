@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\CustomerPortal;
 
+use App\Enums\UserRole;
+use App\Enums\UserStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\LookupController;
 use App\Http\Controllers\MonthlyInvoiceController;
@@ -12,6 +14,7 @@ use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
+use App\Notifications\WorkflowHandoffNotification;
 use App\Services\PtMas\ActionQueueService;
 use App\Services\PtMas\OrderIntakeParserService;
 use App\Services\PtMas\OrderItemMatcherService;
@@ -25,6 +28,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -912,7 +916,9 @@ class PortalController extends Controller
             ? Ingredient::query()->whereIn('id', $ids)->get()->keyBy('id')
             : collect();
 
-        $result = DB::transaction(function () use ($customer, $orderIntake, $validated, $ingredients): array {
+        $actorName = (string) ($request->user()?->name ?? $customer->name);
+
+        $result = DB::transaction(function () use ($customer, $orderIntake, $validated, $ingredients, $actorName): array {
             /** @var OrderIntake $locked */
             $locked = OrderIntake::query()->lockForUpdate()->findOrFail($orderIntake->id);
             if ((int) $locked->customer_id !== (int) $customer->id) {
@@ -992,13 +998,14 @@ class PortalController extends Controller
                     ->where('external_po_number', $externalPo)
                     ->exists());
 
+            $submittedAt = now((string) config('app.timezone', 'Asia/Jakarta'));
             $parsedPayload = (array) ($locked->parsed_payload ?? []);
             $parsedPayload['external_po_number'] = $externalPo;
             $parsedPayload['delivery_date'] = Carbon::parse($validated['delivery_date'])->toDateString();
             $parsedPayload['original_items'] ??= $parsedPayload['items'] ?? [];
             $parsedPayload['input_date'] ??= $locked->inputDate();
             $parsedPayload['order_date'] = $effectiveOrderDate;
-            $parsedPayload['submitted_at'] = now((string) config('app.timezone', 'Asia/Jakarta'))->toIso8601String();
+            $parsedPayload['submitted_at'] = $submittedAt->toIso8601String();
             $parsedPayload['items'] = $verifiedParsedItems;
             $parsedPayload['verified_items'] = $verifiedMatchedItems;
 
@@ -1012,7 +1019,41 @@ class PortalController extends Controller
                 'is_duplicate' => $isDuplicate,
                 'parsed_payload' => $parsedPayload,
                 'status' => 'needs_review',
+                'submitted_at' => $submittedAt,
             ]);
+
+            $poLabel = ($parsedPayload['po_number'] ?? null) ?: ($externalPo ?: sprintf('PO-%06d', $locked->id));
+            $refSuffix = ($externalPo !== null && $externalPo !== '' && $externalPo !== $poLabel) ? " (Ref. {$externalPo})" : '';
+            $deliveryDateLabel = Carbon::parse($validated['delivery_date'])->locale('id')->translatedFormat('d M Y');
+            $itemsCount = count($verifiedParsedItems);
+            $intakeId = (int) $locked->id;
+            $customerId = (int) $customer->id;
+            $customerName = (string) $customer->name;
+            $targetUrl = route('order-intakes.review', $intakeId, false);
+
+            DB::afterCommit(static function () use ($customerId, $customerName, $poLabel, $refSuffix, $deliveryDateLabel, $itemsCount, $isDuplicate, $actorName, $targetUrl): void {
+                $recipients = User::query()
+                    ->notArchived()
+                    ->whereIn('role', [UserRole::SuperAdmin->value, UserRole::Admin->value])
+                    ->where('status', UserStatus::Aktif->value)
+                    ->get();
+
+                if ($recipients->isEmpty()) {
+                    return;
+                }
+
+                $duplicateNote = $isDuplicate ? ' (indikasi duplikat)' : '';
+
+                Notification::send($recipients, new WorkflowHandoffNotification([
+                    'kind' => 'customer_po_submitted',
+                    'title' => "Pesanan (PO) Masuk baru dari {$customerName}",
+                    'message' => "PO {$poLabel}{$refSuffix}{$duplicateNote} · kirim {$deliveryDateLabel} · {$itemsCount} baris barang menunggu tinjauan Admin.",
+                    'url' => $targetUrl,
+                    'customer_id' => $customerId,
+                    'order_number' => $poLabel,
+                    'actor_name' => $actorName,
+                ]));
+            });
 
             return ['submitted' => true, 'is_duplicate' => $isDuplicate];
         });

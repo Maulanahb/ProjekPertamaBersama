@@ -202,7 +202,7 @@ export default function Show({ customer, activePricePeriod = null, contractPrice
                                 )}
                             </div>
                             <p className="mt-1 text-xs text-muted">
-                                Harga jual kontrak khusus untuk rumah sakit ini (otomatis dipakai saat Intake PO &amp; Nota).
+                                Harga jual kontrak khusus untuk rumah sakit ini (otomatis dipakai saat Pesanan (PO) Masuk &amp; Nota).
                             </p>
                         </div>
 

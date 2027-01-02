@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
-import { DateInput, FORM_INPUT_CLASS } from '@/Components/Forms/FormInputs';
+import { DateInput, FORM_INPUT_CLASS, RupiahInput } from '@/Components/Forms/FormInputs';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
+import Combobox from '@/Components/Ui/Combobox';
 import {
     Dialog,
     DialogContent,
@@ -102,6 +103,16 @@ export default function MarketNoteDialog({
     const selectedCatalogItem = useMemo(
         () => catalog.find((c) => String(c.id) === ingredientId) ?? null,
         [catalog, ingredientId],
+    );
+
+    const ingredientOptions = useMemo(
+        () =>
+            catalog.map((item) => ({
+                value: String(item.id),
+                label: `${item.name} (${item.unit})`,
+                keywords: `${item.name} ${item.unit} #${item.id}`,
+            })),
+        [catalog],
     );
 
     const activeUnit = previousNote?.unit || selectedCatalogItem?.unit || '';
@@ -388,27 +399,23 @@ export default function MarketNoteDialog({
                                 <span aria-hidden="true" className="text-danger-text">*</span>
                                 <span className="sr-only"> (wajib diisi)</span>
                             </label>
-                            <select
+                            <Combobox
                                 id={ingredientSelectId}
                                 required
                                 disabled={isCorrection || submitting}
-                                className={`${FORM_INPUT_CLASS} h-[34px] py-1 text-xs`}
                                 value={ingredientId}
-                                onChange={(e) => {
-                                    setIngredientId(e.target.value);
+                                options={ingredientOptions}
+                                placeholder="Ketik nama bahan..."
+                                emptyText="Bahan tidak ditemukan."
+                                className="h-[34px] rounded-input px-3 py-1 text-xs"
+                                onValueChange={(nextValue) => {
+                                    setIngredientId(nextValue);
                                     setTouched((prev) => ({ ...prev, ingredient_id: true }));
                                     setFieldErrors((prev) => ({ ...prev, ingredient_id: '' }));
                                 }}
                                 aria-invalid={Boolean(getVisibleError('ingredient_id'))}
                                 aria-describedby={getVisibleError('ingredient_id') ? ingErrId : undefined}
-                            >
-                                <option value="">Pilih bahan...</option>
-                                {catalog.map((item) => (
-                                    <option key={item.id} value={String(item.id)}>
-                                        {`${item.name} (${item.unit})`}
-                                    </option>
-                                ))}
-                            </select>
+                            />
                             {getVisibleError('ingredient_id') && (
                                 <p id={ingErrId} className="mt-1 text-[11px] text-danger-text">
                                     {getVisibleError('ingredient_id')}
@@ -424,19 +431,16 @@ export default function MarketNoteDialog({
                                 <span aria-hidden="true" className="text-danger-text">*</span>
                                 <span className="sr-only"> (wajib diisi)</span>
                             </label>
-                            <input
+                            <RupiahInput
                                 id={priceInputId}
-                                type="text"
-                                inputMode="decimal"
-                                autoComplete="off"
                                 required
                                 autoFocus
                                 disabled={submitting}
-                                placeholder="Contoh: 29500 atau 29.500"
-                                className={`${FORM_INPUT_CLASS} text-right tabular-nums`}
+                                placeholder="Contoh: 29.500"
+                                className="text-right tabular-nums"
                                 value={priceText}
-                                onChange={(e) => {
-                                    setPriceText(e.target.value);
+                                onValueChange={(nextRaw) => {
+                                    setPriceText(nextRaw);
                                     setFieldErrors((prev) => ({ ...prev, price: '' }));
                                 }}
                                 onBlur={() => setTouched((prev) => ({ ...prev, price: true }))}

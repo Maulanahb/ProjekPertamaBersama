@@ -22,8 +22,8 @@ def test_super_admin_sidebar_consolidated_with_divider_and_stock_mode(page: Page
         expect(menu.get_by_text(absent, exact=True)).to_have_count(0)
 
     for required in (
-        "Beranda & Margin",
-        "Pesanan RS",
+        "Margin & Analitik",
+        "Pesanan (PO) Masuk",
         "Belanja & Packing",
         "Riwayat Transaksi",
         "Harga Beli",
@@ -76,24 +76,26 @@ def test_owner_opens_daily_prices_from_shopping_list(page: Page, login_as):
     target.fill("15")
     use_suggestion = page.get_by_role("button", name="Pakai saran", exact=True)
     expect(use_suggestion).to_be_enabled()
-    expect(price).to_have_value("46000")
+    expect(price).to_have_value("46.000")
     use_suggestion.click()
-    expect(price).not_to_have_value("46000")
+    expect(price).not_to_have_value("46.000")
     price_at_15 = price.input_value()
-    assert price_at_15.isdigit()
+    price_at_15_digits = price_at_15.replace(".", "")
+    assert price_at_15_digits.isdigit()
     target.fill("20")
     use_suggestion.click()
     expect(price).not_to_have_value(price_at_15)
     price_at_20 = price.input_value()
-    assert price_at_20.isdigit() and int(price_at_20) > int(price_at_15)
+    price_at_20_digits = price_at_20.replace(".", "")
+    assert price_at_20_digits.isdigit() and int(price_at_20_digits) > int(price_at_15_digits)
     undo_btn = page.get_by_role("button", name="Urungkan", exact=True).last
     undo_btn.click()
     expect(price).to_have_value(price_at_15)
     undo_btn.click()
-    expect(price).to_have_value("46000")
+    expect(price).to_have_value("46.000")
     page.locator("#ref_end").clear()
     expect(use_suggestion).to_be_disabled()
-    expect(price).to_have_value("46000")
+    expect(price).to_have_value("46.000")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
@@ -122,7 +124,7 @@ def test_owner_corrects_daily_market_note_and_reviews_history(page: Page, login_
     dialog.get_by_role("button", name="Batal", exact=True).click()
     page.get_by_role("navigation", name="Menu modul").get_by_role("link", name="Harga Jual").click()
     page.wait_for_url(re.compile(r"/admin/price-periods(?:\?|$)"))
-    page.get_by_role("button", name="Buat Periode Harga", exact=True).click()
+    page.get_by_role("button", name=re.compile(r"^Buat Periode (Baru|Kontrak)$")).first.click()
     year = date.today().year + 2
     page.locator("#starts_on").fill(f"01/01/{year}")
     page.locator("#ends_on").fill(f"31/01/{year}")

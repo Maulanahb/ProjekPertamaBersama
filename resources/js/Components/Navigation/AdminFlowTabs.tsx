@@ -45,7 +45,7 @@ export function buildFlowTabs(
     const items: Array<Omit<FlowTabItem, 'step'>> = [
         {
             key: 'po_masuk',
-            label: 'Pesanan RS',
+            label: 'Pesanan (PO) Masuk',
             href: poHref,
             routeName: 'order-intakes.index',
             scopeTitle: 'Semua PO yang perlu ditinjau',

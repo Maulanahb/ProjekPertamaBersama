@@ -4,13 +4,19 @@ namespace Tests\Feature;
 
 use App\Enums\PurchaseOrderStatus;
 use App\Enums\UserRole;
+use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\MaterialReceipt;
 use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderDetail;
 use App\Models\Supplier;
+use App\Models\SupplyOrder;
+use App\Models\SupplyOrderItem;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
@@ -451,6 +457,215 @@ class MaterialReceiptTest extends TestCase
                 ->where('transactions.data.0.source.sub', 'Pembelian Pasar Langsung')
                 ->where('transactions.data.0.source.href', route('material-receipts.show', $receipt))
                 ->where('transactions.data.0.balance_after', 5)
+            );
+    }
+
+    public function test_gudang_can_interpret_receipt_with_prices_and_view_own_direct_receipt_evidence(): void
+    {
+        Storage::fake('local');
+
+        $this->actingAs($this->gudang)
+            ->postJson(route('material-receipts.interpret'), ['raw_text' => 'Ayam 5 kg @Rp36.000/kg'])
+            ->assertOk()
+            ->assertJsonPath('items.0.price', 36000);
+
+        $evidenceFile = UploadedFile::fake()->image('nota-gudang.jpg');
+        $this->actingAs($this->gudang)
+            ->post(route('material-receipts.store'), [
+                'purchase_order_id' => null,
+                'receipt_date' => now()->format('Y-m-d'),
+                'evidence' => $evidenceFile,
+                'items' => [[
+                    'ingredient_id' => $this->ingredient->id,
+                    'bought' => 5,
+                    'good_quantity' => 5,
+                    'damaged_quantity' => 0,
+                    'unit' => 'kg',
+                    'unit_price' => 36000,
+                ]],
+            ])
+            ->assertRedirect();
+
+        $ownReceipt = MaterialReceipt::whereNull('purchase_order_id')->latest('id')->firstOrFail();
+        $ownEvidenceId = (int) DB::table('operational_evidence')
+            ->where('kind', 'receipt')
+            ->where('record_id', $ownReceipt->id)
+            ->value('id');
+        $this->assertGreaterThan(0, $ownEvidenceId);
+
+        $this->actingAs($this->gudang)
+            ->get(route('material-receipts.show', $ownReceipt))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->where('canViewPrices', true)
+                ->where('evidenceId', $ownEvidenceId)
+                ->where('receipt.details.0.unit_price', 36000)
+            );
+
+        $this->actingAs($this->gudang)
+            ->get(route('operational-evidence.download', $ownEvidenceId))
+            ->assertOk();
+
+        // Revision evidence remains forbidden for gudang
+        $revisionPath = UploadedFile::fake()->image('revisi.jpg')->store('evidence/revision', 'local');
+        $revisionEvidenceId = (int) DB::table('operational_evidence')->insertGetId([
+            'kind' => 'revision',
+            'record_id' => 999,
+            'path' => $revisionPath,
+            'created_at' => now(),
+        ]);
+        $this->actingAs($this->gudang)
+            ->get(route('operational-evidence.download', $revisionEvidenceId))
+            ->assertForbidden();
+
+        // PO-vendor receipt evidence remains forbidden for gudang
+        $po = PurchaseOrder::create([
+            'order_number' => 'PO-VND-SEC-01',
+            'vendor_id' => $this->vendor->id,
+            'order_date' => now()->toDateString(),
+            'status' => PurchaseOrderStatus::Ordered,
+            'created_by' => $this->admin->id,
+        ]);
+        $poReceipt = MaterialReceipt::create([
+            'purchase_order_id' => $po->id,
+            'receipt_number' => 'RCV-PO-SEC-01',
+            'receipt_date' => now()->toDateString(),
+            'status' => 'pending_confirmation',
+            'created_by' => $this->admin->id,
+            'received_by' => $this->gudang->id,
+        ]);
+        $poEvidencePath = UploadedFile::fake()->image('nota-po.jpg')->store('evidence/receipt', 'local');
+        $poEvidenceId = (int) DB::table('operational_evidence')->insertGetId([
+            'kind' => 'receipt',
+            'record_id' => $poReceipt->id,
+            'path' => $poEvidencePath,
+            'created_at' => now(),
+        ]);
+        $this->actingAs($this->gudang)
+            ->get(route('operational-evidence.download', $poEvidenceId))
+            ->assertForbidden();
+        $this->actingAs($this->gudang)
+            ->get(route('material-receipts.show', $poReceipt))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->where('canViewPrices', false)
+                ->where('evidenceId', null)
+            );
+
+        // Cross-owner standalone receipts (created by super_admin or another gudang user) must hide evidenceId and return 403 on download
+        $otherGudang = User::factory()->create(['role' => UserRole::Gudang]);
+        foreach ([$this->admin, $otherGudang] as $idx => $creator) {
+            $otherReceipt = MaterialReceipt::create([
+                'purchase_order_id' => null,
+                'receipt_number' => "RCV-CROSS-0{$idx}",
+                'receipt_date' => now()->toDateString(),
+                'status' => 'confirmed',
+                'created_by' => $creator->id,
+                'received_by' => $creator->id,
+                'confirmed_by' => $creator->id,
+                'confirmed_at' => now(),
+            ]);
+            $otherPath = UploadedFile::fake()->image("cross-{$idx}.jpg")->store('evidence/receipt', 'local');
+            $otherEvidenceId = (int) DB::table('operational_evidence')->insertGetId([
+                'kind' => 'receipt',
+                'record_id' => $otherReceipt->id,
+                'path' => $otherPath,
+                'created_at' => now(),
+            ]);
+
+            $this->actingAs($this->gudang)
+                ->get(route('material-receipts.show', $otherReceipt))
+                ->assertOk()
+                ->assertInertia(fn (Assert $page): Assert => $page
+                    ->where('canViewPrices', false)
+                    ->where('evidenceId', null)
+                );
+            $this->actingAs($this->gudang)
+                ->get(route('operational-evidence.download', $otherEvidenceId))
+                ->assertForbidden();
+        }
+    }
+
+    public function test_single_person_can_save_and_confirm_direct_receipt_in_one_step(): void
+    {
+        $this->ingredient->update(['current_stock' => 2]);
+
+        foreach ([$this->admin, $this->gudang] as $idx => $actor) {
+            $this->actingAs($actor)
+                ->post(route('material-receipts.store'), [
+                    'purchase_order_id' => null,
+                    'receipt_date' => now()->format('Y-m-d'),
+                    'confirm_immediately' => true,
+                    'items' => [[
+                        'ingredient_id' => $this->ingredient->id,
+                        'bought' => 3,
+                        'good_quantity' => 3,
+                        'damaged_quantity' => 0,
+                        'unit' => 'kg',
+                        'unit_price' => 15000 + ($idx * 1000),
+                    ]],
+                ])
+                ->assertRedirect();
+
+            $receipt = MaterialReceipt::latest('id')->firstOrFail();
+            $this->assertSame('confirmed', $receipt->resolvedStatus()->value);
+            $this->assertSame($actor->id, (int) $receipt->confirmed_by);
+            $this->assertNotNull($receipt->confirmed_at);
+            $this->assertDatabaseHas('ingredient_stock_transactions', [
+                'ingredient_id' => $this->ingredient->id,
+                'transaction_type' => 'in',
+                'reference_type' => 'material_receipt',
+                'reference_id' => $receipt->id,
+            ]);
+        }
+
+        $this->assertEquals(8.0, (float) $this->ingredient->fresh()->current_stock);
+    }
+
+    public function test_gudang_dashboard_highlights_explicit_po_stock_shortfall_separately_from_minimum_stock(): void
+    {
+        $customer = Customer::factory()->create(['name' => 'RS Kurang Stok', 'is_active' => true]);
+        $item = Ingredient::factory()->create([
+            'name' => 'Beras Pandan Wangi',
+            'unit' => 'kg',
+            'current_stock' => 4,
+            'minimum_stock' => 2,
+            'is_active' => true,
+        ]);
+
+        $order = SupplyOrder::create([
+            'order_number' => 'SO-SHORT-001',
+            'customer_id' => $customer->id,
+            'source_type' => 'manual',
+            'order_date' => today()->toDateString(),
+            'delivery_date' => today()->toDateString(),
+            'status' => 'confirmed',
+        ]);
+        SupplyOrderItem::create([
+            'supply_order_id' => $order->id,
+            'ingredient_id' => $item->id,
+            'raw_item_name' => 'Beras Pandan Wangi',
+            'unit' => 'kg',
+            'quantity' => 10,
+            'unit_sell_price' => 18000,
+            'subtotal_sell' => 180000,
+        ]);
+
+        $this->actingAs($this->gudang)
+            ->get(route('gudang.dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->where('actionQueue', function ($queue): bool {
+                    $entry = collect($queue)->first(fn (array $row): bool => str_contains((string) ($row['title'] ?? ''), 'Stok kurang untuk PO: Beras Pandan Wangi'));
+                    if ($entry === null) {
+                        return false;
+                    }
+                    $detail = (string) ($entry['detail'] ?? '');
+
+                    return str_contains($detail, 'Kurang 6')
+                        && str_contains($detail, 'tersedia 4')
+                        && str_contains($detail, 'butuh 10');
+                })
             );
     }
 }

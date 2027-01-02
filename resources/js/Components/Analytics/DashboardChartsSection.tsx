@@ -277,7 +277,7 @@ export default function DashboardChartsSection({
                                 Tren Harga Beli vs Kontrak
                             </h2>
                             <p className="mt-0.5 text-xs text-muted">
-                                {`Harga beli dari nota terverifikasi hingga ${periodLabel}.`}
+                                {`Harga terakhir hingga ${periodLabel} dari nota terverifikasi & catatan pasar.`}
                                 {activeTrend?.latest_price_date && (
                                     <span>
                                         {` · Tercatat ${formatCompactDate(activeTrend.latest_price_date)}`}
@@ -358,13 +358,13 @@ export default function DashboardChartsSection({
                     )}
                 </div>
 
-                {/* Harga Jual vs Beli (Vortex dashed gridlines + keyboard button rows) */}
+                {/* Harga Kontrak vs Beli (Vortex dashed gridlines + keyboard button rows) */}
                 <div className="bento-card flex min-w-0 max-w-full flex-col p-5 lg:col-span-5">
                     <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0">
-                            <h2 className="text-sm font-semibold text-ink">Harga Jual vs Beli</h2>
+                            <h2 className="text-sm font-semibold text-ink">Harga Kontrak vs Beli</h2>
                             <p className="text-xs text-muted">
-                                {`Harga terakhir hingga ${periodLabel} dari nota terverifikasi.`}
+                                {`Harga terakhir hingga ${periodLabel} dari nota atau catatan pasar.`}
                             </p>
                         </div>
                         {totalPriceCount > 6 && (
@@ -475,7 +475,7 @@ export default function DashboardChartsSection({
                                                 {buy !== null && (
                                                     <div className="h-2 w-full overflow-hidden rounded-full bg-surface-low">
                                                         <div
-                                                            className="h-full rounded-full bg-slate-500 transition-[width] duration-200"
+                                                            className="h-full rounded-full bg-amber-600 transition-[width] duration-200"
                                                             style={{ width: `${buyWidth}%` }}
                                                         />
                                                     </div>
@@ -493,8 +493,8 @@ export default function DashboardChartsSection({
                                         Harga Kontrak RS
                                     </span>
                                     <span className="inline-flex items-center gap-1.5">
-                                        <span className="h-2.5 w-2.5 rounded-full bg-slate-500" />
-                                        Harga Beli Nota
+                                        <span className="h-2.5 w-2.5 rounded-full bg-amber-600" />
+                                        Harga Beli Terbaru
                                     </span>
                                 </div>
                                 {totalPriceCount <= 6 && (

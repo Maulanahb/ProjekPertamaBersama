@@ -5,7 +5,7 @@ import Icon from '@/Components/Ui/Icon';
 const FLOW_STEPS = [
     {
         step: '01',
-        title: 'Pesanan RS (PO Masuk)',
+        title: 'Pesanan (PO) Masuk',
         icon: 'inbox',
         desc: 'Rumah sakit mengirim PO melalui Portal RS, PDF, foto, Excel, atau pesan WhatsApp. Sistem mengekstrak daftar bahan secara otomatis untuk ditinjau dan disetujui Admin.',
     },

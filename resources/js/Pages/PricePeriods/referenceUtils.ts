@@ -11,18 +11,26 @@ import { dayIndexFromStart, isIsoDate } from './priceMath';
 export {
     MAX_REFERENCE_RANGE_DAYS,
     addDaysIso,
+    applyRupiahInputChange,
+    caretIndexForSignificantCount,
     computeEstimatedMarginPct,
     computeMovingAverage7d,
+    countSignificantInputChars,
     dayIndexFromStart,
     diffDaysInclusive,
+    formatRupiahInputLive,
     isIsoDate,
+    normalizeRupiahInputValue,
     parseIndonesianPrice,
     suggestPriceFromMargin,
     validateReferenceRange,
     validateTargetMarginInput,
     type DailyTrendMathInput,
+    type FormatRupiahInputOptions,
     type MovingAverage7dPoint,
     type MovingAverage7dSeries,
+    type RupiahInputChangeResult,
+    type RupiahInputSelectionRange,
 } from './priceMath';
 
 export const REFERENCE_ENDPOINT = '/admin/price-periods/purchase-reference';

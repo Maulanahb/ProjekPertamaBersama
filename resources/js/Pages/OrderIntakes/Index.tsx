@@ -39,7 +39,6 @@ interface Props {
         customer_id?: string;
         sort?: string;
         dir?: string;
-        view?: string;
     };
     stats: {
         needs_review: number;
@@ -167,9 +166,6 @@ export default function OrderIntakesIndex({
             params.set("sort", sort);
             params.set("dir", dir);
         }
-        if (filters.view === "all") {
-            params.set("view", "all");
-        }
         if (pagination && pagination.current_page > 1) {
             params.set("page", String(pagination.current_page));
         }
@@ -188,7 +184,6 @@ export default function OrderIntakesIndex({
             customer_id: string;
             sort: string;
             dir: string;
-            view: string;
         }>,
     ) => {
         const nextStatus = patch.status ?? filters.status ?? "needs_review";
@@ -206,11 +201,9 @@ export default function OrderIntakesIndex({
             (nextOverdue && nextSort === "delivery_date")
                 ? "asc"
                 : "desc");
-        const nextView = patch.view ?? filters.view ?? "preview";
 
         const query: Record<string, string> = { status: nextStatus };
         if (nextOverdue) query.overdue = "1";
-        if (nextView === "all") query.view = "all";
         if (nextSearch !== "") query.search = nextSearch;
         if (nextCustomer !== "") query.customer_id = nextCustomer;
         if (nextSort !== "latest" || nextDir !== "desc") {
@@ -517,15 +510,15 @@ export default function OrderIntakesIndex({
         : null;
 
     return (
-        <ErpLayout title="Antrean Pesanan Masuk">
-            {/* Header + 3 Kartu Ringkas di Pojok Kanan Atas */}
-            <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <ErpLayout title="Pesanan (PO) Masuk">
+            {/* Header + 3 Kartu Ringkas Status */}
+            <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
                 <div className="min-w-0">
                     <p className="text-[11px] font-bold uppercase tracking-wider text-primary">
-                        Pesanan Masuk Rumah Sakit · PT MAS
+                        Operasional Rumah Sakit · PT MAS
                     </p>
                     <h1 className="mt-1 text-2xl font-bold tracking-tight text-ink">
-                        Antrean Pesanan Masuk
+                        Pesanan (PO) Masuk
                     </h1>
                     <p className="mt-1 text-sm text-muted">
                         Tinjau antrean pesanan dari rumah sakit sebelum
@@ -533,68 +526,70 @@ export default function OrderIntakesIndex({
                     </p>
                 </div>
 
-                <div className="flex flex-wrap items-stretch gap-3 lg:shrink-0 lg:justify-end">
-                    <div className="grid w-full grid-cols-3 gap-3.5 sm:w-auto">
-                        {[
-                            {
-                                status: "needs_review",
-                                label: "Perlu Tinjau",
-                                value: stats.needs_review,
-                                note: "menunggu review",
-                                color: "text-[#8B5E4A]",
-                            },
-                            {
-                                status: "approved",
-                                label: "Pesanan",
-                                value: stats.approved,
-                                note: "nota dibuat",
-                                color: "text-[#1F6F5C]",
-                            },
-                            {
-                                status: "rejected",
-                                label: "Ditolak",
-                                value: stats.rejected,
-                                note: "arsip duplikat",
-                                color: "text-ink",
-                            },
-                        ].map((item) => {
-                            const active =
-                                filters.status === item.status &&
-                                filters.view === "all";
-                            return (
-                                <button
-                                    key={item.label}
-                                    type="button"
-                                    aria-pressed={active}
-                                    onClick={() =>
-                                        applyFilters({
-                                            status: item.status,
-                                            view: "all",
-                                        })
-                                    }
-                                    className={`min-w-0 rounded-xl border bg-white px-3 py-3 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:min-w-[162px] sm:px-[18px] ${
-                                        active
-                                            ? "border-primary ring-1 ring-primary/25"
-                                            : "border-outline hover:border-primary/50"
-                                    }`}
-                                >
-                                    <p className="text-[13px] font-bold uppercase tracking-wide text-muted">
+                <div className="grid w-full grid-cols-1 gap-2.5 sm:grid-cols-3 lg:w-auto lg:shrink-0">
+                    {[
+                        {
+                            status: "needs_review",
+                            label: "Perlu Tinjau",
+                            value: stats.needs_review,
+                            note: "menunggu tinjauan",
+                            dot: "bg-amber-500",
+                            valueColor: "text-amber-800",
+                        },
+                        {
+                            status: "approved",
+                            label: "Pesanan",
+                            value: stats.approved,
+                            note: "nota dibuat",
+                            dot: "bg-sage-teal",
+                            valueColor: "text-pine-dark",
+                        },
+                        {
+                            status: "rejected",
+                            label: "Ditolak",
+                            value: stats.rejected,
+                            note: "arsip duplikat",
+                            dot: "bg-slate-400",
+                            valueColor: "text-ink",
+                        },
+                    ].map((item) => {
+                        const active = filters.status === item.status;
+                        return (
+                            <button
+                                key={item.status}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() =>
+                                    applyFilters({ status: item.status })
+                                }
+                                className={`min-w-0 rounded-2xl border bg-white px-4 py-3 text-left transition-colors focus-visible:border-sage-teal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/20 sm:min-w-[164px] ${
+                                    active
+                                        ? "border-sage-teal bg-surface-low/70 ring-1 ring-sage-teal/25"
+                                        : "border-line hover:border-sage-teal/60 hover:bg-surface-low/40"
+                                }`}
+                            >
+                                <div className="flex items-center gap-1.5">
+                                    <span
+                                        aria-hidden="true"
+                                        className={`h-2 w-2 shrink-0 rounded-full ${item.dot}`}
+                                    />
+                                    <p className="text-[11px] font-bold uppercase tracking-wide text-muted">
                                         {item.label}
                                     </p>
-                                    <div className="mt-1 flex flex-wrap items-baseline gap-x-2.5">
-                                        <span
-                                            className={`text-2xl font-semibold tabular-nums ${item.color}`}
-                                        >
-                                            {item.value}
-                                        </span>
-                                        <span className="text-[13px] text-muted">
-                                            {item.note}
-                                        </span>
-                                    </div>
-                                </button>
-                            );
-                        })}
-                    </div>
+                                </div>
+                                <div className="mt-1.5 flex items-baseline gap-2">
+                                    <span
+                                        className={`text-2xl font-bold leading-none tabular-nums ${item.valueColor}`}
+                                    >
+                                        {item.value}
+                                    </span>
+                                    <span className="truncate text-xs text-muted">
+                                        {item.note}
+                                    </span>
+                                </div>
+                            </button>
+                        );
+                    })}
                 </div>
             </div>
 
@@ -695,7 +690,7 @@ export default function OrderIntakesIndex({
                     <div
                         className="flex flex-wrap items-center gap-2.5"
                         role="group"
-                        aria-label="Filter status antrean PO"
+                        aria-label="Filter status antrean pesanan"
                     >
                         {[
                             { value: "all", label: "Semua" },
@@ -729,7 +724,7 @@ export default function OrderIntakesIndex({
                         <form
                             onSubmit={handleSearchSubmit}
                             className="flex flex-wrap items-center gap-3.5"
-                            aria-label="Pencarian dan penyaringan antrean PO"
+                            aria-label="Pencarian dan penyaringan antrean pesanan"
                         >
                             <div className="relative min-w-[240px] flex-1">
                                 <label
@@ -840,9 +835,6 @@ export default function OrderIntakesIndex({
                                                     status:
                                                         filters.status ||
                                                         "needs_review",
-                                                    ...(filters.view === "all"
-                                                        ? { view: "all" }
-                                                        : {}),
                                                 },
                                                 {
                                                     preserveState: true,
@@ -862,14 +854,17 @@ export default function OrderIntakesIndex({
                 {/* Desktop Table */}
                 <div
                     role="region"
-                    aria-label="Daftar antrean pesanan masuk"
+                    aria-label="Daftar antrean pesanan"
                     tabIndex={0}
-                    className="hidden overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary md:block"
+                    className="hidden overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/20 md:block"
                 >
                     <table className="w-full min-w-[780px] text-left text-sm">
-                        <thead>
+                        <caption className="sr-only">
+                            Daftar antrean pesanan rumah sakit
+                        </caption>
+                        <thead className="sticky top-0 z-10 border-b border-line bg-surface-low/95 text-[11px] font-semibold uppercase tracking-wide text-muted backdrop-blur-sm">
                             <tr>
-                                <th scope="col" className="px-4 py-3">
+                                <th scope="col" className="px-5 py-3">
                                     Rumah Sakit
                                 </th>
                                 <th scope="col" className="px-4 py-3">
@@ -892,18 +887,18 @@ export default function OrderIntakesIndex({
                                 </th>
                                 <th
                                     scope="col"
-                                    className="px-4 py-3 text-right"
+                                    className="px-5 py-3 text-right"
                                 >
                                     Aksi
                                 </th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-line">
+                        <tbody className="divide-y divide-line/80 bg-white">
                             {intakes.length === 0 ? (
                                 <tr>
                                     <td
                                         colSpan={7}
-                                        className="px-4 py-8 text-center text-sm text-muted"
+                                        className="px-5 py-10 text-center text-sm text-muted"
                                     >
                                         {hasActiveExtraFilters
                                             ? "Tidak ada PO yang cocok dengan pencarian atau filter aktif."
@@ -918,16 +913,17 @@ export default function OrderIntakesIndex({
                                     return (
                                         <tr
                                             key={row.id}
-                                            className="hover:bg-slate-50/70"
+                                            className="transition-colors hover:bg-surface-low/60"
                                         >
-                                            <td className="px-4 py-3">
+                                            <td className="px-5 py-3.5 align-middle">
                                                 <div className="font-semibold text-ink">
                                                     {row.customer_name}
                                                 </div>
                                                 <div className="text-xs text-muted">
-                                                    Diunggah:{" "}
+                                                    Masuk:{" "}
                                                     {formatCompactDateTime(
-                                                        row.created_at,
+                                                        row.submitted_at ||
+                                                            row.created_at,
                                                     )}{" "}
                                                     · {row.uploader_name}
                                                 </div>
@@ -1118,7 +1114,7 @@ export default function OrderIntakesIndex({
                                     <div className="space-y-0.5 text-xs text-muted tabular-nums">
                                         <div className="flex flex-wrap items-center justify-between gap-2">
                                             <span>{`Kirim: ${formatCompactDate(row.delivery_date)}`}</span>
-                                            <span>{`Diunggah: ${row.uploader_name} · ${formatCompactDateTime(row.created_at)}`}</span>
+                                            <span>{`Masuk: ${row.uploader_name} · ${formatCompactDateTime(row.submitted_at || row.created_at)}`}</span>
                                         </div>
                                         {row.has_review_draft &&
                                             row.reviewer_name && (
@@ -1159,25 +1155,7 @@ export default function OrderIntakesIndex({
                     )}
                 </div>
 
-                {filters.view === "all" ? (
-                    paginatedData && <Pagination paginated={paginatedData} />
-                ) : (
-                    pagination &&
-                    pagination.total > intakes.length && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-3 text-sm sm:px-6">
-                            <span className="text-muted tabular-nums">
-                                {`Menampilkan ${intakes.length} dari ${pagination.total} PO`}
-                            </span>
-                            <button
-                                type="button"
-                                onClick={() => applyFilters({ view: "all" })}
-                                className="inline-flex min-h-8 items-center rounded px-1 font-semibold text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                            >
-                                Lihat semua
-                            </button>
-                        </div>
-                    )
-                )}
+                {paginatedData && <Pagination paginated={paginatedData} />}
             </div>
 
             <Dialog

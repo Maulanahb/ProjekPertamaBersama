@@ -157,9 +157,6 @@ function parseSafeQueueUrl(rawBackUrl?: string): {
         if (page && /^\d+$/.test(page) && Number(page) > 1) {
             clean.set('page', String(Number(page)));
         }
-        if (parsed.searchParams.get('view') === 'all') {
-            clean.set('view', 'all');
-        }
 
         const qs = clean.toString();
         return {
@@ -943,7 +940,7 @@ export default function OrderIntakeReview({
             const tbody = rowElementRefs.current[targetIdx];
             tbody?.scrollIntoView({ behavior: 'smooth', block: 'center' });
             const focusTarget =
-                tbody?.querySelector<HTMLElement>('button[role="combobox"], input:not([readonly])') ??
+                tbody?.querySelector<HTMLElement>('[role="combobox"], input:not([readonly])') ??
                 rowNameInputRefs.current[targetIdx];
             focusTarget?.focus();
         }, 0);
@@ -1121,7 +1118,7 @@ export default function OrderIntakeReview({
                             className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-outline bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                             <Icon name="arrow-left" className="h-3.5 w-3.5" />
-                            Kembali ke Antrean PO
+                            Kembali ke Antrean Pesanan
                         </AppLink>
                         {canAccessWarehouse && (
                             <AppLink

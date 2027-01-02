@@ -1,6 +1,6 @@
 import { router } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { DateInput } from '@/Components/Forms/FormInputs';
+import { DateInput, RupiahInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
@@ -83,6 +83,7 @@ interface SessionReceipt {
     purchase_date: string;
     total?: number | null;
     fingerprint: string;
+    evidence?: File | null;
     items: ParsedReceiptLine[];
 }
 
@@ -272,6 +273,7 @@ export default function BelanjaPackingWorkspace({
     const [purchaseDate, setPurchaseDate] = useState(order.packing_draft?.purchase_date || today);
     const [realizationDate, setRealizationDate] = useState(order.packing_draft?.realization_date || today);
     const [receipts, setReceipts] = useState<SessionReceipt[]>([]);
+    const [manualEvidence, setManualEvidence] = useState<File | null>(null);
     const [receiptDiffChecked, setReceiptDiffChecked] = useState(false);
     const [readingReceipt, setReadingReceipt] = useState(false);
     const [textInputOpen, setTextInputOpen] = useState(false);
@@ -282,6 +284,7 @@ export default function BelanjaPackingWorkspace({
     const [submitting, setSubmitting] = useState(false);
     const submittingRef = useRef(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const manualEvidenceInputRef = useRef<HTMLInputElement>(null);
     const receiptDiffRef = useRef<HTMLInputElement>(null);
     const masterCheckboxRef = useRef<HTMLInputElement>(null);
     const deliveredInputRefs = useRef<Record<number, HTMLInputElement | null>>({});
@@ -547,6 +550,31 @@ export default function BelanjaPackingWorkspace({
     const someEligibleChecked =
         checkedEligibleCount > 0 && checkedEligibleCount < eligibleStockLines.length;
 
+    const poStockShortages = useMemo(() => {
+        const grouped = new Map<
+            string,
+            { name: string; unit: string; neededMilli: number; availableMilli: number }
+        >();
+        for (const line of order.lines) {
+            const key = line.sku ? `sku:${line.sku}` : `line:${line.id}`;
+            const current = grouped.get(key) ?? {
+                name: line.name,
+                unit: line.unit,
+                neededMilli: 0,
+                availableMilli: line.sku ? toMilli(orderPoolBySku.get(line.sku) ?? 0) : 0,
+            };
+            current.neededMilli += toMilli(line.quantity);
+            grouped.set(key, current);
+        }
+        return Array.from(grouped.values())
+            .filter((entry) => entry.neededMilli > entry.availableMilli + 1)
+            .map((entry) => ({
+                name: entry.name,
+                unit: entry.unit,
+                shortfall: fromMilli(entry.neededMilli - entry.availableMilli),
+            }));
+    }, [order.lines, orderPoolBySku]);
+
     useEffect(() => {
         if (masterCheckboxRef.current) {
             masterCheckboxRef.current.indeterminate = someEligibleChecked;
@@ -657,19 +685,27 @@ export default function BelanjaPackingWorkspace({
 
         setRowStates((prev) => {
             const next = { ...prev };
-            for (const line of order.lines) {
-                if (!line.sku) continue;
-                const agg = totalsBySku.get(line.sku);
-                if (!agg) continue;
-                const cur = next[line.id];
-                if (!cur) continue;
-                next[line.id] = {
-                    ...cur,
-                    bought: formatInitialNum(agg.qty),
-                    boughtEdited: true,
-                    // Jika hanya 1 harga, isi harga referensi otomatis; jika >1 harga, JANGAN rata-rata otomatis!
-                    buyPrice: agg.prices.length === 1 ? String(agg.prices[0]) : cur.buyPrice,
-                };
+            for (const [sku, agg] of totalsBySku.entries()) {
+                const matchingLines = order.lines.filter((line) => line.sku === sku);
+                let remainingMilli = toMilli(agg.qty);
+                matchingLines.forEach((line, idx) => {
+                    const cur = next[line.id];
+                    if (!cur) return;
+                    const stockUsed = cur.useStock ? Math.max(0, parseLocaleDecimal(cur.stockUsed)) : 0;
+                    const lineNeedLeftMilli = Math.max(0, toMilli(line.quantity) - toMilli(stockUsed));
+                    const isLast = idx === matchingLines.length - 1;
+                    const assignedMilli = isLast
+                        ? Math.max(0, remainingMilli)
+                        : Math.min(remainingMilli, lineNeedLeftMilli);
+                    remainingMilli = Math.max(0, remainingMilli - assignedMilli);
+                    next[line.id] = {
+                        ...cur,
+                        bought: formatInitialNum(fromMilli(assignedMilli)),
+                        boughtEdited: true,
+                        // Jika hanya 1 harga, isi harga referensi otomatis; jika >1 harga, JANGAN rata-rata otomatis!
+                        buyPrice: agg.prices.length === 1 ? String(agg.prices[0]) : cur.buyPrice,
+                    };
+                });
             }
             return next;
         });
@@ -764,11 +800,13 @@ export default function BelanjaPackingWorkspace({
                 purchase_date: typeof data.date === 'string' && data.date ? data.date : purchaseDate,
                 total: typeof data.total === 'number' && Number.isFinite(data.total) ? data.total : null,
                 fingerprint,
+                evidence: payload.file ?? null,
                 items: matched,
             };
 
             const nextReceipts = [...receipts, nextReceipt];
             setReceipts(nextReceipts);
+            setManualEvidence(null);
             setReceiptDiffChecked(false);
             syncFromReceipts(nextReceipts);
             setRawReceiptText('');
@@ -1135,47 +1173,50 @@ export default function BelanjaPackingWorkspace({
             return;
         }
 
-        router.post(
-            `/shopping-list/${order.id}/complete-packing`,
-            {
-                mode,
-                post_action: postAction,
-                version: order.version ?? 1,
-                submission_id: submissionId,
-                purchase_date: purchaseDate,
-                realization_date: realizationDate,
-                weight_confirmed: mode === 'finalize',
-                items: order.lines.map((line) => {
-                    const st = rowStates[line.id];
-                    const meta = lineStockMeta.get(line.id);
-                    const useStock = Boolean(st?.useStock && meta?.hasStock);
-                    const rawStock = (st?.stockUsed ?? '').trim();
-                    const rawBought = (st?.bought ?? '').trim();
-                    const rawDelivered = (st?.delivered ?? '').trim();
-                    const rawPrice = (st?.buyPrice ?? '').trim();
-                    return {
-                        id: line.id,
-                        use_stock: useStock,
-                        selected_stock_quantity:
-                            useStock && rawStock !== '' ? parseLocaleDecimal(rawStock) : 0,
-                        bought_quantity:
-                            rawBought === ''
-                                ? mode === 'draft'
-                                    ? null
-                                    : 0
-                                : parseLocaleDecimal(rawBought),
-                        delivered_quantity:
-                            rawDelivered === '' ? null : parseLocaleDecimal(rawDelivered),
-                        unit_buy_price:
-                            rawPrice === ''
-                                ? mode === 'draft'
-                                    ? null
-                                    : 0
-                                : parseRupiahInput(rawPrice),
-                        remainder_action: st?.remainderAction ?? 'stock',
-                    };
-                }),
-                receipts: receipts.map((r) => ({
+        const hasFiles =
+            receipts.some((r) => r.evidence instanceof File) ||
+            (receipts.length === 0 && manualEvidence instanceof File);
+
+        const payload: Record<string, unknown> = {
+            mode,
+            post_action: postAction,
+            version: order.version ?? 1,
+            submission_id: submissionId,
+            purchase_date: purchaseDate,
+            realization_date: realizationDate,
+            weight_confirmed: mode === 'finalize',
+            items: order.lines.map((line) => {
+                const st = rowStates[line.id];
+                const meta = lineStockMeta.get(line.id);
+                const useStock = Boolean(st?.useStock && meta?.hasStock);
+                const rawStock = (st?.stockUsed ?? '').trim();
+                const rawBought = (st?.bought ?? '').trim();
+                const rawDelivered = (st?.delivered ?? '').trim();
+                const rawPrice = (st?.buyPrice ?? '').trim();
+                return {
+                    id: line.id,
+                    use_stock: useStock,
+                    selected_stock_quantity:
+                        useStock && rawStock !== '' ? parseLocaleDecimal(rawStock) : 0,
+                    bought_quantity:
+                        rawBought === ''
+                            ? mode === 'draft'
+                                ? null
+                                : 0
+                            : parseLocaleDecimal(rawBought),
+                    delivered_quantity:
+                        rawDelivered === '' ? null : parseLocaleDecimal(rawDelivered),
+                    unit_buy_price:
+                        rawPrice === ''
+                            ? mode === 'draft'
+                                ? null
+                                : 0
+                            : parseRupiahInput(rawPrice),
+                    remainder_action: st?.remainderAction ?? 'stock',
+                };
+            }),
+            receipts: receipts.map((r) => {
+                const receiptData: Record<string, unknown> = {
                     label: r.label,
                     shop: r.shop || null,
                     purchase_date: r.purchase_date || purchaseDate,
@@ -1188,14 +1229,29 @@ export default function BelanjaPackingWorkspace({
                         unit_price: it.unit_price,
                         written: it.written ?? null,
                     })),
-                })),
-            },
+                };
+                if (r.evidence instanceof File) {
+                    receiptData.evidence = r.evidence;
+                }
+                return receiptData;
+            }),
+        };
+
+        if (receipts.length === 0 && manualEvidence instanceof File) {
+            payload.evidence = manualEvidence;
+        }
+
+        router.post(
+            `/shopping-list/${order.id}/complete-packing`,
+            payload as never,
             {
+                forceFormData: hasFiles,
                 preserveScroll: true,
                 onSuccess: (page) => {
                     const flash = (page.props as { flash?: { error?: string } }).flash;
                     if (!flash?.error) {
                         clearPackingDraft();
+                        setManualEvidence(null);
                     }
                 },
                 onError: (errs) => setErrorMessage(Object.values(errs).flat().join(' ')),
@@ -1348,6 +1404,44 @@ export default function BelanjaPackingWorkspace({
                         >
                             Isi Sendiri
                         </Button>
+                        {receipts.length === 0 && (
+                            <>
+                                <input
+                                    ref={manualEvidenceInputRef}
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                                    className="sr-only"
+                                    onChange={(e) => {
+                                        const file = e.target.files?.[0] ?? null;
+                                        setManualEvidence(file);
+                                        e.target.value = '';
+                                    }}
+                                />
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={submitting}
+                                    onClick={() => manualEvidenceInputRef.current?.click()}
+                                >
+                                    <Icon name="paperclip" className="h-3.5 w-3.5" />
+                                    <span>{manualEvidence ? 'Ganti Lampiran Nota' : 'Lampirkan Foto/PDF'}</span>
+                                </Button>
+                                {manualEvidence && (
+                                    <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-low px-2.5 py-1 text-[11px] text-ink">
+                                        <span className="max-w-[160px] truncate">{manualEvidence.name}</span>
+                                        <button
+                                            type="button"
+                                            aria-label="Hapus lampiran nota"
+                                            onClick={() => setManualEvidence(null)}
+                                            className="text-muted hover:text-danger-text"
+                                        >
+                                            <Icon name="close" className="h-3 w-3" />
+                                        </button>
+                                    </span>
+                                )}
+                            </>
+                        )}
                     </div>
                     <span className="text-[11px] text-muted">
                         {admin
@@ -1414,6 +1508,11 @@ export default function BelanjaPackingWorkspace({
                                         <p className="font-semibold text-ink">
                                             {`${receipt.label}${receipt.shop ? ` · ${receipt.shop}` : ''} (${formatCompactDate(receipt.purchase_date)})`}
                                         </p>
+                                        {receipt.evidence && (
+                                            <p className="text-[11px] text-success-text">
+                                                {`Bukti terlampir: ${receipt.evidence.name}`}
+                                            </p>
+                                        )}
                                         <p className="text-muted">
                                             {receipt.items
                                                 .map(
@@ -1539,6 +1638,27 @@ export default function BelanjaPackingWorkspace({
                 <p role="alert" className="mt-3 rounded-lg border border-danger-border bg-danger-bg px-3.5 py-2.5 text-xs font-semibold text-danger-text">
                     {errorMessage}
                 </p>
+            )}
+
+            {poStockShortages.length > 0 && (
+                <div
+                    role="status"
+                    className="mt-3 flex items-start gap-2.5 rounded-xl border border-warning-border bg-warning-bg px-3.5 py-2.5 text-xs text-warning-text"
+                >
+                    <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0" />
+                    <div className="min-w-0">
+                        <p className="font-semibold text-ink">
+                            {`${poStockShortages.length} bahan stok kurang untuk PO ini — perlu dibeli sebelum kirim`}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-ink/80 tabular-nums">
+                            {poStockShortages
+                                .slice(0, 5)
+                                .map((s) => `${s.name} (kurang ${formatDecimal(s.shortfall, 3)} ${s.unit})`)
+                                .join(' · ')}
+                            {poStockShortages.length > 5 ? ` · +${poStockShortages.length - 5} bahan lainnya` : ''}
+                        </p>
+                    </div>
+                </div>
             )}
 
             {/* Satu Tabel Terpadu Belanja & Packing */}
@@ -1807,12 +1927,10 @@ export default function BelanjaPackingWorkspace({
 
                                     {allowMarketPrice && (
                                         <td className="px-3 py-3 align-top">
-                                            <input
+                                            <RupiahInput
                                                 ref={(el) => {
                                                     priceInputRefs.current[line.id] = el;
                                                 }}
-                                                type="text"
-                                                inputMode="numeric"
                                                 aria-label={`Harga pasar ${line.name}`}
                                                 aria-invalid={Boolean(priceError)}
                                                 aria-describedby={priceError ? `packing-price-${line.id}-error` : undefined}
@@ -1824,11 +1942,11 @@ export default function BelanjaPackingWorkspace({
                                                           : 'Isi harga'
                                                 }
                                                 value={st.buyPrice}
-                                                onChange={(e) => updateRow(line.id, { buyPrice: e.target.value })}
-                                                className={`w-full rounded-lg border px-2.5 py-1.5 text-right font-mono text-xs tabular-nums focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                                onValueChange={(nextRaw) => updateRow(line.id, { buyPrice: nextRaw })}
+                                                className={`rounded-lg px-2.5 py-1.5 text-right font-mono text-xs tabular-nums ${
                                                     priceError
-                                                        ? 'border-danger-text bg-danger-bg/30'
-                                                        : 'border-outline bg-white'
+                                                        ? 'border-danger-text bg-danger-bg/30 focus:border-danger-text focus:ring-danger-text/20'
+                                                        : 'border-line bg-white focus:border-sage-teal focus:ring-sage-teal/20'
                                                 }`}
                                             />
                                             {priceError && (
