@@ -957,6 +957,25 @@ class MarginAnalyticsService
         return 'Pembelian Pasar Langsung';
     }
 
+    private function isMarketNoteNewerThanReceipt(
+        string $noteDate,
+        ?string $noteRecordedAt,
+        ?string $latestReceiptDate,
+        ?string $latestReceiptConfirmedAt,
+    ): bool {
+        if ($latestReceiptDate === null || $noteDate > $latestReceiptDate) {
+            return true;
+        }
+        if ($noteDate < $latestReceiptDate) {
+            return false;
+        }
+        if ($noteRecordedAt === null || $noteRecordedAt === '' || $latestReceiptConfirmedAt === null || $latestReceiptConfirmedAt === '') {
+            return false;
+        }
+
+        return Carbon::parse($noteRecordedAt)->getTimestamp() > Carbon::parse($latestReceiptConfirmedAt)->getTimestamp();
+    }
+
     private function detailConfirmedAtIso(MaterialReceiptDetail $detail): ?string
     {
         $raw = $detail->getAttribute('receipt_confirmed_at');
@@ -2039,13 +2058,20 @@ class MarginAnalyticsService
                 }
                 $latestNote = [
                     'date' => $note['date'],
+                    'recorded_at' => $note['recorded_at'],
                     'norm_price' => (float) $note['price'] / $noteFactor,
                 ];
                 break;
             }
 
+            $latestReceiptConfirmedAt = $history['transactions'][0]['confirmed_at'] ?? null;
             $useMarketNote = $latestNote !== null
-                && ($history['latest_date'] === null || $latestNote['date'] > $history['latest_date']);
+                && $this->isMarketNoteNewerThanReceipt(
+                    $latestNote['date'],
+                    $latestNote['recorded_at'],
+                    $history['latest_date'],
+                    $latestReceiptConfirmedAt,
+                );
 
             if ($useMarketNote && $latestNote !== null) {
                 $latestBuyPrice = round($latestNote['norm_price'], 2);
@@ -2494,7 +2520,9 @@ class MarginAnalyticsService
             }
             usort($entries, static fn (array $a, array $b): int => [$a['date'], $a['confirmed_at'], $a['id']] <=> [$b['date'], $b['confirmed_at'], $b['id']]);
 
-            $latestReceiptDate = $entries[array_key_last($entries)]['date'] ?? null;
+            $latestReceiptEntry = $entries[array_key_last($entries)] ?? null;
+            $latestReceiptDate = $latestReceiptEntry['date'] ?? null;
+            $latestReceiptConfirmedAt = $latestReceiptEntry['confirmed_at'] ?? null;
             $ambiguousDates = [];
             $priceSource = 'none';
             $priceSourceLabel = 'Belum ada sumber harga';
@@ -2540,7 +2568,7 @@ class MarginAnalyticsService
 
             $newerNotePoints = [];
             foreach ($marketNotesByIngredient[$ing->id] ?? [] as $note) {
-                if ($latestReceiptDate !== null && $note['date'] <= $latestReceiptDate) {
+                if (! $this->isMarketNoteNewerThanReceipt($note['date'], $note['recorded_at'], $latestReceiptDate, $latestReceiptConfirmedAt)) {
                     continue;
                 }
                 $sameNoteUnit = UnitNormalizer::normalize($note['unit']) === $normIngUnit;

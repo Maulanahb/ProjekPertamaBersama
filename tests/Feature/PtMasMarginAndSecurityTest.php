@@ -685,4 +685,74 @@ class PtMasMarginAndSecurityTest extends TestCase
             Carbon::setTestNow();
         }
     }
+
+    public function test_same_day_market_price_update_after_confirmed_receipt_refreshes_analytics(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 20, 9, 0, 0, 'Asia/Jakarta'));
+
+        try {
+            $owner = User::factory()->create(['role' => UserRole::SuperAdmin]);
+            $gudang = User::factory()->create(['role' => UserRole::Gudang]);
+            $sku = Ingredient::query()->create([
+                'name' => 'Bawang Merah Brebes',
+                'unit' => 'kg',
+                'minimum_stock' => 1,
+                'current_stock' => 10,
+                'standard_price' => 30000,
+                'selling_price' => 45000,
+                'is_active' => true,
+            ]);
+
+            $receipt = MaterialReceipt::query()->create([
+                'receipt_number' => 'RC-SAMEDAY-0900',
+                'receipt_date' => '2026-12-20',
+                'purchase_date' => '2026-12-20',
+                'status' => MaterialReceiptStatus::Confirmed,
+                'created_by' => $owner->id,
+                'confirmed_by' => $gudang->id,
+                'confirmed_at' => now(),
+            ]);
+            MaterialReceiptDetail::query()->create([
+                'material_receipt_id' => $receipt->id,
+                'ingredient_id' => $sku->id,
+                'quantity' => 5,
+                'unit' => 'kg',
+                'unit_price' => 32000,
+                'condition' => MaterialCondition::Baik,
+            ]);
+
+            // Update harga pasar harian 1 jam kemudian di hari yang sama (10:00)
+            Carbon::setTestNow(Carbon::create(2026, 12, 20, 10, 0, 0, 'Asia/Jakarta'));
+
+            $this->actingAs($owner)
+                ->post(route('admin.market-prices.update'), [
+                    'ingredient_id' => $sku->id,
+                    'new_buy_price' => 39500,
+                    'reason' => 'Kenaikan harga siang',
+                ])
+                ->assertRedirect()
+                ->assertSessionHas('success');
+
+            $res = $this->actingAs($owner)
+                ->get(route('admin.margin.index', ['period' => '2026-12']))
+                ->assertOk();
+            $props = $res->viewData('page')['props'];
+
+            $trend = collect($props['marketTrendAnalytics'])->firstWhere('name', 'Bawang Merah Brebes');
+            $this->assertNotNull($trend);
+            $this->assertEquals(39500.0, (float) $trend['current_buy_price']);
+            $this->assertSame('Catatan pasar', $trend['price_source_label']);
+
+            $chartIdx = array_search('Bawang Merah Brebes (kg)', $props['priceComparisonChart']['labels'], true);
+            $this->assertNotFalse($chartIdx);
+            $this->assertEquals(39500.0, (float) $props['priceComparisonChart']['buyPrices'][$chartIdx]);
+
+            $risk = collect($props['purchasePriceAnalytics']['items'])->firstWhere('name', 'Bawang Merah Brebes');
+            $this->assertNotNull($risk);
+            $this->assertEquals(39500.0, (float) $risk['latest_buy_price']);
+            $this->assertSame('Catatan pasar', $risk['price_source_label']);
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
 }
