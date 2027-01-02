@@ -1,5 +1,5 @@
 import { router, usePage } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
@@ -11,6 +11,7 @@ import SortableHeader from '@/Components/Tables/SortableHeader';
 import type { SortDirection } from '@/Components/Tables/SortableHeader';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
+import Combobox, { type ComboboxOption } from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
@@ -32,6 +33,23 @@ export default function Index({
     const [searchInput, setSearchInput] = useState(filters.search ?? '');
     const [importOpen, setImportOpen] = useState(
         canManage && Boolean(errors.csv),
+    );
+    const categoryOptions = useMemo<ComboboxOption[]>(
+        () =>
+            categories.map((cat) => ({
+                value: cat,
+                label: cat,
+                keywords: cat,
+            })),
+        [categories],
+    );
+    const stockStatusOptions = useMemo<ComboboxOption[]>(
+        () => [
+            { value: 'low_stock', label: 'Kritis / Menipis', keywords: 'kritis menipis low stock' },
+            { value: 'out_of_stock', label: 'Stok Habis (0)', keywords: 'habis kosong nol out of stock' },
+            { value: 'sufficient', label: 'Stok Aman', keywords: 'aman cukup sufficient' },
+        ],
+        [],
     );
     const [toggleTarget, setToggleTarget] = useState<Ingredient | null>(null);
     const [toggling, setToggling] = useState(false);
@@ -298,46 +316,42 @@ export default function Index({
                                 />
                             </div>
 
-                            <select
-                                name="category"
-                                value={category}
-                                onChange={(e) =>
-                                    visitWithFilters({
-                                        category: e.target.value,
-                                    })
-                                }
-                                aria-label="Kategori"
-                                className="rounded-full border-0 bg-primary/5 px-4 py-3 text-body text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 md:w-48"
-                            >
-                                <option value="">Semua Kategori</option>
-                                {categories.map((cat) => (
-                                    <option key={cat} value={cat}>
-                                        {cat}
-                                    </option>
-                                ))}
-                            </select>
-
-                            {canViewStock && (
-                                <select
-                                    name="stock_status"
-                                    value={stockStatus}
-                                    onChange={(e) =>
+                            <div className="md:w-52">
+                                <Combobox
+                                    name="category"
+                                    value={category}
+                                    options={categoryOptions}
+                                    clearable
+                                    onValueChange={(nextCategory) =>
                                         visitWithFilters({
-                                            stock_status: e.target.value,
+                                            category: nextCategory,
                                         })
                                     }
-                                    aria-label="Kondisi stok"
-                                    className="rounded-full border-0 bg-primary/5 px-4 py-3 text-body text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 md:w-52"
-                                >
-                                    <option value="">Semua Kondisi Stok</option>
-                                    <option value="low_stock">
-                                        Kritis / Menipis
-                                    </option>
-                                    <option value="out_of_stock">
-                                        Stok Habis (0)
-                                    </option>
-                                    <option value="sufficient">Stok Aman</option>
-                                </select>
+                                    aria-label="Kategori"
+                                    placeholder="Cari kategori..."
+                                    emptyText="Kategori tidak ditemukan."
+                                    className="rounded-full py-2.5 text-body"
+                                />
+                            </div>
+
+                            {canViewStock && (
+                                <div className="md:w-56">
+                                    <Combobox
+                                        name="stock_status"
+                                        value={stockStatus}
+                                        options={stockStatusOptions}
+                                        clearable
+                                        onValueChange={(nextStockStatus) =>
+                                            visitWithFilters({
+                                                stock_status: nextStockStatus,
+                                            })
+                                        }
+                                        aria-label="Kondisi stok"
+                                        placeholder="Cari kondisi stok..."
+                                        emptyText="Kondisi stok tidak ditemukan."
+                                        className="rounded-full py-2.5 text-body"
+                                    />
+                                </div>
                             )}
 
                             <button type="submit" className="sr-only">

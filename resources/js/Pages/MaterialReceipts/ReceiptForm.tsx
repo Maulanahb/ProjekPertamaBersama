@@ -4,7 +4,7 @@ import { getCsrfToken } from '@/lib/navigation';
 import { useFormDraft } from '@/lib/useFormDraft';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
-import { DateInput, FORM_INPUT_CLASS, FormField, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
+import { DateInput, FORM_INPUT_CLASS, FormField, RupiahInput, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
@@ -288,7 +288,7 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                     <p role="status">{reading?'Membaca nota…':notice}</p>
                     <div className="grid gap-3 sm:grid-cols-2">
                         {!data.supplier_id && <label>Nama toko (opsional)<input className={FORM_INPUT_CLASS} value={data.shop} maxLength={150} onChange={e=>setData('shop',e.target.value)}/></label>}
-                        {canViewBuyPrice && <label>Total tertulis (opsional)<input type="number" min="0" step="0.01" className={FORM_INPUT_CLASS} value={data.invoice_total} onChange={e=>setData('invoice_total',e.target.value)}/></label>}
+                        {canViewBuyPrice && <label>Total tertulis (opsional)<RupiahInput allowDecimal placeholder="Contoh: 250.000" className="text-right" value={data.invoice_total} onValueChange={raw=>setData('invoice_total',raw)}/></label>}
                     </div>
                     {canViewBuyPrice && <p>Hasil hitung Rp {calculated.toLocaleString('id-ID')}</p>}
                     {discrepancy && <label className="block text-amber-900"><input name="checked_difference" required type="checkbox" key={calculated+':'+data.invoice_total+':'+data.items.map(i=>i.written).join(',')}/> Saya sudah memeriksa selisih nota. Selisih tidak dibagikan ke harga barang.</label>}
@@ -546,15 +546,15 @@ export default function ReceiptForm(props: ReceiptCreateProps | ReceiptEditProps
                                                 label={data.purchase_order_id ? 'Harga satuan PO (opsional)' : 'Harga beli aktual (Rp)'}
                                                 error={errors[`${prefix}.unit_price`]}
                                             >
-                                                <TextInput
+                                                <RupiahInput
                                                     id={`${prefix}.unit_price`}
                                                     required={!data.purchase_order_id}
-                                                    type="number"
-                                                    step="0.01"
-                                                    min="0"
+                                                    allowDecimal
+                                                    placeholder="Contoh: 35.000"
+                                                    className="text-right"
                                                     value={item.unit_price ?? ''}
-                                                    onChange={(event) =>
-                                                        updateItem(index, { unit_price: event.target.value })
+                                                    onValueChange={(raw) =>
+                                                        updateItem(index, { unit_price: raw })
                                                     }
                                                 />
                                                 {data.purchase_order_id && (item.unit_price ?? '') === '' && (

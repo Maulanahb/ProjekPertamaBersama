@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
-import { DateInput, FORM_INPUT_CLASS } from '@/Components/Forms/FormInputs';
+import { DateInput, FORM_INPUT_CLASS, RupiahInput } from '@/Components/Forms/FormInputs';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import Combobox, { type ComboboxOption } from '@/Components/Ui/Combobox';
@@ -404,6 +404,7 @@ export default function MarketNoteDialog({
                                 id={ingredientSelectId}
                                 value={ingredientId}
                                 options={catalogComboboxOptions}
+                                clearable
                                 onValueChange={(nextVal) => {
                                     setIngredientId(nextVal);
                                     setTouched((prev) => ({ ...prev, ingredient_id: true }));
@@ -432,19 +433,17 @@ export default function MarketNoteDialog({
                                 <span aria-hidden="true" className="text-danger-text">*</span>
                                 <span className="sr-only"> (wajib diisi)</span>
                             </label>
-                            <input
+                            <RupiahInput
                                 id={priceInputId}
-                                type="text"
-                                inputMode="decimal"
-                                autoComplete="off"
+                                allowDecimal
                                 required
                                 autoFocus
                                 disabled={submitting}
-                                placeholder="Contoh: 29500 atau 29.500"
-                                className={`${FORM_INPUT_CLASS} text-right tabular-nums`}
+                                placeholder="Contoh: 29.500"
+                                className="text-right"
                                 value={priceText}
-                                onChange={(e) => {
-                                    setPriceText(e.target.value);
+                                onValueChange={(raw) => {
+                                    setPriceText(raw);
                                     setFieldErrors((prev) => ({ ...prev, price: '' }));
                                 }}
                                 onBlur={() => setTouched((prev) => ({ ...prev, price: true }))}

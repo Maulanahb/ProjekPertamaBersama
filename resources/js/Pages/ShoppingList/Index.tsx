@@ -3,6 +3,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { DateInput, FORM_INPUT_CLASS } from '@/Components/Forms/FormInputs';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
+import Combobox, { type ComboboxOption } from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
@@ -282,24 +283,26 @@ function AllocationPanel({
                         <label htmlFor="allocation-source-select" className="mb-1.5 block text-xs font-semibold text-ink">
                             Pilih Nota Penerimaan Terkonfirmasi
                         </label>
-                        <select
+                        <Combobox
                             id="allocation-source-select"
                             aria-label="Nota pembelian"
-                            className={`${FORM_INPUT_CLASS} h-10 w-full bg-white text-sm`}
                             value={id}
-                            onChange={(e) => {
-                                setId(e.target.value);
+                            options={sources.map((s): ComboboxOption => ({
+                                value: String(s.id),
+                                label: `${formatDate(s.date)} · ${s.receipt} · ${s.name}`,
+                                description: remainingText(s.remaining, s.unit),
+                                keywords: `${s.date} ${s.receipt} ${s.name} ${s.unit}`,
+                            }))}
+                            clearable
+                            onValueChange={(nextId) => {
+                                setId(nextId);
                                 setManual({});
                                 setError('');
                             }}
-                        >
-                            <option value="">-- Pilih nota penerimaan & barang --</option>
-                            {sources.map((s) => (
-                                <option key={s.id} value={s.id}>
-                                    {`${formatDate(s.date)} · ${s.receipt} · ${s.name} · ${remainingText(s.remaining, s.unit)}`}
-                                </option>
-                            ))}
-                        </select>
+                            placeholder="Cari & pilih nota penerimaan & barang..."
+                            emptyText="Nota penerimaan tidak ditemukan."
+                            className="h-10 bg-white py-2 text-sm"
+                        />
                         <p className="mt-1.5 text-xs text-muted">
                             Hanya penerimaan kondisi baik yang sudah dikonfirmasi Gudang yang muncul di daftar ini.
                         </p>

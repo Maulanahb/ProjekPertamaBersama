@@ -1,6 +1,6 @@
 import { router, useForm, usePage } from '@inertiajs/react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { DateInput, FORM_INPUT_CLASS, RequiredFieldsLegend } from '@/Components/Forms/FormInputs';
+import { DateInput, FORM_INPUT_CLASS, RequiredFieldsLegend, RupiahInput } from '@/Components/Forms/FormInputs';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import Combobox, { type ComboboxOption } from '@/Components/Ui/Combobox';
@@ -1819,20 +1819,18 @@ export default function Index({
                                                         </td>
                                                         <td className="block px-3 py-2 text-right align-top md:table-cell md:min-w-36">
                                                             <span className="float-left text-xs leading-8 md:hidden">Harga baru (Rp)</span>
-                                                            <input
+                                                            <RupiahInput
                                                                 ref={(el) => {
                                                                     draftRowInputRefs.current[x.id] = el;
                                                                 }}
                                                                 aria-label={`Harga ${x.name} ${x.unit}`}
-                                                                type="number"
-                                                                min="0"
-                                                                step="0.01"
+                                                                allowDecimal
                                                                 placeholder="Kosong"
-                                                                className={`${FORM_INPUT_CLASS} h-8 w-32 px-2.5 py-1 text-right text-xs tabular-nums ${
+                                                                className={`h-8 w-32 px-2.5 py-1 text-right text-xs ${
                                                                     isZero ? 'border-warning-text bg-warning-bg/70' : ''
                                                                 }`}
                                                                 value={value}
-                                                                onChange={(e) => {
+                                                                onValueChange={(raw) => {
                                                                     if ((undoStacks[x.id]?.length ?? 0) > 0) {
                                                                         setUndoStacks((prev) => {
                                                                             const next = { ...prev };
@@ -1842,7 +1840,7 @@ export default function Index({
                                                                     }
                                                                     form.setData('prices', {
                                                                         ...form.data.prices,
-                                                                        [x.id]: e.target.value,
+                                                                        [x.id]: raw,
                                                                     });
                                                                 }}
                                                             />

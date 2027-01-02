@@ -1,4 +1,4 @@
-import { DateInput } from '@/Components/Forms/FormInputs';
+import { DateInput, RupiahInput } from '@/Components/Forms/FormInputs';
 import { router, useForm, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/Components/Ui/Dialog';
@@ -741,10 +741,22 @@ export default function OrderIntakeReview({ intake, matchedItems, catalog: origi
                         {(['name','category','unit','selling_price'] as const).map(field => (
                             <label key={field} className="block text-sm font-medium">
                                 {{name:'Nama bahan baku', category:'Kategori (opsional)', unit:'Satuan', selling_price:'Harga jual (Rp)'}[field]}
-                                <input className="mt-1 block w-full rounded-lg border-line text-sm focus-visible:ring-2 focus-visible:ring-primary" required={field !== 'category'}
-                                    type={field === 'selling_price' ? 'number' : 'text'} min="0.01" step="0.01"
-                                    value={ingredient.data[field]} disabled={ingredient.processing}
-                                    onChange={event => ingredient.setData(field, event.target.value)} />
+                                {field === 'selling_price' ? (
+                                    <RupiahInput
+                                        allowDecimal
+                                        required
+                                        placeholder="Contoh: 45.000"
+                                        className="mt-1 rounded-lg text-right text-sm"
+                                        value={ingredient.data.selling_price}
+                                        disabled={ingredient.processing}
+                                        onValueChange={(raw) => ingredient.setData('selling_price', raw)}
+                                    />
+                                ) : (
+                                    <input className="mt-1 block w-full rounded-lg border-line text-sm focus-visible:ring-2 focus-visible:ring-primary" required={field !== 'category'}
+                                        type="text"
+                                        value={ingredient.data[field]} disabled={ingredient.processing}
+                                        onChange={event => ingredient.setData(field, event.target.value)} />
+                                )}
                                 {ingredient.errors[field] && <span role="alert" className="text-red-700">{ingredient.errors[field]}</span>}
                             </label>
                         ))}

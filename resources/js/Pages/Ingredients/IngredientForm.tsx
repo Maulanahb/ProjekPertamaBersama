@@ -6,19 +6,29 @@ import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import {
     FORM_INPUT_CLASS,
     FormField,
+    RupiahInput,
     TextareaInput,
     TextInput,
 } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
+import Combobox, { type ComboboxOption } from '@/Components/Ui/Combobox';
 import { useFormDraft } from '@/lib/useFormDraft';
 import type { Ingredient } from '@/types/ingredient';
 
-type UnitGroupKey = 'berat' | 'volume' | 'satuan' | 'kemasan' | 'lainnya';
+type UnitGroupKey = '' | 'berat' | 'volume' | 'satuan' | 'kemasan' | 'lainnya';
+
+const UNIT_GROUP_OPTIONS: ComboboxOption[] = [
+    { value: 'berat', label: 'Berat / Timbangan (kg, gram, ons)', keywords: 'berat timbangan kg gram ons' },
+    { value: 'volume', label: 'Volume / Cairan (liter, ml)', keywords: 'volume cairan liter ml' },
+    { value: 'satuan', label: 'Satuan Hitung (pcs, butir, lembar)', keywords: 'satuan hitung pcs butir lembar' },
+    { value: 'kemasan', label: 'Kemasan & Wadah (bungkus, ikat, kaleng, botol, karung)', keywords: 'kemasan wadah bungkus ikat kaleng botol karung' },
+    { value: 'lainnya', label: 'Lainnya (Ketik Manual Sendiri...)', keywords: 'lainnya manual' },
+];
 
 const UNITS_BY_GROUP: Record<
-    Exclude<UnitGroupKey, 'lainnya'>,
+    Exclude<UnitGroupKey, '' | 'lainnya'>,
     Array<{ value: string; label: string }>
 > = {
     berat: [
@@ -45,12 +55,15 @@ const UNITS_BY_GROUP: Record<
 };
 
 function detectUnitGroup(unit: string): UnitGroupKey {
+    if (!unit) {
+        return '';
+    }
     for (const [grp, list] of Object.entries(UNITS_BY_GROUP)) {
         if (list.some((item) => item.value === unit)) {
-            return grp as Exclude<UnitGroupKey, 'lainnya'>;
+            return grp as Exclude<UnitGroupKey, '' | 'lainnya'>;
         }
     }
-    return unit ? 'lainnya' : 'berat';
+    return 'lainnya';
 }
 
 function formatTrimmedDecimal(value: number): string {
@@ -79,7 +92,7 @@ export default function IngredientForm({
     const canManagePrices = Boolean(auth.permissions['ptmas.prices.manage']);
     const canAdjustStock = Boolean(auth.permissions['stock-adjustments.create']);
     const isEdit = mode === 'edit' && ingredient !== undefined;
-    const initialUnit = ingredient?.unit ?? 'kg';
+    const initialUnit = ingredient?.unit ?? '';
     const initialGroup = detectUnitGroup(initialUnit);
 
     const [unitGroup, setUnitGroup] = useState<UnitGroupKey>(initialGroup);
@@ -185,7 +198,7 @@ export default function IngredientForm({
         if (nextGroup === 'lainnya') {
             setData('unit', customUnit);
         } else {
-            setData('unit', UNITS_BY_GROUP[nextGroup][0].value);
+            setData('unit', '');
         }
     };
 
@@ -300,33 +313,21 @@ export default function IngredientForm({
                                     label="Kelompok Takaran / Satuan"
                                     required
                                 >
-                                    <select
+                                    <Combobox
                                         id="unit_group"
                                         value={unitGroup}
-                                        onChange={(e) =>
+                                        options={UNIT_GROUP_OPTIONS}
+                                        clearable
+                                        required
+                                        onValueChange={(nextVal) =>
                                             handleGroupChange(
-                                                e.target.value as UnitGroupKey,
+                                                nextVal as UnitGroupKey,
                                             )
                                         }
-                                        className={FORM_INPUT_CLASS}
-                                    >
-                                        <option value="berat">
-                                            Berat / Timbangan (kg, gram, ons)
-                                        </option>
-                                        <option value="volume">
-                                            Volume / Cairan (liter, ml)
-                                        </option>
-                                        <option value="satuan">
-                                            Satuan Hitung (pcs, butir, lembar)
-                                        </option>
-                                        <option value="kemasan">
-                                            Kemasan &amp; Wadah (bungkus, ikat,
-                                            kaleng, botol, karung)
-                                        </option>
-                                        <option value="lainnya">
-                                            Lainnya (Ketik Manual Sendiri...)
-                                        </option>
-                                    </select>
+                                        placeholder="Cari kelompok takaran..."
+                                        emptyText="Kelompok takaran tidak ditemukan."
+                                        className="py-2 text-body"
+                                    />
                                     <p className="mt-1 text-small text-muted">
                                         Pilih kategori takaran bahan baku.
                                     </p>
@@ -341,26 +342,37 @@ export default function IngredientForm({
                                     error={errors.unit}
                                 >
                                     {unitGroup !== 'lainnya' ? (
-                                        <select
+                                        <Combobox
                                             id="unit_select"
                                             value={data.unit}
-                                            onChange={(e) =>
-                                                setData('unit', e.target.value)
+                                            options={
+                                                unitGroup
+                                                    ? UNITS_BY_GROUP[unitGroup].map((item) => ({
+                                                          value: item.value,
+                                                          label: item.label,
+                                                          keywords: `${item.value} ${item.label}`,
+                                                      }))
+                                                    : Object.values(UNITS_BY_GROUP)
+                                                          .flat()
+                                                          .map((item) => ({
+                                                              value: item.value,
+                                                              label: item.label,
+                                                              keywords: `${item.value} ${item.label}`,
+                                                          }))
                                             }
+                                            clearable
+                                            required
+                                            onValueChange={(nextUnit) => {
+                                                setData('unit', nextUnit);
+                                                if (nextUnit && !unitGroup) {
+                                                    setUnitGroup(detectUnitGroup(nextUnit));
+                                                }
+                                            }}
                                             aria-label="Satuan bahan baku"
-                                            className={FORM_INPUT_CLASS}
-                                        >
-                                            {UNITS_BY_GROUP[unitGroup].map(
-                                                (item) => (
-                                                    <option
-                                                        key={item.value}
-                                                        value={item.value}
-                                                    >
-                                                        {item.label}
-                                                    </option>
-                                                ),
-                                            )}
-                                        </select>
+                                            placeholder="Cari & pilih satuan..."
+                                            emptyText="Satuan tidak ditemukan."
+                                            className="py-2 text-body"
+                                        />
                                     ) : (
                                         <TextInput
                                             id="unit_select"
@@ -489,20 +501,15 @@ export default function IngredientForm({
                                     label="Harga Beli Pasar / Modal (Rp)"
                                     error={errors.standard_price}
                                 >
-                                    <TextInput
+                                    <RupiahInput
                                         id="standard_price"
-                                        type="number"
-                                        step="1"
-                                        min="0"
                                         name="standard_price"
                                         value={data.standard_price}
-                                        onChange={(e) =>
-                                            setData(
-                                                'standard_price',
-                                                e.target.value,
-                                            )
+                                        onValueChange={(raw) =>
+                                            setData('standard_price', raw)
                                         }
-                                        placeholder="Contoh: 35000"
+                                        placeholder="Contoh: 35.000"
+                                        className="text-right"
                                     />
                                     <p className="mt-1 text-small text-muted">
                                         Harga beli internal PT MAS (terkunci dari Admin Operasional, Gudang &amp; Customer RS).

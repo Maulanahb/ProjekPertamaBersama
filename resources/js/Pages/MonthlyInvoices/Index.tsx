@@ -1,11 +1,12 @@
 import { Form, router, usePage } from '@inertiajs/react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import { DateInput, MonthInput, FORM_INPUT_CLASS, FormField, TextInput } from '@/Components/Forms/FormInputs';
+import { DateInput, MonthInput, FormField, TextInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
+import Combobox, { type ComboboxOption } from '@/Components/Ui/Combobox';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { getMonthlyInvoiceStatus } from '@/lib/statuses';
@@ -142,6 +143,18 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
         (mode === 'monthly'
             ? period === selection.billing_period
             : periodStart === appliedPeriodStart && periodEnd === appliedPeriodEnd);
+    const customerOptions = useMemo<ComboboxOption[]>(
+        () =>
+            customers.map((rs) => ({
+                value: String(rs.id),
+                label: `${rs.name}${rs.city ? ` (${rs.city})` : ''}`,
+                description: matchesCurrentSelection
+                    ? `${rs.unbilled_nota_count} siap ditagih, ${rs.disputed_nota_count} berselisih`
+                    : undefined,
+                keywords: `${rs.name} ${rs.city ?? ''}`,
+            })),
+        [customers, matchesCurrentSelection],
+    );
     const changed = customer !== String(selection.customer_id ?? '') || !matchesCurrentSelection;
     const selectionPeriodLabel =
         selection.period_label ||
@@ -250,17 +263,18 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                             }`}
                         >
                             <FormField htmlFor="customer" label="Rumah sakit" required>
-                                <select
-                                    id="customer" name="customer_id" className={FORM_INPUT_CLASS} required
-                                    value={customer} onChange={(event) => setCustomer(event.target.value)}
-                                >
-                                    {!customers.length && <option value="">Belum ada rumah sakit aktif</option>}
-                                    {customers.map((rs) => (
-                                        <option value={rs.id} key={rs.id}>
-                                            {`${rs.name}${rs.city ? ` (${rs.city})` : ''}${matchesCurrentSelection ? ` - ${rs.unbilled_nota_count} siap ditagih, ${rs.disputed_nota_count} berselisih` : ''}`}
-                                        </option>
-                                    ))}
-                                </select>
+                                <Combobox
+                                    id="customer"
+                                    name="customer_id"
+                                    value={customer}
+                                    options={customerOptions}
+                                    clearable
+                                    required
+                                    onValueChange={(nextId) => setCustomer(nextId)}
+                                    placeholder={customers.length ? 'Cari & pilih rumah sakit...' : 'Belum ada rumah sakit aktif'}
+                                    emptyText="Rumah sakit tidak ditemukan."
+                                    className="min-h-[42px] py-2 text-body"
+                                />
                             </FormField>
                             {mode === 'monthly' ? (
                                 <FormField htmlFor="period" label="Bulan realisasi" required>
