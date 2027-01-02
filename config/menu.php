@@ -25,8 +25,7 @@ return [
         ]],
         ['title' => 'Master, Akun & Laporan', 'items' => [
             ['label' => 'Katalog Bahan (SKU)', 'route' => ['ingredients.index'], 'icon' => 'package'],
-            ['label' => 'Rumah Sakit (Klien)', 'route' => ['customers.index'], 'icon' => 'user'],
-            ['label' => 'Kelola Akun', 'route' => ['admin.users.index'], 'icon' => 'users'],
+            ['label' => 'Akun & Rumah Sakit', 'route' => ['admin.users.index'], 'icon' => 'users'],
             $laporan,
         ]],
     ],

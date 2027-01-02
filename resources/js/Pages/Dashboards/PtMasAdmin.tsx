@@ -43,6 +43,7 @@ interface MarketTrendSeries {
     latest_price_date?: string | null;
     is_carry_over?: boolean;
     points: MarketTrendPoint[];
+    history_points?: MarketTrendPoint[];
 }
 
 interface TopItemRow {
@@ -349,6 +350,8 @@ export default function PtMasAdminDashboard({
         selectedCustomerId ? String(selectedCustomerId) : '',
     );
     const [selectedCommodityId, setSelectedCommodityId] = useState<number>(0);
+    const [trendDateFrom, setTrendDateFrom] = useState<string>('');
+    const [trendDateTo, setTrendDateTo] = useState<string>('');
     const [topItemMetric, setTopItemMetric] = useState<TopItemMetric>('revenue');
     const [discrepancyFilter, setDiscrepancyFilter] = useState<'' | 'short_return' | 'over_weight'>('');
     const [deletingExpenseId, setDeletingExpenseId] = useState<number | null>(null);
@@ -482,16 +485,41 @@ export default function PtMasAdminDashboard({
         [marketTrendAnalytics, selectedCommodityId],
     );
 
+    const filteredTrendPoints = useMemo(() => {
+        if (!activeTrend) {
+            return [];
+        }
+        const sourcePoints =
+            activeTrend.history_points && activeTrend.history_points.length > 0
+                ? activeTrend.history_points
+                : activeTrend.points;
+
+        return sourcePoints.filter((pt) => {
+            if (!pt.date) {
+                return true;
+            }
+            if (trendDateFrom && pt.date < trendDateFrom) {
+                return false;
+            }
+            if (trendDateTo && pt.date > trendDateTo) {
+                return false;
+            }
+            return true;
+        });
+    }, [activeTrend, trendDateFrom, trendDateTo]);
+
     // BI Chart #1: Line Chart Time-Series Tren Harga Beli (Nota & Harian) vs Harga Kontrak
     const trendLineConfig = useMemo<ChartConfiguration<'line'>>(() => {
-        const points = activeTrend?.points ?? [];
-        const isRisingDanger = (activeTrend?.buy_change_pct ?? 0) > 0;
+        const points = filteredTrendPoints;
+        const firstBuy = points[0]?.buy_price ?? null;
+        const lastBuy = points[points.length - 1]?.buy_price ?? null;
+        const isRisingDanger =
+            firstBuy !== null && lastBuy !== null
+                ? lastBuy > firstBuy
+                : (activeTrend?.buy_change_pct ?? 0) > 0;
         const buyColor = isRisingDanger ? '#DC2626' : '#EA580C';
         const buyFill = isRisingDanger ? 'rgba(220, 38, 38, 0.12)' : 'rgba(234, 88, 12, 0.12)';
-        const buyDatasetLabel =
-            activeTrend?.price_source === 'market_note'
-                ? 'Harga Beli Aktual (Catatan Harian / Nota)'
-                : 'Harga Beli Aktual (Nota / Harian)';
+        const buyDatasetLabel = 'Harga Beli Aktual';
 
         return {
             type: 'line',
@@ -594,7 +622,7 @@ export default function PtMasAdminDashboard({
                 },
             },
         };
-    }, [activeTrend]);
+    }, [activeTrend, filteredTrendPoints]);
 
     // BI Chart #2: Grouped Bar Perbandingan Omzet, HPP (Modal Barang) & Laba Kotor per Rumah Sakit
     const hospitalMarginBarConfig = useMemo<ChartConfiguration<'bar'>>(
@@ -805,7 +833,7 @@ export default function PtMasAdminDashboard({
                                 }
                             }}
                             aria-labelledby="period-label"
-                            className="[&>span:first-child]:w-32 [&>span:nth-child(2)]:w-24"
+                            className="[&>span:first-child]:w-36 [&>span:nth-child(2)]:w-28"
                         />
                         {customers.length > 0 && (
                             <div className="w-48 min-w-0 sm:w-52">
@@ -888,37 +916,45 @@ export default function PtMasAdminDashboard({
                     </div>
                     <div className="rounded-[20px] border border-line bg-white p-5">
                         <p className="text-xs font-semibold uppercase tracking-wider text-muted">
-                            {isHospitalFiltered ? 'Laba Kotor RS' : 'Laba Bersih'}
+                            Margin Keuntungan
                         </p>
-                        <p
-                            className={`mt-1.5 text-xl font-bold tabular-nums ${
-                                isHospitalFiltered
-                                    ? summary.gross_profit !== null && summary.gross_profit !== undefined && summary.gross_profit < 0
-                                        ? 'text-[#DC2626]'
-                                        : 'text-[#15803D]'
-                                    : operatingProfit !== null && operatingProfit < 0
+                        {(() => {
+                            const activeMarginPct = isHospitalFiltered
+                                ? (summary.gross_margin_pct ?? null)
+                                : operatingMargin;
+                            const activeProfitRp = isHospitalFiltered
+                                ? (summary.gross_profit ?? null)
+                                : operatingProfit;
+                            const marginColor =
+                                activeMarginPct === null
+                                    ? 'text-ink'
+                                    : activeMarginPct < 0
                                       ? 'text-[#DC2626]'
-                                      : 'text-[#15803D]'
-                            }`}
-                        >
-                            {isHospitalFiltered
-                                ? complete && summary.gross_profit !== null && summary.gross_profit !== undefined
-                                    ? formatRupiah(summary.gross_profit)
-                                    : 'Belum lengkap'
-                                : complete && operatingProfit !== null
-                                  ? formatRupiah(operatingProfit)
-                                  : 'Belum lengkap'}
-                        </p>
-                        <p className="mt-1 text-xs font-semibold text-ink tabular-nums">
-                            {isHospitalFiltered
-                                ? `Margin Kotor: ${!complete ? 'Belum lengkap' : summary.gross_margin_pct !== null && summary.gross_margin_pct !== undefined ? formatPercent(summary.gross_margin_pct) : 'Tidak tersedia'}`
-                                : `Margin Bersih: ${!complete ? 'Belum lengkap' : operatingMargin !== null ? formatPercent(operatingMargin) : 'Tidak tersedia'}`}
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-muted">
-                            {isHospitalFiltered
-                                ? 'Laba bersih dihitung di mode Semua RS'
-                                : 'Omzet - HPP - Biaya Operasional'}
-                        </p>
+                                      : activeMarginPct < 15
+                                        ? 'text-[#B45309]'
+                                        : 'text-[#15803D]';
+                            return (
+                                <>
+                                    <p className={`mt-1.5 text-xl font-bold tabular-nums ${marginColor}`}>
+                                        {!complete
+                                            ? 'Belum lengkap'
+                                            : activeMarginPct !== null
+                                              ? formatPercent(activeMarginPct)
+                                              : 'Tidak tersedia'}
+                                    </p>
+                                    <p className="mt-1 text-xs font-semibold text-ink tabular-nums">
+                                        {isHospitalFiltered
+                                            ? `Laba Kotor RS: ${!complete ? 'Belum lengkap' : activeProfitRp !== null ? formatRupiah(activeProfitRp) : 'Tidak tersedia'}`
+                                            : `Laba Bersih: ${!complete ? 'Belum lengkap' : activeProfitRp !== null ? formatRupiah(activeProfitRp) : 'Tidak tersedia'}`}
+                                    </p>
+                                    <p className="mt-0.5 text-[11px] text-muted">
+                                        {isHospitalFiltered
+                                            ? 'Laba bersih dihitung di mode Semua RS'
+                                            : 'Omzet - HPP - Biaya Operasional'}
+                                    </p>
+                                </>
+                            );
+                        })()}
                     </div>
                 </div>
             ) : (
@@ -1026,25 +1062,18 @@ export default function PtMasAdminDashboard({
             {showProfit && (
             <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
                 <div className="flex flex-col justify-between rounded-[20px] border border-line bg-white p-5 lg:col-span-7">
-                    <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="min-w-0 flex-1">
-                            <h2 className="text-sm font-bold text-ink">Tren Harga Beli vs Harga Kontrak</h2>
-                            <p className="mt-0.5 text-xs text-muted">
-                                {`Harga beli aktual (nota penerimaan & catatan harian) dibanding Harga Kontrak RS hingga ${formatPeriodMonth(period)}.`}
-                                {activeTrend?.latest_price_date && (
-                                    <span>
-                                        {` · Terbaru ${formatCompactDate(activeTrend.latest_price_date)}`}
-                                        {activeTrend.is_carry_over ? ` (terakhir sebelum ${formatPeriodMonth(period)})` : ''}
-                                    </span>
-                                )}
-                                {activeTrend?.margin_alert === 'ambiguous_price' && ' · Beberapa harga pada hari yang sama'}
-                            </p>
-                        </div>
-                        <div className="flex shrink-0 flex-col items-end gap-2">
-                            <div className="flex flex-wrap items-center justify-end gap-3">
+                    <div className="mb-3 space-y-2.5">
+                        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                            <div className="min-w-0">
+                                <h2 className="text-sm font-bold text-ink">Tren Harga Beli vs Harga Kontrak</h2>
+                                <p className="mt-0.5 text-xs text-muted">
+                                    Perbandingan harga beli aktual vs harga kontrak per tanggal.
+                                </p>
+                            </div>
+                            <div className="flex shrink-0 flex-wrap items-center justify-end gap-3">
                                 {activeTrend && (
                                     <div className="text-right">
-                                        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Selisih Harga Kontrak - Beli</p>
+                                        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Selisih</p>
                                         <p className={`text-xs font-bold tabular-nums ${alertMeta ? SPREAD_COLORS[alertMeta.variant] : 'text-muted'}`}>
                                             {activeTrend.spread_rp === null
                                                 ? '—'
@@ -1055,7 +1084,7 @@ export default function PtMasAdminDashboard({
                                     </div>
                                 )}
                                 {marketTrendAnalytics.length > 0 && (
-                                    <div className="w-56 min-w-0">
+                                    <div className="w-52 min-w-0">
                                         <Combobox
                                             aria-label="Cari bahan untuk grafik tren harga"
                                             value={selectedCommodityId > 0 ? String(selectedCommodityId) : ''}
@@ -1069,38 +1098,72 @@ export default function PtMasAdminDashboard({
                                     </div>
                                 )}
                             </div>
-                            {(alertMeta || activeTrend?.price_source_label) && (
-                                <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                    {alertMeta && <Badge variant={alertMeta.variant}>{alertMeta.label}</Badge>}
-                                    {activeTrend?.price_source_label && (
-                                        <Badge variant={activeTrend.price_source === 'purchase_receipt' ? 'info' : 'warning'}>
-                                            {activeTrend.price_source_label}
-                                        </Badge>
-                                    )}
-                                </div>
-                            )}
                         </div>
+
+                        {marketTrendAnalytics.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-2 border-t border-line/70 pt-2.5">
+                                <span className="text-[11px] font-semibold text-muted">Filter tanggal:</span>
+                                <div className="w-36">
+                                    <DateInput
+                                        aria-label="Tanggal mulai grafik tren"
+                                        placeholder="Dari hh/bb/tttt"
+                                        max={trendDateTo || today}
+                                        value={trendDateFrom}
+                                        onChange={setTrendDateFrom}
+                                        className="h-8 py-1 text-xs"
+                                    />
+                                </div>
+                                <span className="text-xs text-muted">s.d.</span>
+                                <div className="w-36">
+                                    <DateInput
+                                        aria-label="Tanggal akhir grafik tren"
+                                        placeholder="Sampai hh/bb/tttt"
+                                        min={trendDateFrom || undefined}
+                                        max={today}
+                                        value={trendDateTo}
+                                        onChange={setTrendDateTo}
+                                        className="h-8 py-1 text-xs"
+                                    />
+                                </div>
+                                {(trendDateFrom || trendDateTo) && (
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-8 rounded-full px-3 text-xs"
+                                        onClick={() => {
+                                            setTrendDateFrom('');
+                                            setTrendDateTo('');
+                                        }}
+                                    >
+                                        Reset
+                                    </Button>
+                                )}
+                            </div>
+                        )}
                     </div>
 
                     {marketTrendAnalytics.length === 0 ? (
                         <div className="flex h-[235px] items-center justify-center rounded-lg border border-dashed border-line px-4 text-center text-xs text-muted">
-                            {`Belum ada data harga beli (nota maupun catatan harian) hingga ${formatPeriodMonth(period)}.`}
+                            {`Belum ada data harga beli hingga ${formatPeriodMonth(period)}.`}
                         </div>
                     ) : !activeTrend ? (
                         <div className="flex h-[235px] flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-line bg-surface-low/40 px-4 text-center text-xs text-muted">
                             <Icon name="search" className="h-5 w-5 text-muted/70" />
                             <p className="font-semibold text-ink">Pilih bahan untuk menampilkan grafik tren</p>
-                            <p>{`Ketik atau pilih dari ${marketTrendAnalytics.length} bahan pada kolom pencarian di kanan atas.`}</p>
+                            <p>{`Ketik atau pilih dari ${marketTrendAnalytics.length} bahan pada kolom pencarian di atas.`}</p>
                         </div>
-                    ) : activeTrend.points.length === 0 ? (
+                    ) : filteredTrendPoints.length === 0 ? (
                         <div className="flex h-[235px] items-center justify-center rounded-lg border border-dashed border-line px-4 text-center text-xs text-muted">
-                            {`Belum ada titik riwayat harga beli untuk ${activeTrend.name} hingga ${formatPeriodMonth(period)}.`}
+                            {trendDateFrom || trendDateTo
+                                ? `Tidak ada catatan harga beli untuk ${activeTrend.name} pada rentang tanggal yang dipilih.`
+                                : `Belum ada riwayat harga beli untuk ${activeTrend.name}.`}
                         </div>
                     ) : (
-                        <div className="h-[280px] flex-1">
+                        <div className="h-[270px] flex-1">
                             <ChartCanvas
                                 config={trendLineConfig}
-                                ariaLabel={`Grafik tren ${activeTrend.price_source_label ?? 'harga beli'} dibanding Harga Kontrak untuk ${activeTrend.name}`}
+                                ariaLabel={`Grafik tren harga beli dibanding Harga Kontrak untuk ${activeTrend.name}`}
                             />
                         </div>
                     )}

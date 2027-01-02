@@ -211,6 +211,10 @@ class NavigationMenuService
                 || $request->routeIs('admin.margin.index');
         }
 
+        if ($routeName === 'admin.users.index') {
+            return $request->routeIs('admin.users.*', 'admin.password-resets.*', 'admin.account-requests.*', 'customers.*');
+        }
+
         if ($routeName === 'portal.dashboard' || $routeName === 'portal.catalog') {
             return $request->routeIs($routeName);
         }

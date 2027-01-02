@@ -276,11 +276,12 @@ export function MonthInput({
                     className="h-9 rounded-[20px] py-1 text-xs leading-tight"
                 />
             </span>
-            <span className="w-24 shrink-0 sm:w-28">
+            <span className="w-28 shrink-0 sm:w-32">
                 <Combobox
                     value={year}
                     options={yearOptions}
                     clearable={clearable}
+                    hideSearchIcon
                     onValueChange={(nextYear) => {
                         if (!nextYear) {
                             update('', clearable ? '' : month);

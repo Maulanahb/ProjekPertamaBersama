@@ -3,6 +3,7 @@ import { useState } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import FlashAlert from '@/Components/Feedback/FlashAlert';
+import AccountCustomerTabs from '@/Components/Navigation/AccountCustomerTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import FilterBar from '@/Components/Tables/FilterBar';
 import Pagination from '@/Components/Tables/Pagination';
@@ -138,8 +139,9 @@ export default function Index({ customers, filters }: CustomersIndexProps) {
 
     return (
         <ErpLayout title="Rumah Sakit & Klien">
+            <AccountCustomerTabs active="customers" />
             <PageHeader
-                eyebrow="Master Data"
+                eyebrow={auth.permissions['admin.users.manage'] ? 'Akun & Rumah Sakit' : 'Master Data'}
                 title="Rumah Sakit & Klien"
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
