@@ -54,7 +54,7 @@ const QUICK_ACTION_DEFS: QuickActionItem[] = [
         icon: 'inbox',
         routeName: 'order-intakes.index',
         permission: 'ptmas.intake.manage',
-        keywords: 'intake po pdf foto gambar wa excel upload parser rs',
+        keywords: 'pesanan po masuk intake pdf foto gambar wa excel upload parser rs',
     },
     {
         id: 'ptmas-orders',

@@ -50,8 +50,11 @@ const OPERATION_ERROR_KEYS = [
 function resolveInitialMarginTab(url: string): MarginTab {
     const qs = url.includes('?') ? url.split('?')[1] : '';
     const raw = new URLSearchParams(qs).get('tab');
-    if (raw === 'reports' || raw === 'operations' || raw === 'overview') {
-        return raw;
+    if (raw === 'reports' || raw === 'finance') {
+        return 'reports';
+    }
+    if (raw === 'operations' || raw === 'risk') {
+        return 'operations';
     }
     return 'overview';
 }
@@ -61,6 +64,7 @@ export default function PtMasAdminDashboard({
     today,
     canViewProfit = true,
     selectedCustomerId = null,
+    customers = [],
     analyticsMode = false,
     activeOrders = [],
     heroMetrics,
@@ -94,7 +98,12 @@ export default function PtMasAdminDashboard({
         Boolean(analyticsMode) || url.startsWith('/admin/margin') || url.startsWith('/admin/analytics');
 
     const safeActiveOrders = Array.isArray(activeOrders) ? activeOrders : [];
-    const safeComparisonCustomers = Array.isArray(comparisonCustomers) ? comparisonCustomers : [];
+    const safeComparisonCustomers =
+        Array.isArray(comparisonCustomers) && comparisonCustomers.length > 0
+            ? comparisonCustomers
+            : Array.isArray(customers)
+              ? customers
+              : [];
     const safeReviewQueue = Array.isArray(reviewQueue) ? reviewQueue : [];
     const safeRevenueByHospital = Array.isArray(revenueByHospital) ? revenueByHospital : [];
     const safeMarketTrend = Array.isArray(marketTrendAnalytics) ? marketTrendAnalytics : [];
@@ -338,6 +347,7 @@ export default function PtMasAdminDashboard({
                             id={isMarginPage ? 'report-period' : 'header-report-period'}
                             name="period"
                             defaultValue={period}
+                            fallbackYear={period.slice(0, 4)}
                             required={isMarginPage}
                             contextLabel="Bulan laporan"
                             aria-label="Pilih bulan laporan"
@@ -346,7 +356,7 @@ export default function PtMasAdminDashboard({
                                     applyDashboardFilters(nextPeriod, comparisonCustomerId);
                                 }
                             }}
-                            className="[&_select]:h-10 [&_select]:rounded-[10px] [&_select]:border-line [&_select]:bg-white [&_select]:py-1 [&_select]:pl-3 [&_select]:pr-8 [&_select]:text-xs"
+                            className="[&>span:first-child]:w-36 [&>span:nth-child(2)]:w-28"
                         />
                         {isMarginPage ? (
                             <Button
@@ -973,6 +983,7 @@ export default function PtMasAdminDashboard({
                                     topItems={safeTopItems}
                                     topItemsByMetric={topItemsByMetric}
                                     fulfillmentAnalytics={fulfillmentAnalytics}
+                                    onOpenRiskTab={() => updateMarginTab('operations')}
                                 />
                             </div>
                         )}
@@ -984,6 +995,7 @@ export default function PtMasAdminDashboard({
                                 period={period}
                                 report={ownerReport}
                                 reconciliation={timeReconciliation}
+                                selectedCustomerName={selectedCustomerId ? selectedHospitalName : null}
                             />
                         )}
                     </div>

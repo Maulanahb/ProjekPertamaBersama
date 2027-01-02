@@ -42,12 +42,13 @@ return [
         ]],
     ],
 
-    // 3. Gudang & Pengiriman — Belanja & Packing (Pesanan RS + Untuk Persediaan + Surat Jalan Hari Ini), Persediaan (3 Tab), bebas harga jual/kontrak/margin
+    // 3. Gudang & Pengiriman — Belanja & Packing, Persediaan (3 Tab), dan Harga Beli Harian (bebas harga jual/kontrak/margin)
     'gudang' => [
         ['title' => 'Utama', 'items' => [$dashboard]],
         ['title' => 'Operasional', 'items' => [
             ['label' => 'Belanja & Packing', 'route' => ['shopping-list.index'], 'badgeKey' => 'shopping-list.index', 'icon' => 'cart'],
             ['label' => 'Persediaan', 'route' => ['ingredients.index'], 'badgeKey' => 'persediaan.index', 'icon' => 'package'],
+            ['label' => 'Harga Beli', 'route' => ['admin.purchase-prices.index'], 'icon' => 'book'],
         ]],
         ['title' => 'Laporan', 'items' => [$laporan]],
     ],

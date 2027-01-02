@@ -1,4 +1,5 @@
 import type {
+    ExpenseCategorySubtotal,
     OwnerFinancialReport,
     PurchasePriceAnalytics,
     TimeReconciliationSummary,
@@ -10,7 +11,7 @@ export interface MarketTrendPoint {
     date?: string;
     buy_price: number;
     contract_price: number | null;
-    source?: 'purchase_receipt';
+    source?: 'purchase_receipt' | 'market_note';
     source_label?: string;
     receipt_number?: string | null;
     is_carry_over?: boolean;
@@ -39,11 +40,13 @@ export interface MarketTrendSeries {
     spread_rp: number | null;
     spread_pct: number | null;
     margin_alert: MarginAlertCode;
-    price_source?: 'purchase_receipt' | 'none';
+    price_source?: 'purchase_receipt' | 'market_note' | 'none';
     price_source_label?: string;
     latest_price_date?: string | null;
     is_carry_over?: boolean;
+    revenue?: number;
     points: MarketTrendPoint[];
+    history_points?: MarketTrendPoint[];
 }
 
 export interface TopItemRow {
@@ -75,6 +78,34 @@ export interface FulfillmentDiscrepancy {
     notes: string | null;
 }
 
+export interface RevisionChangeSummary {
+    name: string;
+    unit: string;
+    action: string;
+    old: number;
+    after: number;
+    delta: number;
+    difference: number;
+}
+
+export interface FulfillmentRevisionEntry {
+    id: number;
+    order_id: number;
+    order_number: string;
+    nota_number: string;
+    customer_name: string;
+    delivery_date: string;
+    version: number;
+    status: 'approved' | 'pending' | 'rejected' | string;
+    source: string;
+    message: string;
+    reason: string | null;
+    changes_count: number;
+    net_difference_rp: number;
+    created_at: string;
+    changes: RevisionChangeSummary[];
+}
+
 export interface FulfillmentAnalytics {
     delivered_lines_count: number;
     exact_count: number;
@@ -86,6 +117,14 @@ export interface FulfillmentAnalytics {
     total_short_qty: number;
     short_value_rp: number;
     discrepancies: FulfillmentDiscrepancy[];
+    revisions_count?: number;
+    approved_revisions_count?: number;
+    pending_revisions_count?: number;
+    rejected_revisions_count?: number;
+    revised_orders_count?: number;
+    revised_lines_count?: number;
+    revision_net_value_rp?: number;
+    revision_entries?: FulfillmentRevisionEntry[];
 }
 
 export interface ContractComparisonMeta {
@@ -363,6 +402,8 @@ export interface PtMasAdminDashboardProps {
     today?: string;
     canViewProfit?: boolean;
     selectedCustomerId?: number | null;
+    customers?: Array<{ id: number; name: string; city?: string | null }> | null;
+    expensesByCategory?: ExpenseCategorySubtotal[] | null;
     analyticsMode?: boolean;
     activeOrders?: ActiveOrderRow[] | null;
     heroMetrics?: DashboardHeroMetrics;

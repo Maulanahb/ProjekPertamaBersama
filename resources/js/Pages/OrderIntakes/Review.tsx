@@ -1,7 +1,7 @@
 import { router, useForm, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import { DateInput, RequiredFieldsLegend } from '@/Components/Forms/FormInputs';
+import { DateInput, RequiredFieldsLegend, RupiahInput } from '@/Components/Forms/FormInputs';
 import ItemNote from '@/Components/Forms/ItemNote';
 import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
@@ -2288,17 +2288,28 @@ export default function OrderIntakeReview({
                                         <span className="sr-only"> (wajib diisi)</span>
                                     </>
                                 )}
-                                <input
-                                    className="mt-1 block w-full rounded-lg border border-outline text-sm focus-visible:ring-2 focus-visible:ring-primary"
-                                    required={field !== 'category'}
-                                    aria-required={field !== 'category' || undefined}
-                                    type={field === 'selling_price' ? 'number' : 'text'}
-                                    min="0.01"
-                                    step="0.01"
-                                    value={ingredient.data[field]}
-                                    disabled={ingredient.processing}
-                                    onChange={(event) => ingredient.setData(field, event.target.value)}
-                                />
+                                {field === 'selling_price' ? (
+                                    <RupiahInput
+                                        allowDecimal
+                                        required
+                                        aria-required="true"
+                                        placeholder="Contoh: 45.000"
+                                        className="mt-1 rounded-lg text-right text-sm tabular-nums"
+                                        value={ingredient.data.selling_price}
+                                        disabled={ingredient.processing}
+                                        onValueChange={(raw) => ingredient.setData('selling_price', raw)}
+                                    />
+                                ) : (
+                                    <input
+                                        className="mt-1 block w-full rounded-lg border border-outline text-sm focus-visible:ring-2 focus-visible:ring-primary"
+                                        required={field !== 'category'}
+                                        aria-required={field !== 'category' || undefined}
+                                        type="text"
+                                        value={ingredient.data[field]}
+                                        disabled={ingredient.processing}
+                                        onChange={(event) => ingredient.setData(field, event.target.value)}
+                                    />
+                                )}
                                 {ingredient.errors[field] && (
                                     <span role="alert" className="text-red-700">
                                         {ingredient.errors[field]}

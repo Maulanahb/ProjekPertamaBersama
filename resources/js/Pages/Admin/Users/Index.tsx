@@ -2,7 +2,7 @@ import { Form, router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import { FORM_INPUT_CLASS, FormField, TextInput } from '@/Components/Forms/FormInputs';
+import { FormField, TextInput } from '@/Components/Forms/FormInputs';
 import AccountTabs from '@/Components/Navigation/AccountTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Pagination from '@/Components/Tables/Pagination';
@@ -11,6 +11,7 @@ import SortableHeader from '@/Components/Tables/SortableHeader';
 import type { SortDirection } from '@/Components/Tables/SortableHeader';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
+import Combobox from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
@@ -190,11 +191,33 @@ export default function Index(props: UsersIndexProps) {
                             <TextInput id="search" name="search" defaultValue={filters.search} placeholder="Ketik nama atau email..." />
                         </FormField>
                         <FormField htmlFor="role" label="Peran">
-                            <select id="role" name="role" defaultValue={filters.role} className={FORM_INPUT_CLASS}
-                                onChange={(event) => event.currentTarget.form?.requestSubmit()}>
-                                <option value="">Semua Peran</option>
-                                {Object.entries(roles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                            </select>
+                            <Combobox
+                                id="role"
+                                name="role"
+                                value={filters.role ?? ''}
+                                clearable
+                                options={Object.entries(roles).map(([value, label]) => ({
+                                    value,
+                                    label,
+                                    keywords: `${value} ${label}`,
+                                }))}
+                                onValueChange={(nextRole) => {
+                                    router.get(
+                                        indexUrl,
+                                        {
+                                            search: filters.search || undefined,
+                                            role: nextRole || undefined,
+                                            status: activeTab,
+                                            sort: isCustomSort ? sort : undefined,
+                                            dir: isCustomSort ? dir : undefined,
+                                        },
+                                        { preserveState: true, preserveScroll: true, replace: true },
+                                    );
+                                }}
+                                placeholder="Cari peran..."
+                                emptyText="Peran tidak ditemukan."
+                                className="py-2 text-sm"
+                            />
                         </FormField>
                         <div className="min-w-0">
                             <span className="mb-1.5 block text-label uppercase text-muted">Status</span>

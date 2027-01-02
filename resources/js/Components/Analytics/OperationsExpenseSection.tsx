@@ -1,10 +1,10 @@
-import { useForm } from '@inertiajs/react';
+import { router, useForm } from '@inertiajs/react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import { DateInput, parseDate, RupiahInput } from '@/Components/Forms/FormInputs';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
-import Combobox from '@/Components/Ui/Combobox';
+import Combobox, { type ComboboxOption } from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import {
     formatCompactDate,
@@ -20,12 +20,24 @@ import {
 } from '@/Components/Dashboard/types';
 
 const EXPENSE_LABELS: Record<string, string> = {
+    salary: 'Gaji Karyawan',
+    tax: 'Pajak',
     manpower: 'Tenaga Kerja / Sortir',
-    waste: 'Susut / Bahan Rusak',
-    transport: 'Armada / Pendingin',
     shipping: 'Ongkir / Pengiriman',
-    other: 'Lainnya',
+    transport: 'Armada / Pendingin',
+    waste: 'Susut / Bahan Rusak',
+    other: 'Operasional Lainnya',
 };
+
+const EXPENSE_CATEGORY_OPTIONS: ComboboxOption[] = [
+    { value: 'salary', label: 'Gaji Karyawan', keywords: 'gaji karyawan upah staf salary' },
+    { value: 'tax', label: 'Pajak', keywords: 'pajak pph ppn tax' },
+    { value: 'manpower', label: 'Tenaga Kerja / Sortir', keywords: 'tenaga kerja sortir packing manpower' },
+    { value: 'shipping', label: 'Ongkir / Pengiriman', keywords: 'ongkir pengiriman ekspedisi shipping' },
+    { value: 'transport', label: 'Armada / Pendingin', keywords: 'armada bbm solar pendingin transport' },
+    { value: 'waste', label: 'Susut / Bahan Rusak', keywords: 'susut rusak busuk waste' },
+    { value: 'other', label: 'Operasional Lainnya', keywords: 'lainnya listrik sewa operasional other' },
+];
 
 interface OperationsExpenseSectionProps {
     period: string;
@@ -61,7 +73,7 @@ export default function OperationsExpenseSection({
 
     const expenseForm = useForm({
         expense_date: today ?? formatLocalCalendarDate(new Date()),
-        category: 'manpower',
+        category: '',
         description: '',
         amount: '',
     });
@@ -70,6 +82,7 @@ export default function OperationsExpenseSection({
     const [clientExpenseErrors, setClientExpenseErrors] = useState<Record<string, string>>({});
     const [dismissedServerErrors, setDismissedServerErrors] = useState<Set<string>>(() => new Set());
     const [confirmTarget, setConfirmTarget] = useState<'price' | 'expense' | null>(null);
+    const [deletingExpenseId, setDeletingExpenseId] = useState<number | null>(null);
 
     useEffect(() => {
         setDismissedServerErrors(new Set());
@@ -161,6 +174,9 @@ export default function OperationsExpenseSection({
             expenseForm.setData('expense_date', parsedDate.iso);
         }
 
+        if (!expenseForm.data.category) {
+            nextErrors.category = 'Pilih kategori biaya terlebih dahulu.';
+        }
         if (!expenseForm.data.description.trim()) {
             nextErrors.description = 'Keterangan pengeluaran wajib diisi.';
         }
@@ -196,13 +212,22 @@ export default function OperationsExpenseSection({
                 preserveScroll: true,
                 preserveState: true,
                 onSuccess: () => {
-                    expenseForm.setData((prev) => ({ ...prev, description: '', amount: '' }));
+                    expenseForm.setData((prev) => ({ ...prev, category: '', description: '', amount: '' }));
                     setClientExpenseErrors({});
                 },
                 onError: () => setDismissedServerErrors(new Set()),
                 onFinish: () => setConfirmTarget(null),
             });
         }
+    };
+
+    const handleDeleteExpense = (expenseId: number) => {
+        setDeletingExpenseId(expenseId);
+        router.delete(route('admin.expenses.destroy', expenseId), {
+            preserveScroll: true,
+            preserveState: true,
+            onFinish: () => setDeletingExpenseId(null),
+        });
     };
 
     return (
@@ -393,32 +418,29 @@ export default function OperationsExpenseSection({
                             </div>
                             <div>
                                 <label htmlFor="admin-category" className="mb-1 block text-xs font-medium text-ink">
-                                    Kategori Beban
+                                    Kategori Biaya
                                 </label>
-                                <select
+                                <Combobox
                                     id="admin-category"
                                     name="category"
                                     value={expenseForm.data.category}
+                                    options={EXPENSE_CATEGORY_OPTIONS}
+                                    clearable
+                                    required
                                     aria-invalid={Boolean(expenseErr('category')) || undefined}
                                     aria-describedby={expenseErr('category') ? 'err-category' : undefined}
-                                    onChange={(e) => {
-                                        expenseForm.setData('category', e.target.value);
+                                    onValueChange={(nextCategory) => {
+                                        expenseForm.setData('category', nextCategory);
                                         expenseForm.clearErrors('category');
                                         setClientExpenseErrors((prev) => omitErrorKey(prev, 'category'));
                                         dismissServerError('category');
                                     }}
-                                    className={`w-full rounded-lg border bg-white px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 ${
-                                        expenseErr('category')
-                                            ? 'border-danger-text focus:ring-danger-text/20'
-                                            : 'border-outline focus:border-secondary focus:ring-secondary/20'
+                                    placeholder="Cari & pilih kategori biaya..."
+                                    emptyText="Kategori tidak ditemukan."
+                                    className={`rounded-lg py-1.5 text-xs ${
+                                        expenseErr('category') ? 'border-danger-text ring-1 ring-danger-text/20' : ''
                                     }`}
-                                >
-                                    {Object.entries(EXPENSE_LABELS).map(([key, label]) => (
-                                        <option key={key} value={key}>
-                                            {label}
-                                        </option>
-                                    ))}
-                                </select>
+                                />
                                 {expenseErr('category') && (
                                     <p id="err-category" role="alert" className="mt-1 text-xs text-danger-text">
                                         {expenseErr('category')}
@@ -582,12 +604,13 @@ export default function OperationsExpenseSection({
                                     <th scope="col" className="px-4 py-2.5">Tgl &amp; Kategori</th>
                                     <th scope="col" className="px-4 py-2.5">Keterangan</th>
                                     <th scope="col" className="px-4 py-2.5 text-right">Nominal</th>
+                                    <th scope="col" className="px-3 py-2.5 text-right">Aksi</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-line">
                                 {expenses.length === 0 ? (
                                     <tr>
-                                        <td colSpan={3} className="px-4 py-8 text-center text-muted">
+                                        <td colSpan={4} className="px-4 py-8 text-center text-muted">
                                             Belum ada beban operasional pada periode ini.
                                         </td>
                                     </tr>
@@ -612,6 +635,16 @@ export default function OperationsExpenseSection({
                                             </td>
                                             <td className="whitespace-nowrap px-4 py-2.5 text-right font-semibold text-amber-800">
                                                 {formatRupiah(exp.amount)}
+                                            </td>
+                                            <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                                                <button
+                                                    type="button"
+                                                    disabled={deletingExpenseId === exp.id}
+                                                    onClick={() => handleDeleteExpense(exp.id)}
+                                                    className="inline-flex min-h-8 items-center rounded-lg px-2 py-1 text-xs font-semibold text-danger-text transition-colors hover:bg-danger-bg disabled:opacity-50"
+                                                >
+                                                    {deletingExpenseId === exp.id ? 'Menghapus...' : 'Hapus'}
+                                                </button>
                                             </td>
                                         </tr>
                                     ))

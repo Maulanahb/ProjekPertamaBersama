@@ -23,13 +23,23 @@ interface Props {
     period: string;
     report: OwnerFinancialReport;
     reconciliation: TimeReconciliationSummary;
+    selectedCustomerName?: string | null;
 }
 
 type ReportRow = OwnerReportHospitalRow | OwnerReportItemRow;
 type BreakdownRow = OwnerReportHospitalItemBreakdown | OwnerReportItemHospitalBreakdown;
 
 const tabs = ['Ringkasan Usaha', 'Per Rumah Sakit', 'Per Barang'];
-const financialColumns = ['Omzet', 'Estimasi HPP', 'Estimasi Laba Kotor', 'Estimasi Margin Kotor'];
+const financialColumns = ['Omzet', 'HPP (Modal Barang)', 'Laba Kotor', 'Margin Kotor'];
+const EXPENSE_CATEGORY_LABELS: Record<string, string> = {
+    salary: 'Gaji Karyawan',
+    tax: 'Pajak',
+    manpower: 'Tenaga Kerja / Sortir',
+    shipping: 'Ongkir / Pengiriman',
+    transport: 'Armada / Pendingin',
+    waste: 'Susut / Bahan Rusak',
+    other: 'Operasional Lainnya',
+};
 const linkStyle = 'inline-flex min-h-8 items-center focus-visible:ring-2 focus-visible:ring-primary font-semibold text-primary underline underline-offset-2 hover:text-primary-dark';
 
 export function formatInvoiceAdjustment(value = 0) {
@@ -61,60 +71,49 @@ function estimate(value: number | null, complete: boolean, percentage = false) {
 
 function Reconciliation({ data }: { data: TimeReconciliationSummary }) {
     const entries = [
-        ['Omzet Realisasi', 'Tanggal kirim aktual', data.realized_revenue, `${data.realized_orders_count} pesanan`],
-        ['Pembelian Aktual', 'Jumlah dibeli × harga satuan pada nota', data.period_purchases_total, `${data.period_purchases_count} penerimaan`],
-        ['Kas Masuk', 'Tanggal pelunasan invoice', data.cash_in_total, `${data.cash_in_count} invoice`],
-        ['Piutang Akhir Periode', 'Invoice final yang belum lunas pada akhir periode. Draf tidak dihitung.', data.period_end_receivables_total, `${data.period_end_receivables_count} invoice`],
-        ['Biaya Operasional', 'Tanggal pengeluaran, hanya di tingkat usaha', data.operational_expenses_total, `${data.operational_expenses_count} pengeluaran`],
+        ['Uang Masuk (Pelunasan)', 'Tanggal pelunasan invoice', data.cash_in_total, `${data.cash_in_count} invoice lunas`],
+        ['Tagihan RS Belum Lunas', 'Invoice resmi belum dibayar s.d. akhir bulan', data.period_end_receivables_total, `${data.period_end_receivables_count} invoice`],
+        ['Belanja Bahan (Nota)', 'Total pembelian sesuai nota pemasok', data.period_purchases_total, `${data.period_purchases_count} penerimaan`],
     ] as const;
+    const hasPurchaseDiscrepancy = data.period_purchase_difference > 0 || data.purchases_missing_price_count > 0;
 
     return (
         <Card className="mb-6 min-w-0">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="font-display text-h3 text-ink">Rekonsiliasi Waktu</h2>
+                <h2 className="font-display text-h3 text-ink">Posisi Kas &amp; Transaksi Bulan Ini</h2>
                 <p className="text-xs tabular-nums text-muted">{formatCompactDate(data.period_start)} hingga {formatCompactDate(data.period_end)}</p>
             </div>
-            <div className="mt-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Ringkasan Utama</h3>
-                <dl className="mt-2 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                    {entries.map(([label, basis, amount, count]) => (
-                        <div key={label} className="min-w-0 border-t border-line pt-3">
-                            <dt className="text-sm font-semibold text-ink">{label}</dt>
-                            <dd className="mt-1 text-xs text-muted">
-                                <span className="block break-words text-base font-bold tabular-nums text-ink">{formatRupiah(amount)}</span>
-                                <span className="mt-0.5 block">{count}</span>
-                                <span className="mt-1 block">{basis}</span>
-                            </dd>
+            <dl className="mt-4 grid gap-4 sm:grid-cols-3">
+                {entries.map(([label, basis, amount, count]) => (
+                    <div key={label} className="rounded-xl border border-line bg-canvas/60 p-4">
+                        <dt className="text-sm font-semibold text-ink">{label}</dt>
+                        <dd className="mt-1.5 text-xs text-muted">
+                            <span className="block break-words text-lg font-bold tabular-nums text-ink">{formatRupiah(amount)}</span>
+                            <span className="mt-1 block font-medium text-ink/80">{count}</span>
+                            <span className="mt-0.5 block">{basis}</span>
+                        </dd>
+                    </div>
+                ))}
+            </dl>
+            {hasPurchaseDiscrepancy && (
+                <>
+                    <dl className="mt-4 grid gap-3 border-t border-line pt-3 text-sm sm:grid-cols-2">
+                        <div>
+                            <dt className="text-muted">Nilai fisik diterima (layak dan rusak)</dt>
+                            <dd className="font-semibold tabular-nums text-ink">{formatRupiah(data.period_received_total)}</dd>
                         </div>
-                    ))}
-                </dl>
-            </div>
-            <div className="mt-5 border-t border-line pt-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Pemeriksaan Penerimaan</h3>
-                <dl className="mt-2 grid gap-4 text-sm sm:grid-cols-2">
-                    <div className="min-w-0">
-                        <dt className="font-semibold text-ink">Nilai Fisik Diterima</dt>
-                        <dd className="mt-1">
-                            <span className="block min-w-0 break-words font-bold tabular-nums text-ink">{formatRupiah(data.period_received_total)}</span>
-                            <span className="mt-0.5 block text-xs text-muted">Nilai fisik diterima (layak dan rusak)</span>
-                        </dd>
-                    </div>
-                    <div className="min-w-0">
-                        <dt className="font-semibold text-ink">Selisih Pembelian &amp; Penerimaan</dt>
-                        <dd className="mt-1">
-                            <span className="block min-w-0 break-words font-bold tabular-nums text-ink">{formatRupiah(data.period_purchase_difference)}</span>
-                            <span className="mt-0.5 block text-xs text-muted">Selisih pembelian aktual terhadap fisik diterima</span>
-                        </dd>
-                    </div>
-                </dl>
-            </div>
-            {(data.period_purchase_difference > 0 || data.purchases_missing_price_count > 0) && (
-                <Alert role="status" variant="warning" className="mt-3">
-                    <AlertDescription>
-                        {data.period_purchase_difference > 0 && <p>Jumlah yang diterima kurang dari jumlah pada nota. Selisih ini tidak menambah stok atau HPP.</p>}
-                        {data.purchases_missing_price_count > 0 && <p>Nilai pembelian belum lengkap. Ada {data.purchases_missing_price_count} baris penerimaan tanpa harga beli.</p>}
-                    </AlertDescription>
-                </Alert>
+                        <div>
+                            <dt className="text-muted">Selisih pembelian dan penerimaan</dt>
+                            <dd className="font-semibold tabular-nums text-ink">{formatRupiah(data.period_purchase_difference)}</dd>
+                        </div>
+                    </dl>
+                    <Alert role="status" variant="warning" className="mt-3">
+                        <AlertDescription>
+                            {data.period_purchase_difference > 0 && <p>Jumlah yang diterima kurang dari jumlah pada nota. Selisih ini tidak menambah stok atau HPP.</p>}
+                            {data.purchases_missing_price_count > 0 && <p>Nilai pembelian belum lengkap. Ada {data.purchases_missing_price_count} baris penerimaan tanpa harga beli.</p>}
+                        </AlertDescription>
+                    </Alert>
+                </>
             )}
             {(data.purchases_fallback_receipt_date_count ?? 0) > 0 && data.purchases_date_basis_note && (
                 <p className="mt-3 text-sm text-muted">{data.purchases_date_basis_note}</p>
@@ -123,35 +122,113 @@ function Reconciliation({ data }: { data: TimeReconciliationSummary }) {
     );
 }
 
-function BusinessSummary({ business }: { business: OwnerFinancialReport['business'] }) {
+function BusinessSummary({
+    business,
+    selectedCustomerName,
+}: {
+    business: OwnerFinancialReport['business'];
+    selectedCustomerName?: string | null;
+}) {
     const complete = business.is_cost_complete;
     const adjustment = business.invoice_adjustment ?? 0;
     const correction = formatInvoiceAdjustment(adjustment);
-    const operatingLoss = complete && (business.estimated_operating_profit ?? 0) < 0;
-    const entries = [
-        ...(correction ? [
-            ['Omzet Bruto Nota', formatRupiah(business.gross_revenue ?? business.total_revenue - adjustment)],
-            ['Koreksi Invoice Final', correction],
-        ] : []),
-        [correction ? 'Omzet Terkoreksi' : 'Omzet', formatRupiah(business.total_revenue)],
-        ['Estimasi HPP', estimate(business.estimated_cogs, complete)],
-        ['Estimasi Laba Kotor (Rp)', estimate(business.estimated_gross_profit, complete), `Margin kotor · ${estimate(business.estimated_gross_margin_pct, complete, true)}`],
-        ['Biaya Operasional', formatRupiah(business.operational_expenses)],
-        ['Estimasi Laba Operasional (Rp)', estimate(business.estimated_operating_profit, complete), `Margin operasional · ${estimate(business.estimated_operating_margin_pct, complete, true)}`],
-    ] as const;
+    const isFilteredHospital = Boolean(selectedCustomerName);
+    const operatingLoss = !isFilteredHospital && complete && (business.estimated_operating_profit ?? 0) < 0;
+    const expenseCategories = business.expenses_by_category ?? [];
 
     return (
         <>
+            {isFilteredHospital && (
+                <p className="mb-3 rounded-lg border border-info-border bg-info-bg px-3.5 py-2.5 text-xs text-info-text">
+                    {`Filter aktif untuk ${selectedCustomerName}. Omzet, HPP, dan Laba Kotor mencerminkan transaksi RS ini. Biaya operasional (gaji, pajak, operasional) dicatat di tingkat seluruh usaha sehingga Laba Bersih dihitung pada tampilan Semua Rumah Sakit.`}
+                </p>
+            )}
             <dl className="divide-y divide-line text-sm text-ink">
-                {entries.map(([label, value, margin]) => (
-                    <div key={label} className={`flex flex-wrap items-baseline justify-between gap-2 px-3 py-3 last:bg-canvas last:font-bold ${operatingLoss ? 'last:text-danger-text' : ''}`}>
-                        <dt>{label}</dt>
-                        <dd className="ml-auto flex flex-wrap items-baseline justify-end gap-x-5 text-right tabular-nums">
-                            {margin && <span className="text-xs font-medium">{margin}</span>}
-                            <span className="min-w-32 font-semibold">{value}</span>
-                        </dd>
-                    </div>
-                ))}
+                {correction && (
+                    <>
+                        <div className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-3">
+                            <dt>Omzet Bruto Nota</dt>
+                            <dd className="ml-auto min-w-32 text-right font-semibold tabular-nums">
+                                {formatRupiah(business.gross_revenue ?? business.total_revenue - adjustment)}
+                            </dd>
+                        </div>
+                        <div className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-3">
+                            <dt>Koreksi Invoice Final</dt>
+                            <dd className="ml-auto min-w-32 text-right font-semibold tabular-nums">{correction}</dd>
+                        </div>
+                    </>
+                )}
+                <div className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-3">
+                    <dt>
+                        <span className="font-semibold">{correction ? 'Omzet Bersih (Terkoreksi)' : 'Omzet (Total Penjualan)'}</span>
+                        <span className="block text-xs text-muted">Jumlah barang terkirim dikali Harga Kontrak RS</span>
+                    </dt>
+                    <dd className="ml-auto min-w-32 text-right font-semibold tabular-nums">
+                        {formatRupiah(business.total_revenue)}
+                    </dd>
+                </div>
+                <div className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-3">
+                    <dt>
+                        <span className="font-semibold">HPP (Modal Barang)</span>
+                        <span className="block text-xs text-muted">Total modal pembelian bahan baku yang terkirim</span>
+                    </dt>
+                    <dd className="ml-auto min-w-32 text-right font-semibold tabular-nums">
+                        {estimate(business.estimated_cogs, complete)}
+                    </dd>
+                </div>
+                <div className="flex flex-wrap items-baseline justify-between gap-2 bg-slate-50/70 px-3 py-3">
+                    <dt>
+                        <span className="font-semibold">Laba Kotor (Omzet - HPP)</span>
+                        <span className="block text-xs text-muted">Keuntungan penjualan sebelum dikurangi biaya operasional</span>
+                    </dt>
+                    <dd className="ml-auto flex flex-wrap items-baseline justify-end gap-x-5 text-right tabular-nums">
+                        <span className="text-xs font-medium text-muted">
+                            Margin Kotor · {estimate(business.estimated_gross_margin_pct, complete, true)}
+                        </span>
+                        <span className="min-w-32 font-bold">
+                            {estimate(business.estimated_gross_profit, complete)}
+                        </span>
+                    </dd>
+                </div>
+                {!isFilteredHospital && (
+                    <>
+                        <div className="px-3 py-3">
+                            <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                <dt>
+                                    <span className="font-semibold">Biaya Operasional</span>
+                                    <span className="block text-xs text-muted">Gaji karyawan, pajak, pengiriman, armada, dan biaya rutin lainnya</span>
+                                </dt>
+                                <dd className="ml-auto min-w-32 text-right font-semibold tabular-nums">
+                                    {formatRupiah(business.operational_expenses)}
+                                </dd>
+                            </div>
+                            {expenseCategories.length > 0 && (
+                                <ul className="mt-2 space-y-1 border-t border-dashed border-line pt-2 pl-3 text-xs text-muted">
+                                    {expenseCategories.map((cat) => (
+                                        <li key={cat.category} className="flex items-center justify-between gap-2 tabular-nums">
+                                            <span>{`${EXPENSE_CATEGORY_LABELS[cat.category] ?? cat.category} (${cat.count})`}</span>
+                                            <span className="font-medium text-ink">{formatRupiah(cat.total)}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </div>
+                        <div className={`flex flex-wrap items-baseline justify-between gap-2 bg-canvas px-3 py-3.5 font-bold ${operatingLoss ? 'text-danger-text' : 'text-ink'}`}>
+                            <dt>
+                                <span>Laba Bersih (Laba Kotor - Biaya Operasional)</span>
+                                <span className="block text-xs font-normal text-muted">Keuntungan bersih usaha setelah seluruh pengeluaran</span>
+                            </dt>
+                            <dd className="ml-auto flex flex-wrap items-baseline justify-end gap-x-5 text-right tabular-nums">
+                                <span className="text-xs font-semibold">
+                                    Margin Bersih · {estimate(business.estimated_operating_margin_pct, complete, true)}
+                                </span>
+                                <span className="min-w-32 text-base font-bold">
+                                    {estimate(business.estimated_operating_profit, complete)}
+                                </span>
+                            </dd>
+                        </div>
+                    </>
+                )}
             </dl>
             {correction && (
                 <p className="mt-3 text-sm text-muted">
@@ -589,7 +666,7 @@ function SalesReport({ rows, byItem = false, allItems = [] }: { rows: ReportRow[
     );
 }
 
-export default function OwnerFinancialReportPanel({ period, report, reconciliation }: Props) {
+export default function OwnerFinancialReportPanel({ period, report, reconciliation, selectedCustomerName }: Props) {
     const { business } = report;
     const unallocated = formatInvoiceAdjustment(report.unallocated_invoice_adjustment);
     const invoiceDiscrepancies = report.invoice_discrepancies ?? [];
@@ -619,15 +696,17 @@ export default function OwnerFinancialReportPanel({ period, report, reconciliati
         <>
             <Reconciliation data={reconciliation} />
             <Card className="mb-6 min-w-0">
-                <h2 className="font-display text-h3 text-ink">Laporan Keuangan Periode {formatPeriodMonth(period)}</h2>
-                <p className="mt-1 text-sm text-muted">Metode HPP · {report.hpp_method_label}</p>
+                <h2 className="font-display text-h3 text-ink">
+                    {`Laporan Keuangan Periode ${formatPeriodMonth(period)}${selectedCustomerName ? ` — ${selectedCustomerName}` : ''}`}
+                </h2>
+                <p className="mt-1 text-sm text-muted">Dasar perhitungan HPP · {report.hpp_method_label}</p>
                 <p className="mt-1 text-xs font-medium text-muted">{TAX_STATUS_NOTICE}</p>
                 {!business.is_cost_complete && (
                     <div role="status" className="mt-4 rounded-lg border border-warning-border bg-warning-bg p-4 text-sm text-warning-text">
                         <Badge variant="warning">Biaya belum lengkap</Badge>
                         <p className="mt-2">
                             Omzet terverifikasi <strong>{formatRupiah(business.total_revenue)}</strong>.
-                            Biaya untuk {business.incomplete_lines_count} baris belum lengkap.
+                            Modal barang untuk {business.incomplete_lines_count} baris belum lengkap.
                             Laba tidak ditampilkan secara parsial.
                         </p>
                     </div>
@@ -757,7 +836,7 @@ export default function OwnerFinancialReportPanel({ period, report, reconciliati
                     ))}
                 </div>
                 <div role="tabpanel" aria-labelledby={`${id}-tab-0`} hidden={activeTab !== 0} tabIndex={activeTab === 0 ? 0 : undefined}>
-                    <div className="pt-4"><BusinessSummary business={business} /></div>
+                    <div className="pt-4"><BusinessSummary business={business} selectedCustomerName={selectedCustomerName} /></div>
                 </div>
                 <div role="tabpanel" aria-labelledby={`${id}-tab-1`} hidden={activeTab !== 1} tabIndex={activeTab === 1 && !report.by_hospital.length ? 0 : undefined}>
                     <div className="pt-4">{activeTab === 1 && <SalesReport rows={report.by_hospital} allItems={report.by_item} />}</div>

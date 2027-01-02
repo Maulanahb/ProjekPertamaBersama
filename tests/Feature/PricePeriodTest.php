@@ -393,10 +393,12 @@ class PricePeriodTest extends TestCase
         $endpoint = route('admin.price-periods.purchase-reference');
         $query = ['starts_on' => '2027-01-01', 'ingredient_ids' => $allSevenIds];
 
-        // Isolasi 4 role + tamu (khusus super_admin)
+        // Isolasi 4 role + tamu (super_admin & gudang untuk referensi beli harian; admin operasional & customer ditolak)
         $this->getJson($endpoint.'?'.http_build_query($query))->assertUnauthorized();
         $this->actingAs(User::factory()->admin()->create())->getJson($endpoint.'?'.http_build_query($query))->assertForbidden();
-        $this->actingAs($gudang)->getJson($endpoint.'?'.http_build_query($query))->assertForbidden();
+        $gudangRefJson = json_encode($this->actingAs($gudang)->getJson($endpoint.'?'.http_build_query($query))->assertOk()->json(), JSON_THROW_ON_ERROR);
+        $this->assertStringNotContainsString('selling_price', $gudangRefJson);
+        $this->assertStringNotContainsString('standard_price', $gudangRefJson);
         $this->actingAs($customerUser)->getJson($endpoint.'?'.http_build_query($query))->assertForbidden();
 
         // Halaman indeks periode harga tidak boleh memuat harga beli

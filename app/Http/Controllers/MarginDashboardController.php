@@ -116,7 +116,7 @@ class MarginDashboardController extends Controller
     {
         $validated = $request->validate([
             'expense_date' => ['required', 'date_format:Y-m-d'],
-            'category' => ['nullable', 'in:shipping,manpower,waste,transport,other'],
+            'category' => ['nullable', 'in:salary,tax,shipping,manpower,waste,transport,other'],
             'description' => ['required', 'string', 'max:255'],
             'amount' => ['required', 'numeric', 'gt:0'],
         ]);
@@ -132,6 +132,13 @@ class MarginDashboardController extends Controller
             'created_by' => $actor->id,
         ]);
 
-        return back()->with('success', 'Biaya lain berhasil dicatat ke estimasi hasil bersih usaha.');
+        return back()->with('success', 'Biaya operasional berhasil dicatat dan langsung mengurangi laba bersih.');
+    }
+
+    public function destroyExpense(OperationalExpense $operationalExpense): RedirectResponse
+    {
+        $operationalExpense->delete();
+
+        return back()->with('success', 'Biaya operasional berhasil dihapus.');
     }
 }

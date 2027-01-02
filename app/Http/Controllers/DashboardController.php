@@ -46,7 +46,6 @@ class DashboardController extends Controller
     ): InertiaResponse {
         /** @var User $user */
         $user = $request->user();
-
         $validated = $request->validate([
             'period' => ['nullable', 'string'],
             'comparison_customer_id' => ['nullable', 'integer', 'exists:customers,id'],
@@ -111,6 +110,8 @@ class DashboardController extends Controller
             $resolvedComparisonCustomerId,
             includeProfit: $canViewProfit,
             scopeCustomerId: $selectedCustomerId,
+            includeRevisions: $analyticsMode,
+            scopeHospitalReport: $analyticsMode,
         );
         $data = $summaryBundle['props'];
         $context = $summaryBundle['context'];
@@ -194,6 +195,10 @@ class DashboardController extends Controller
         $heroMetrics = $finance['heroMetrics'];
         $heroMetrics['pending_intakes_count'] = (int) ($data['summary']['pending_intakes'] ?? 0);
         $heroMetrics['unbilled_notas_count'] = (int) ($data['summary']['unbilled_notas'] ?? 0);
+
+        if (! $analyticsMode && $selectedCustomerId !== null) {
+            $data['summary']['total_revenue'] = $heroMetrics['revenue'];
+        }
 
         $data['canViewProfit'] = $canViewProfit;
         $data['selectedCustomerId'] = $selectedCustomerId;

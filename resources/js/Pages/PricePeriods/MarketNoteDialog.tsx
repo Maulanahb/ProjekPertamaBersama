@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import { DateInput, FORM_INPUT_CLASS, RupiahInput } from '@/Components/Forms/FormInputs';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
-import Combobox from '@/Components/Ui/Combobox';
+import Combobox, { type ComboboxOption } from '@/Components/Ui/Combobox';
 import {
     Dialog,
     DialogContent,
@@ -105,12 +105,13 @@ export default function MarketNoteDialog({
         [catalog, ingredientId],
     );
 
-    const ingredientOptions = useMemo(
+    const catalogComboboxOptions = useMemo<ComboboxOption[]>(
         () =>
             catalog.map((item) => ({
                 value: String(item.id),
                 label: `${item.name} (${item.unit})`,
-                keywords: `${item.name} ${item.unit} #${item.id}`,
+                description: `#${item.id}`,
+                keywords: `#${item.id} ${item.name} ${item.unit}`,
             })),
         [catalog],
     );
@@ -250,7 +251,7 @@ export default function MarketNoteDialog({
                             {isCorrection ? 'Koreksi catatan harga pasar' : 'Catat harga pasar'}
                         </DialogTitle>
                         <DialogDescription className="mt-1">
-                            Catatan manual disimpan sebagai acuan bertanggal. Tidak menimpa harga master hari ini, stok, HPP, nota, invoice, atau kontrak.
+                            Catatan harga beli harian otomatis memperbarui grafik dan analisis risiko di Margin &amp; Analitik tanpa mengubah stok, HPP, nota, invoice, atau Harga Kontrak RS.
                         </DialogDescription>
                     </div>
                     <Button
@@ -401,20 +402,21 @@ export default function MarketNoteDialog({
                             </label>
                             <Combobox
                                 id={ingredientSelectId}
-                                required
-                                disabled={isCorrection || submitting}
                                 value={ingredientId}
-                                options={ingredientOptions}
-                                placeholder="Ketik nama bahan..."
-                                emptyText="Bahan tidak ditemukan."
-                                className="h-[34px] rounded-input px-3 py-1 text-xs"
-                                onValueChange={(nextValue) => {
-                                    setIngredientId(nextValue);
+                                options={catalogComboboxOptions}
+                                clearable
+                                onValueChange={(nextVal) => {
+                                    setIngredientId(nextVal);
                                     setTouched((prev) => ({ ...prev, ingredient_id: true }));
                                     setFieldErrors((prev) => ({ ...prev, ingredient_id: '' }));
                                 }}
+                                placeholder="Ketik nama bahan..."
+                                emptyText="Bahan tidak ditemukan."
+                                disabled={isCorrection || submitting}
+                                required
                                 aria-invalid={Boolean(getVisibleError('ingredient_id'))}
                                 aria-describedby={getVisibleError('ingredient_id') ? ingErrId : undefined}
+                                className="h-[34px] py-1 text-xs"
                             />
                             {getVisibleError('ingredient_id') && (
                                 <p id={ingErrId} className="mt-1 text-[11px] text-danger-text">
@@ -433,14 +435,15 @@ export default function MarketNoteDialog({
                             </label>
                             <RupiahInput
                                 id={priceInputId}
+                                allowDecimal
                                 required
                                 autoFocus
                                 disabled={submitting}
                                 placeholder="Contoh: 29.500"
                                 className="text-right tabular-nums"
                                 value={priceText}
-                                onValueChange={(nextRaw) => {
-                                    setPriceText(nextRaw);
+                                onValueChange={(raw) => {
+                                    setPriceText(raw);
                                     setFieldErrors((prev) => ({ ...prev, price: '' }));
                                 }}
                                 onBlur={() => setTouched((prev) => ({ ...prev, price: true }))}

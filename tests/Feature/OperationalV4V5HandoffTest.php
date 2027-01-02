@@ -233,7 +233,7 @@ class OperationalV4V5HandoffTest extends TestCase
         $this->assertContains('Manajemen Akun', $superLabels);
         $this->assertNotContains('Pembelian Bahan Baku', $gudangLabels);
         $this->assertNotContains('Vendor', $gudangLabels);
-        $this->assertSame(['Beranda', 'Belanja & Packing', 'Persediaan', 'Cetak Laporan'], $gudangLabels);
+        $this->assertSame(['Beranda', 'Belanja & Packing', 'Persediaan', 'Harga Beli', 'Cetak Laporan'], $gudangLabels);
 
         $this->actingAs($admin)->get('/shopping-list?mode=stock')->assertForbidden();
 

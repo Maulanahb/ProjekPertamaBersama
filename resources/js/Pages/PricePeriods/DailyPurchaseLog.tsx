@@ -5,6 +5,7 @@ import { DateInput, FORM_INPUT_CLASS } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
+import Combobox from '@/Components/Ui/Combobox';
 import {
     Dialog,
     DialogContent,
@@ -44,7 +45,7 @@ import {
     validateReferenceRange,
 } from './referenceUtils';
 
-type SourceFilter = 'all' | 'receipt' | 'note_only' | 'empty';
+type SourceFilter = '' | 'receipt' | 'note_only' | 'empty';
 type HistoryPreset = '7d' | 'this_month' | 'prev_month' | 'custom';
 
 export interface ActiveDraftSummary {
@@ -66,6 +67,8 @@ export interface DailyPurchaseLogProps {
         ingredientName: string;
     }) => void;
     onInspectItem?: (ingredientId: number) => void;
+    canUseInContractDraft?: boolean;
+    externalReloadTick?: number;
 }
 
 interface DailyRowView {
@@ -97,6 +100,8 @@ export default function DailyPurchaseLog({
     activeDraft,
     onUseRangeInDraft,
     onInspectItem,
+    canUseInContractDraft = true,
+    externalReloadTick = 0,
 }: DailyPurchaseLogProps) {
     const dateInputId = useId();
     const searchInputId = useId();
@@ -106,7 +111,7 @@ export default function DailyPurchaseLog({
     const [selectedDate, setSelectedDate] = useState(todayIso);
     const [dateError, setDateError] = useState('');
     const [searchQuery, setSearchQuery] = useState('');
-    const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
+    const [sourceFilter, setSourceFilter] = useState<SourceFilter>('');
 
     const [dailyDataById, setDailyDataById] = useState<
         Record<number, PreviousMonthPurchaseReferenceItem>
@@ -251,7 +256,7 @@ export default function DailyPurchaseLog({
             }
         })();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [selectedDate, todayIso, catalog, reloadTick]);
+    }, [selectedDate, todayIso, catalog, reloadTick, externalReloadTick]);
 
     // Pulihkan fokus ke baris yang baru disimpan catatan pasarnya
     useEffect(() => {
@@ -835,17 +840,20 @@ export default function DailyPurchaseLog({
                             >
                                 Sumber harga
                             </label>
-                            <select
+                            <Combobox
                                 id={sourceFilterId}
-                                className={`${FORM_INPUT_CLASS} h-[34px] py-1 text-xs`}
                                 value={sourceFilter}
-                                onChange={(e) => setSourceFilter(e.target.value as SourceFilter)}
-                            >
-                                <option value="all">Semua sumber</option>
-                                <option value="receipt">Ada nota</option>
-                                <option value="note_only">Hanya catatan</option>
-                                <option value="empty">Belum dicatat</option>
-                            </select>
+                                clearable
+                                options={[
+                                    { value: '', label: 'Semua sumber', keywords: 'semua all' },
+                                    { value: 'receipt', label: 'Ada nota', keywords: 'nota penerimaan receipt' },
+                                    { value: 'note_only', label: 'Hanya catatan', keywords: 'catatan manual harian' },
+                                    { value: 'empty', label: 'Belum dicatat', keywords: 'kosong belum' },
+                                ]}
+                                onValueChange={(val) => setSourceFilter(val as SourceFilter)}
+                                placeholder="Cari sumber harga..."
+                                className="h-[34px] py-1 text-xs"
+                            />
                         </div>
 
                         <div className="flex items-end justify-start lg:justify-end">
@@ -1636,16 +1644,18 @@ export default function DailyPurchaseLog({
                                                 <span>Buka grafik MA 7 hari</span>
                                             </Button>
                                         )}
-                                        <Button
-                                            type="button"
-                                            variant="primary"
-                                            className="w-full"
-                                            disabled={Boolean(historyRangePending)}
-                                            onClick={handleRequestUseRangeInDraft}
-                                        >
-                                            <span>Gunakan rentang di draf</span>
-                                            <Icon name="arrow-right" className="h-4 w-4" />
-                                        </Button>
+                                        {canUseInContractDraft && (
+                                            <Button
+                                                type="button"
+                                                variant="primary"
+                                                className="w-full"
+                                                disabled={Boolean(historyRangePending)}
+                                                onClick={handleRequestUseRangeInDraft}
+                                            >
+                                                <span>Gunakan rentang di draf</span>
+                                                <Icon name="arrow-right" className="h-4 w-4" />
+                                            </Button>
+                                        )}
                                     </div>
                                 </>
                             )}
