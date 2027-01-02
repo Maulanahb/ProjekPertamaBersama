@@ -221,6 +221,7 @@ class MarginAnalyticsService
                 'order_intakes.external_po_number',
                 'order_intakes.nota_category',
                 'order_intakes.delivery_date',
+                'order_intakes.submitted_at',
                 'order_intakes.parsed_payload',
                 'order_intakes.created_at',
                 'oi_c.name as joined_customer_name',

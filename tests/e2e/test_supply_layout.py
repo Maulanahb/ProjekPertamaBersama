@@ -464,7 +464,7 @@ def test_order_intake_back_link_preserves_whitelisted_query(page: Page, login_as
     assert reloaded_qs.get("search") == ["TEST-R4-02-PO-007"]
     assert reloaded_qs.get("status") == ["needs_review"]
 
-    page.get_by_role("link", name="Kembali ke Antrean PO").click()
+    page.get_by_role("link", name="Kembali ke Antrean Pesanan").click()
     page.wait_for_url(re.compile(r"/order-intakes\?"))
     back_qs = parse_qs(urlsplit(page.url).query)
     assert back_qs.get("search") == ["TEST-R4-02-PO-007"]
@@ -474,7 +474,7 @@ def test_order_intake_back_link_preserves_whitelisted_query(page: Page, login_as
     # 2. Akses langsung tanpa query tetap fallback ke /order-intakes polos, dan param eksternal dibuang
     direct_path = "/" + review_path.split("?", 1)[0]
     page.goto(direct_path + "?return=https://evil.example/phish")
-    back_link = page.get_by_role("link", name="Kembali ke Antrean PO")
+    back_link = page.get_by_role("link", name="Kembali ke Antrean Pesanan")
     assert (back_link.get_attribute("href") or "") == "/order-intakes"
 
     # 3. Paginasi 51+ PO (page > 1) ikut dipertahankan (desktop)
@@ -484,7 +484,7 @@ def test_order_intake_back_link_preserves_whitelisted_query(page: Page, login_as
         page.locator('a:visible', has_text="Tinjau Pesanan").first.click()
         page.wait_for_url(re.compile(r"/order-intakes/\d+/review\?"))
         assert parse_qs(urlsplit(page.url).query).get("page") == ["2"]
-        page.get_by_role("link", name="Kembali ke Antrean PO").click()
+        page.get_by_role("link", name="Kembali ke Antrean Pesanan").click()
         page.wait_for_url(re.compile(r"/order-intakes\?"))
         assert parse_qs(urlsplit(page.url).query).get("page") == ["2"]
         assert parse_qs(urlsplit(page.url).query).get("status") == ["needs_review"]

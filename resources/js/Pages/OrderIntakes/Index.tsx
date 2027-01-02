@@ -690,7 +690,7 @@ export default function OrderIntakesIndex({
                     <div
                         className="flex flex-wrap items-center gap-2.5"
                         role="group"
-                        aria-label="Filter status antrean PO"
+                        aria-label="Filter status antrean pesanan"
                     >
                         {[
                             { value: "all", label: "Semua" },
@@ -724,7 +724,7 @@ export default function OrderIntakesIndex({
                         <form
                             onSubmit={handleSearchSubmit}
                             className="flex flex-wrap items-center gap-3.5"
-                            aria-label="Pencarian dan penyaringan antrean PO"
+                            aria-label="Pencarian dan penyaringan antrean pesanan"
                         >
                             <div className="relative min-w-[240px] flex-1">
                                 <label

@@ -474,6 +474,11 @@ class OrderIntakeFlowTest extends TestCase
         $superAdmin = User::factory()->superAdmin()->create();
         $admin = User::factory()->admin()->create();
         $inactiveAdmin = User::factory()->admin()->inactive()->create();
+        $softDeletedAdmin = User::factory()->admin()->create();
+        $softDeletedAdmin->delete();
+        $invalidEmailArchivedAdmin = User::factory()->admin()->create([
+            'email' => 'archived-admin@example.invalid',
+        ]);
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['name' => 'RS Kirim Terakhir', 'nota_code' => 'RSKT', 'is_active' => true]);
         $customerUser = User::factory()->customer($rs->id)->create();
@@ -554,6 +559,8 @@ class OrderIntakeFlowTest extends TestCase
         }
 
         Notification::assertNotSentTo($inactiveAdmin, WorkflowHandoffNotification::class);
+        Notification::assertNotSentTo($softDeletedAdmin, WorkflowHandoffNotification::class);
+        Notification::assertNotSentTo($invalidEmailArchivedAdmin, WorkflowHandoffNotification::class);
         Notification::assertNotSentTo($gudang, WorkflowHandoffNotification::class);
         Notification::assertNotSentTo($customerUser, WorkflowHandoffNotification::class);
     }

@@ -1118,7 +1118,7 @@ export default function OrderIntakeReview({
                             className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-outline bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                             <Icon name="arrow-left" className="h-3.5 w-3.5" />
-                            Kembali ke Antrean PO
+                            Kembali ke Antrean Pesanan
                         </AppLink>
                         {canAccessWarehouse && (
                             <AppLink

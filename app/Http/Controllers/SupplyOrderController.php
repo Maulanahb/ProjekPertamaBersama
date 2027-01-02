@@ -474,7 +474,7 @@ class SupplyOrderController extends Controller
                 $origin['oi_page'] = $oiPage;
             }
 
-            return [route('order-intakes.index', $oiParams), 'Kembali ke Antrean PO', $origin];
+            return [route('order-intakes.index', $oiParams), 'Kembali ke Antrean Pesanan', $origin];
         }
 
         if ($user->isAdmin() && $from === 'order-intake-review') {
