@@ -1,9 +1,10 @@
 import { useForm } from '@inertiajs/react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
-import { DateInput, parseDate } from '@/Components/Forms/FormInputs';
+import { DateInput, parseDate, RupiahInput } from '@/Components/Forms/FormInputs';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
+import Combobox from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import {
     formatCompactDate,
@@ -112,6 +113,17 @@ export default function OperationsExpenseSection({
 
     const selectedVolatile = volatileOptions.find(
         (v) => String(v.id) === priceForm.data.ingredient_id,
+    );
+
+    const volatileComboboxOptions = useMemo(
+        () =>
+            volatileOptions.map((item) => ({
+                value: String(item.id),
+                label: `${item.name} (${item.unit})`,
+                description: `Beli: ${formatRupiah(item.standard_price)}`,
+                keywords: `${item.name} ${item.unit}`,
+            })),
+        [volatileOptions],
     );
 
     const handlePriceSubmit = (e: FormEvent) => {
@@ -226,14 +238,20 @@ export default function OperationsExpenseSection({
                                 >
                                     Komoditas / Bahan
                                 </label>
-                                <select
+                                <Combobox
                                     id="admin-ingredient_id"
-                                    name="ingredient_id"
                                     value={priceForm.data.ingredient_id}
+                                    options={volatileComboboxOptions}
+                                    disabled={volatileOptions.length === 0}
+                                    placeholder={
+                                        volatileOptions.length === 0
+                                            ? 'Belum ada komoditas aktif'
+                                            : 'Ketik nama komoditas...'
+                                    }
+                                    emptyText="Komoditas tidak ditemukan."
                                     aria-invalid={Boolean(priceErr('ingredient_id')) || undefined}
                                     aria-describedby={priceErr('ingredient_id') ? 'err-ingredient_id' : undefined}
-                                    onChange={(e) => {
-                                        const id = e.target.value;
+                                    onValueChange={(id) => {
                                         const found = volatileOptions.find((v) => String(v.id) === id);
                                         priceForm.setData((prev) => ({
                                             ...prev,
@@ -244,21 +262,13 @@ export default function OperationsExpenseSection({
                                         setClientPriceErrors((prev) => omitErrorKey(prev, 'ingredient_id'));
                                         dismissServerError('ingredient_id');
                                     }}
-                                    className={`w-full rounded-lg border bg-white px-3 py-2 text-xs text-ink focus:outline-none focus:ring-2 ${
-                                        priceErr('ingredient_id')
-                                            ? 'border-danger-text focus:ring-danger-text/20'
-                                            : 'border-outline focus:border-secondary focus:ring-secondary/20'
-                                    }`}
-                                >
-                                    {volatileOptions.length === 0 && (
-                                        <option value="">Belum ada komoditas aktif</option>
-                                    )}
-                                    {volatileOptions.map((item) => (
-                                        <option key={item.id} value={item.id}>
-                                            {`${item.name} (${item.unit}) — Beli: ${formatRupiah(item.standard_price)}`}
-                                        </option>
-                                    ))}
-                                </select>
+                                    className="rounded-lg px-3 py-2 text-xs"
+                                />
+                                <input
+                                    type="hidden"
+                                    name="ingredient_id"
+                                    value={priceForm.data.ingredient_id}
+                                />
                                 {priceErr('ingredient_id') && (
                                     <p id="err-ingredient_id" role="alert" className="mt-1 text-xs text-danger-text">
                                         {priceErr('ingredient_id')}
@@ -272,25 +282,23 @@ export default function OperationsExpenseSection({
                                 >
                                     Harga Beli Pasar Baru (Rp)
                                 </label>
-                                <input
+                                <RupiahInput
                                     id="admin-new_buy_price"
                                     name="new_buy_price"
-                                    type="number"
-                                    min="0"
-                                    step="1"
+                                    placeholder="0"
                                     value={priceForm.data.new_buy_price}
                                     aria-invalid={Boolean(priceErr('new_buy_price')) || undefined}
                                     aria-describedby={priceErr('new_buy_price') ? 'err-new_buy_price' : undefined}
-                                    onChange={(e) => {
-                                        priceForm.setData('new_buy_price', e.target.value);
+                                    onValueChange={(nextRaw) => {
+                                        priceForm.setData('new_buy_price', nextRaw);
                                         priceForm.clearErrors('new_buy_price');
                                         setClientPriceErrors((prev) => omitErrorKey(prev, 'new_buy_price'));
                                         dismissServerError('new_buy_price');
                                     }}
-                                    className={`w-full rounded-lg border bg-white px-3 py-2 text-xs tabular-nums text-ink focus:outline-none focus:ring-2 ${
+                                    className={`rounded-lg px-3 py-2 text-xs tabular-nums ${
                                         priceErr('new_buy_price')
-                                            ? 'border-danger-text focus:ring-danger-text/20'
-                                            : 'border-outline focus:border-secondary focus:ring-secondary/20'
+                                            ? 'border-danger-text focus:border-danger-text focus:ring-danger-text/20'
+                                            : 'border-line focus:border-sage-teal focus:ring-sage-teal/20'
                                     }`}
                                 />
                                 {priceErr('new_buy_price') && (
@@ -456,25 +464,23 @@ export default function OperationsExpenseSection({
                                 <label htmlFor="admin-amount" className="mb-1 block text-xs font-medium text-ink">
                                     Nominal (Rp)
                                 </label>
-                                <input
+                                <RupiahInput
                                     id="admin-amount"
                                     name="amount"
-                                    type="number"
-                                    min="1"
-                                    step="1"
+                                    placeholder="0"
                                     value={expenseForm.data.amount}
                                     aria-invalid={Boolean(expenseErr('amount')) || undefined}
                                     aria-describedby={expenseErr('amount') ? 'err-amount' : undefined}
-                                    onChange={(e) => {
-                                        expenseForm.setData('amount', e.target.value);
+                                    onValueChange={(nextRaw) => {
+                                        expenseForm.setData('amount', nextRaw);
                                         expenseForm.clearErrors('amount');
                                         setClientExpenseErrors((prev) => omitErrorKey(prev, 'amount'));
                                         dismissServerError('amount');
                                     }}
-                                    className={`w-full rounded-lg border bg-white px-3 py-2 text-xs tabular-nums text-ink focus:outline-none focus:ring-2 ${
+                                    className={`rounded-lg px-3 py-2 text-xs tabular-nums ${
                                         expenseErr('amount')
-                                            ? 'border-danger-text focus:ring-danger-text/20'
-                                            : 'border-outline focus:border-secondary focus:ring-secondary/20'
+                                            ? 'border-danger-text focus:border-danger-text focus:ring-danger-text/20'
+                                            : 'border-line focus:border-sage-teal focus:ring-sage-teal/20'
                                     }`}
                                 />
                                 {expenseErr('amount') && (

@@ -943,7 +943,7 @@ export default function OrderIntakeReview({
             const tbody = rowElementRefs.current[targetIdx];
             tbody?.scrollIntoView({ behavior: 'smooth', block: 'center' });
             const focusTarget =
-                tbody?.querySelector<HTMLElement>('button[role="combobox"], input:not([readonly])') ??
+                tbody?.querySelector<HTMLElement>('[role="combobox"], input:not([readonly])') ??
                 rowNameInputRefs.current[targetIdx];
             focusTarget?.focus();
         }, 0);

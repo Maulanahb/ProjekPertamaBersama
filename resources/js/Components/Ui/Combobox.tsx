@@ -1,6 +1,12 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover';
-import { Command } from 'cmdk';
-import { useState } from 'react';
+import {
+    useEffect,
+    useId,
+    useMemo,
+    useRef,
+    useState,
+    type KeyboardEvent,
+} from 'react';
 import Icon from '@/Components/Ui/Icon';
 import { cn } from '@/lib/utils';
 
@@ -31,6 +37,10 @@ export interface ComboboxProps {
     className?: string;
 }
 
+function normalizeSearchText(text: string): string {
+    return text.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
 export default function Combobox({
     id,
     required = false,
@@ -42,7 +52,7 @@ export default function Combobox({
     onValueChange,
     onSearchChange,
     placeholder = 'Pilih item...',
-    searchPlaceholder = 'Cari...',
+    searchPlaceholder,
     emptyText = 'Data tidak ditemukan.',
     loading = false,
     disabled = false,
@@ -50,103 +60,303 @@ export default function Combobox({
     matchKeywordsOnly = false,
     className,
 }: ComboboxProps) {
+    const reactId = useId();
+    const listId = `${reactId}-listbox`;
+    const inputRef = useRef<HTMLInputElement>(null);
+    const listRef = useRef<HTMLUListElement>(null);
+
     const [open, setOpen] = useState(false);
-    const [search, setSearch] = useState('');
+    const [isTyping, setIsTyping] = useState(false);
+    const [query, setQuery] = useState('');
+    const [activeIndex, setActiveIndex] = useState(0);
 
-    const selected = options.find((option) => option.value === value);
+    const selected = useMemo(
+        () => options.find((option) => option.value === value) ?? null,
+        [options, value],
+    );
 
-    const query = search.trim().toLowerCase().replace(/\s+/g, ' ');
-    const visibleOptions = matchKeywordsOnly && query
-        ? options.filter(option => option.keywords?.toLowerCase().replace(/\s+/g, ' ').includes(query))
-        : options;
+    const visibleOptions = useMemo(() => {
+        const normalizedQuery = isTyping ? normalizeSearchText(query) : '';
+        if (!normalizedQuery) {
+            return options;
+        }
+        if (matchKeywordsOnly) {
+            return options.filter((option) =>
+                normalizeSearchText(option.keywords ?? '').includes(normalizedQuery),
+            );
+        }
+        if (!shouldFilter) {
+            return options;
+        }
+        return options.filter((option) =>
+            normalizeSearchText(
+                `${option.label} ${option.description ?? ''} ${option.keywords ?? ''}`,
+            ).includes(normalizedQuery),
+        );
+    }, [isTyping, matchKeywordsOnly, options, query, shouldFilter]);
 
-    const changeOpen = (next: boolean) => {
-        setOpen(next);
-        if (!next && matchKeywordsOnly) setSearch('');
+    useEffect(() => {
+        if (!open) {
+            return;
+        }
+        setActiveIndex((prev) => {
+            if (visibleOptions.length === 0) {
+                return -1;
+            }
+            if (prev >= 0 && prev < visibleOptions.length) {
+                return prev;
+            }
+            return 0;
+        });
+    }, [open, visibleOptions.length]);
+
+    useEffect(() => {
+        if (!open || activeIndex < 0 || !listRef.current) {
+            return;
+        }
+        const activeEl = listRef.current.querySelector<HTMLElement>(
+            `[data-option-index="${activeIndex}"]`,
+        );
+        activeEl?.scrollIntoView({ block: 'nearest' });
+    }, [open, activeIndex]);
+
+    const closeMenu = () => {
+        setOpen(false);
+        setIsTyping(false);
+        setQuery('');
     };
 
-    const handleSearchChange = (next: string) => {
-        setSearch(next);
+    const openMenu = () => {
+        if (disabled) {
+            return;
+        }
+        const selectedIndex = visibleOptions.findIndex(
+            (option) => option.value === value,
+        );
+        setActiveIndex(selectedIndex >= 0 ? selectedIndex : visibleOptions.length > 0 ? 0 : -1);
+        setOpen(true);
+    };
+
+    const selectOption = (option: ComboboxOption) => {
+        onValueChange(option.value);
+        closeMenu();
+        if (matchKeywordsOnly) {
+            onSearchChange?.('');
+        }
+        inputRef.current?.focus({ preventScroll: true });
+    };
+
+    const handleInputChange = (next: string) => {
+        setIsTyping(true);
+        setQuery(next);
+        setActiveIndex(0);
+        if (!open) {
+            setOpen(true);
+        }
         onSearchChange?.(next);
     };
 
+    const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+        if (disabled) {
+            return;
+        }
+        if (event.nativeEvent.isComposing) {
+            return;
+        }
+
+        if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            if (!open) {
+                openMenu();
+                return;
+            }
+            if (visibleOptions.length > 0) {
+                setActiveIndex((prev) =>
+                    prev < visibleOptions.length - 1 ? prev + 1 : 0,
+                );
+            }
+            return;
+        }
+
+        if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            if (!open) {
+                openMenu();
+                return;
+            }
+            if (visibleOptions.length > 0) {
+                setActiveIndex((prev) =>
+                    prev > 0 ? prev - 1 : visibleOptions.length - 1,
+                );
+            }
+            return;
+        }
+
+        if (event.key === 'Enter') {
+            if (!open) {
+                return;
+            }
+            event.preventDefault();
+            if (activeIndex >= 0 && visibleOptions[activeIndex]) {
+                selectOption(visibleOptions[activeIndex]);
+            }
+            return;
+        }
+
+        if (event.key === 'Escape') {
+            if (open) {
+                event.preventDefault();
+                event.stopPropagation();
+                closeMenu();
+                if (matchKeywordsOnly) {
+                    onSearchChange?.('');
+                }
+            }
+        }
+    };
+
+    const inputValue = isTyping ? query : (selected?.label ?? '');
+    const activeOptionId =
+        open && activeIndex >= 0 && visibleOptions[activeIndex]
+            ? `${listId}-option-${activeIndex}`
+            : undefined;
+    const effectivePlaceholder = open && isTyping
+        ? (searchPlaceholder ?? placeholder)
+        : placeholder;
+
     return (
-        <PopoverPrimitive.Root open={open} onOpenChange={changeOpen}>
-            <PopoverPrimitive.Trigger asChild>
-                <button
-                    id={id}
-                    type="button"
-                    role="combobox"
-                    aria-expanded={open}
-                    aria-required={required || ariaRequired ? true : undefined}
-                    aria-invalid={invalid}
-                    aria-describedby={describedBy}
-                    disabled={disabled}
+        <PopoverPrimitive.Root
+            open={open}
+            onOpenChange={(next) => {
+                if (next) {
+                    openMenu();
+                } else {
+                    closeMenu();
+                }
+            }}
+        >
+            <PopoverPrimitive.Anchor asChild>
+                <div
                     className={cn(
-                        'flex w-full items-center justify-between gap-2 rounded-full border border-line bg-white px-4 py-2 text-left text-sm text-ink shadow-card transition-colors hover:border-sage-teal/60 focus:border-sage-teal focus:outline-none focus:ring-2 focus:ring-sage-teal/20 disabled:cursor-not-allowed disabled:bg-surface-low disabled:text-muted',
+                        'relative flex w-full items-center gap-1.5 rounded-full border bg-white px-4 py-2 text-sm text-ink shadow-card transition-colors',
+                        invalid
+                            ? 'border-danger-text focus-within:border-danger-text focus-within:ring-2 focus-within:ring-danger-text/20'
+                            : 'border-line hover:border-sage-teal/60 focus-within:border-sage-teal focus-within:ring-2 focus-within:ring-sage-teal/20',
+                        disabled && 'cursor-not-allowed bg-surface-low text-muted hover:border-line',
                         className,
                     )}
                 >
-                    <span
-                        className={cn(
-                            'truncate',
-                            !selected && 'text-muted',
-                        )}
-                    >
-                        {selected ? selected.label : placeholder}
-                    </span>
-                    <Icon
-                        name="chevrons-up-down"
-                        className="h-4 w-4 shrink-0 text-muted"
+                    <input
+                        ref={inputRef}
+                        id={id}
+                        type="text"
+                        role="combobox"
+                        aria-autocomplete="list"
+                        aria-expanded={open}
+                        aria-controls={open ? listId : undefined}
+                        aria-activedescendant={activeOptionId}
+                        aria-required={required || ariaRequired ? true : undefined}
+                        aria-invalid={invalid}
+                        aria-describedby={describedBy}
+                        autoComplete="off"
+                        autoCorrect="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        disabled={disabled}
+                        value={inputValue}
+                        placeholder={effectivePlaceholder}
+                        onClick={() => {
+                            if (!open) {
+                                openMenu();
+                            }
+                        }}
+                        onChange={(event) => handleInputChange(event.target.value)}
+                        onKeyDown={handleKeyDown}
+                        onBlur={() => {
+                            if (open) {
+                                closeMenu();
+                                if (matchKeywordsOnly) {
+                                    onSearchChange?.('');
+                                }
+                            } else if (isTyping) {
+                                setIsTyping(false);
+                                setQuery('');
+                            }
+                        }}
+                        className="w-full min-w-0 border-0 bg-transparent p-0 text-inherit placeholder:text-muted focus:outline-none focus:ring-0 disabled:cursor-not-allowed"
                     />
-                </button>
-            </PopoverPrimitive.Trigger>
+                    {loading && (
+                        <Icon
+                            name="loader"
+                            className="h-4 w-4 shrink-0 animate-spin text-primary"
+                        />
+                    )}
+                    <button
+                        type="button"
+                        tabIndex={-1}
+                        disabled={disabled}
+                        aria-label={open ? 'Tutup daftar pilihan' : 'Tampilkan daftar pilihan'}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => {
+                            if (open) {
+                                closeMenu();
+                            } else {
+                                inputRef.current?.focus({ preventScroll: true });
+                                openMenu();
+                            }
+                        }}
+                        className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:text-ink disabled:pointer-events-none"
+                    >
+                        <Icon name="chevrons-up-down" className="h-4 w-4" />
+                    </button>
+                </div>
+            </PopoverPrimitive.Anchor>
 
             <PopoverPrimitive.Portal>
                 <PopoverPrimitive.Content
                     align="start"
                     sideOffset={4}
-                    className="z-50 w-[var(--radix-popover-trigger-width)] min-w-[240px] rounded-2xl border border-line bg-white p-2 shadow-popover"
+                    onOpenAutoFocus={(event) => event.preventDefault()}
+                    onCloseAutoFocus={(event) => event.preventDefault()}
+                    className="z-50 w-[var(--radix-popover-trigger-width)] min-w-[240px] rounded-2xl border border-line bg-white p-1.5 shadow-popover"
                 >
-                    <Command shouldFilter={shouldFilter && !matchKeywordsOnly}>
-                        <div className="flex items-center gap-2 border-b border-line px-2.5 pb-2 pt-1">
-                            <Icon
-                                name="search"
-                                className="h-4 w-4 shrink-0 text-muted"
-                            />
-                            <Command.Input
-                                value={search}
-                                onValueChange={handleSearchChange}
-                                placeholder={searchPlaceholder}
-                                className="w-full border-0 bg-transparent p-0 text-sm text-ink placeholder:text-muted focus:outline-none focus:ring-0"
-                            />
-                            {loading && (
-                                <Icon
-                                    name="loader"
-                                    className="h-4 w-4 shrink-0 animate-spin text-primary"
-                                />
-                            )}
-                        </div>
-
-                        <Command.List className="mt-1 max-h-60 overflow-y-auto overscroll-contain">
-                            <Command.Empty className="px-3 py-6 text-center text-small text-muted">
+                    <ul
+                        ref={listRef}
+                        id={listId}
+                        role="listbox"
+                        className="max-h-60 overflow-y-auto overscroll-contain"
+                    >
+                        {visibleOptions.length === 0 ? (
+                            <li
+                                role="presentation"
+                                className="px-3 py-5 text-center text-small text-muted"
+                            >
                                 {loading ? 'Memuat data...' : emptyText}
-                            </Command.Empty>
-                            {visibleOptions.map((option) => {
+                            </li>
+                        ) : (
+                            visibleOptions.map((option, index) => {
                                 const isSelected = option.value === value;
+                                const isActive = index === activeIndex;
                                 return (
-                                    <Command.Item
-                                        key={option.value}
-                                        value={matchKeywordsOnly ? `sku-${option.value}` : `${option.label} ${option.description ?? ''} ${option.keywords ?? ''}`}
-                                        onSelect={() => {
-                                            onValueChange(option.value);
-                                            changeOpen(false);
+                                    <li
+                                        key={`${option.value}-${index}`}
+                                        id={`${listId}-option-${index}`}
+                                        data-option-index={index}
+                                        role="option"
+                                        aria-selected={isSelected}
+                                        onMouseEnter={() => setActiveIndex(index)}
+                                        onMouseDown={(event) => {
+                                            event.preventDefault();
+                                            selectOption(option);
                                         }}
                                         className={cn(
-                                            'flex cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm transition aria-selected:bg-lime-tint aria-selected:text-pine-dark',
-                                            isSelected
-                                                ? 'bg-lime-tint font-semibold text-pine-dark'
-                                                : 'text-ink hover:bg-surface-low',
+                                            'flex cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm transition',
+                                            isActive
+                                                ? 'bg-lime-tint text-pine-dark'
+                                                : isSelected
+                                                  ? 'bg-lime-tint/70 font-semibold text-pine-dark'
+                                                  : 'text-ink hover:bg-surface-low',
+                                            isSelected && 'font-semibold',
                                         )}
                                     >
                                         <div className="min-w-0">
@@ -165,11 +375,11 @@ export default function Combobox({
                                                 className="h-4 w-4 shrink-0 text-pine-dark"
                                             />
                                         )}
-                                    </Command.Item>
+                                    </li>
                                 );
-                            })}
-                        </Command.List>
-                    </Command>
+                            })
+                        )}
+                    </ul>
                 </PopoverPrimitive.Content>
             </PopoverPrimitive.Portal>
         </PopoverPrimitive.Root>
