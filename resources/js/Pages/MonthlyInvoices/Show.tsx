@@ -2,7 +2,7 @@ import { Form, router, useForm, usePage } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import { DateInput, FormField, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
+import { DateInput, FormField, RupiahInput, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
@@ -360,8 +360,8 @@ function PaymentForms({ invoice, today }: Props) {
                                     onChange={(iso) => payment.setData('paid_date', iso)} />
                             </FormField>
                             <FormField htmlFor="paid-amount" label="Dana masuk (Rp)" required error={payment.errors.paid_amount}>
-                                <TextInput id="paid-amount" name="paid_amount" type="number" min="0" step="0.01" required value={payment.data.paid_amount}
-                                    onChange={(event) => payment.setData('paid_amount', event.target.value)} />
+                                <RupiahInput id="paid-amount" name="paid_amount" allowDecimal required placeholder="Contoh: 1.500.000" className="text-right" value={payment.data.paid_amount}
+                                    onValueChange={(raw) => payment.setData('paid_amount', raw)} />
                             </FormField>
                         </div>
                         <FormField htmlFor="payment-ref" label="Referensi pembayaran (opsional)" error={payment.errors.payment_reference}>
@@ -465,13 +465,16 @@ function CorrectionForm({ invoice }: { invoice: Invoice }) {
                     <div className="grid items-end gap-4 lg:grid-cols-[1fr_2fr_auto]">
                         <input type="hidden" name="operation_id" value={operationId} />
                         <FormField htmlFor="delta" label="Nominal koreksi (Rp)" required error={errors.delta_amount}>
-                            <TextInput
-                                id="delta" name="delta_amount" type="number" step="0.01" required aria-describedby="delta-help"
+                            <RupiahInput
+                                id="delta" name="delta_amount" allowDecimal allowNegative required aria-describedby="delta-help"
+                                placeholder="Contoh: -50.000 atau 50.000"
+                                className="text-right"
                                 value={correction.delta_amount}
-                                onChange={event => setCorrection({ ...correction, delta_amount: event.target.value })}
+                                onValueChange={(raw) => setCorrection({ ...correction, delta_amount: raw })}
                                 onInput={(event) => {
                                     const input = event.currentTarget;
-                                    input.setCustomValidity(input.valueAsNumber === 0 ? 'Nominal koreksi tidak boleh nol.' : '');
+                                    const numeric = Number(input.value.replace(/\./g, '').replace(',', '.'));
+                                    input.setCustomValidity(input.value.trim() !== '' && numeric === 0 ? 'Nominal koreksi tidak boleh nol.' : '');
                                 }}
                             />
                         </FormField>

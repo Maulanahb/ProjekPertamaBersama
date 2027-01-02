@@ -9,9 +9,15 @@ import DailyPurchaseLog from '@/Pages/PricePeriods/DailyPurchaseLog';
 import type { CatalogItem } from '@/Pages/PricePeriods/ImportPreviewPanel';
 import { getTodayJakartaIso } from '@/Pages/PricePeriods/referenceUtils';
 import ItemPurchaseAnalysis from './ItemPurchaseAnalysis';
-import PurchaseReceiptScanDialog from './PurchaseReceiptScanDialog';
+import PurchaseReceiptUploadFlow from './PurchaseReceiptUploadFlow';
 
-type PurchasePriceTab = 'item' | 'daily';
+type PurchasePriceTab = 'upload' | 'item' | 'daily';
+
+const PURCHASE_TABS: ReadonlyArray<{ id: PurchasePriceTab; label: string }> = [
+    { id: 'upload', label: 'Upload Nota' },
+    { id: 'item', label: 'Per bahan' },
+    { id: 'daily', label: 'Belanja harian' },
+];
 
 export default function Index({
     catalog,
@@ -19,12 +25,14 @@ export default function Index({
     today,
     initialTab = 'item',
     initialIngredientId = null,
+    geminiEnabled = false,
 }: {
     catalog: CatalogItem[];
     isOwner?: boolean;
     today?: string;
     initialTab?: PurchasePriceTab;
     initialIngredientId?: number | null;
+    geminiEnabled?: boolean;
 }) {
     const { props: pageProps, url: pageUrl } = usePage();
     const { auth } = pageProps;
@@ -35,13 +43,13 @@ export default function Index({
         return new URLSearchParams(pageUrl.slice(qIndex + 1)).has('ingredient_id');
     }, [pageUrl]);
 
-    const [activeTab, setActiveTab] = useState<PurchasePriceTab>(
-        initialTab === 'daily' ? 'daily' : 'item',
-    );
+    const normalizeTab = (tab: string): PurchasePriceTab =>
+        tab === 'upload' || tab === 'daily' ? tab : 'item';
+
+    const [activeTab, setActiveTab] = useState<PurchasePriceTab>(() => normalizeTab(initialTab));
     const [selectedIngredientId, setSelectedIngredientId] = useState<number | null>(
         () => (hasExplicitIngredientQuery ? (initialIngredientId ?? null) : null),
     );
-    const [scanDialogOpen, setScanDialogOpen] = useState(false);
     const [externalReloadTick, setExternalReloadTick] = useState(0);
     const [scanBanner, setScanBanner] = useState('');
 
@@ -50,12 +58,11 @@ export default function Index({
         ownerView || auth.permissions['ptmas.market_price.input'],
     );
 
-    const tabItemRef = useRef<HTMLButtonElement>(null);
-    const tabDailyRef = useRef<HTMLButtonElement>(null);
+    const tabRefs = useRef<Partial<Record<PurchasePriceTab, HTMLButtonElement | null>>>({});
     const prevInitialIngredientIdRef = useRef<number | null>(initialIngredientId);
 
     useEffect(() => {
-        setActiveTab(initialTab === 'daily' ? 'daily' : 'item');
+        setActiveTab(normalizeTab(initialTab));
     }, [initialTab]);
 
     useEffect(() => {
@@ -79,10 +86,10 @@ export default function Index({
         if (typeof window !== 'undefined') {
             try {
                 const nextUrl = new URL(window.location.href);
-                if (next === 'daily') {
-                    nextUrl.searchParams.set('tab', 'daily');
-                } else {
+                if (next === 'item') {
                     nextUrl.searchParams.delete('tab');
+                } else {
+                    nextUrl.searchParams.set('tab', next);
                 }
                 window.history.replaceState(window.history.state, '', nextUrl.toString());
             } catch {
@@ -91,7 +98,7 @@ export default function Index({
         }
     };
 
-    const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
         if (
             event.key === 'ArrowRight' ||
             event.key === 'ArrowLeft' ||
@@ -99,16 +106,17 @@ export default function Index({
             event.key === 'End'
         ) {
             event.preventDefault();
-            const isDailyFocused = document.activeElement === tabDailyRef.current;
-            const target =
+            const nextIndex =
                 event.key === 'Home'
-                    ? tabItemRef.current
+                    ? 0
                     : event.key === 'End'
-                      ? tabDailyRef.current
-                      : isDailyFocused
-                        ? tabItemRef.current
-                        : tabDailyRef.current;
-            target?.focus();
+                      ? PURCHASE_TABS.length - 1
+                      : event.key === 'ArrowRight'
+                        ? (index + 1) % PURCHASE_TABS.length
+                        : (index - 1 + PURCHASE_TABS.length) % PURCHASE_TABS.length;
+            const nextTab = PURCHASE_TABS[nextIndex];
+            switchTab(nextTab.id);
+            tabRefs.current[nextTab.id]?.focus();
         }
     };
 
@@ -147,15 +155,17 @@ export default function Index({
                     }
                     actions={
                         <div className="flex flex-wrap items-center gap-2">
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="primary"
-                                onClick={() => setScanDialogOpen(true)}
-                            >
-                                <Icon name="inbox" className="h-4 w-4" />
-                                <span>Upload Foto Nota Beli</span>
-                            </Button>
+                            {activeTab !== 'upload' && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="primary"
+                                    onClick={() => switchTab('upload')}
+                                >
+                                    <Icon name="inbox" className="h-4 w-4" />
+                                    <span>Upload Nota Beli</span>
+                                </Button>
+                            )}
                             {ownerView && (
                                 <AppLink
                                     href={route('admin.price-periods.index')}
@@ -191,48 +201,60 @@ export default function Index({
                     aria-label="Tampilan Harga Beli"
                     className="flex overflow-x-auto border-b border-line"
                 >
-                    <button
-                        ref={tabItemRef}
-                        id="tab-purchase-per-item"
-                        aria-controls="panel-purchase-per-item"
-                        type="button"
-                        role="tab"
-                        aria-selected={activeTab === 'item'}
-                        tabIndex={activeTab === 'item' ? 0 : -1}
-                        onClick={() => switchTab('item')}
-                        onKeyDown={handleTabKeyDown}
-                        className={`relative shrink-0 whitespace-nowrap px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                            activeTab === 'item'
-                                ? 'text-primary after:absolute after:inset-x-0 after:bottom-0 after:border-b-[3px] after:border-primary after:content-[""]'
-                                : 'text-muted hover:text-ink'
-                        }`}
-                    >
-                        Per bahan
-                    </button>
-                    <button
-                        ref={tabDailyRef}
-                        id="tab-purchase-daily"
-                        aria-controls="panel-purchase-daily"
-                        type="button"
-                        role="tab"
-                        aria-selected={activeTab === 'daily'}
-                        tabIndex={activeTab === 'daily' ? 0 : -1}
-                        onClick={() => switchTab('daily')}
-                        onKeyDown={handleTabKeyDown}
-                        className={`relative shrink-0 whitespace-nowrap px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                            activeTab === 'daily'
-                                ? 'text-primary after:absolute after:inset-x-0 after:bottom-0 after:border-b-[3px] after:border-primary after:content-[""]'
-                                : 'text-muted hover:text-ink'
-                        }`}
-                    >
-                        Belanja harian
-                    </button>
+                    {PURCHASE_TABS.map((tab, index) => {
+                        const selected = activeTab === tab.id;
+                        return (
+                            <button
+                                key={tab.id}
+                                ref={(el) => {
+                                    tabRefs.current[tab.id] = el;
+                                }}
+                                id={`tab-purchase-${tab.id}`}
+                                aria-controls={`panel-purchase-${tab.id}`}
+                                type="button"
+                                role="tab"
+                                aria-selected={selected}
+                                tabIndex={selected ? 0 : -1}
+                                onClick={() => switchTab(tab.id)}
+                                onKeyDown={(event) => handleTabKeyDown(event, index)}
+                                className={`relative shrink-0 whitespace-nowrap px-4 py-2.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                    selected
+                                        ? 'text-primary after:absolute after:inset-x-0 after:bottom-0 after:border-b-[3px] after:border-primary after:content-[""]'
+                                        : 'text-muted hover:text-ink'
+                                }`}
+                            >
+                                {tab.label}
+                            </button>
+                        );
+                    })}
                 </div>
 
                 <div
                     role="tabpanel"
-                    id="panel-purchase-per-item"
-                    aria-labelledby="tab-purchase-per-item"
+                    id="panel-purchase-upload"
+                    aria-labelledby="tab-purchase-upload"
+                    hidden={activeTab !== 'upload'}
+                >
+                    {activeTab === 'upload' && (
+                        <PurchaseReceiptUploadFlow
+                            catalog={catalog}
+                            todayIso={todayIso}
+                            geminiEnabled={geminiEnabled}
+                            onSaved={(info) => {
+                                setScanBanner(info.message);
+                                if (info.ingredientIds.length > 0 && selectedIngredientId === null) {
+                                    setSelectedIngredientId(info.ingredientIds[0]);
+                                }
+                                setExternalReloadTick((t) => t + 1);
+                            }}
+                        />
+                    )}
+                </div>
+
+                <div
+                    role="tabpanel"
+                    id="panel-purchase-item"
+                    aria-labelledby="tab-purchase-item"
                     hidden={activeTab !== 'item'}
                 >
                     {activeTab === 'item' && (
@@ -275,20 +297,6 @@ export default function Index({
                         />
                     )}
                 </div>
-
-                <PurchaseReceiptScanDialog
-                    open={scanDialogOpen}
-                    onOpenChange={setScanDialogOpen}
-                    catalog={catalog}
-                    todayIso={todayIso}
-                    onSaved={(info) => {
-                        setScanBanner(info.message);
-                        if (info.ingredientIds.length > 0 && activeTab === 'item') {
-                            setSelectedIngredientId(info.ingredientIds[0]);
-                        }
-                        setExternalReloadTick((t) => t + 1);
-                    }}
-                />
             </section>
         </ErpLayout>
     );

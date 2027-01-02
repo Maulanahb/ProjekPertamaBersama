@@ -1,7 +1,8 @@
 import { router, usePage } from '@inertiajs/react';
-import { useState } from 'react';
-import { FORM_INPUT_CLASS, TextInput } from '@/Components/Forms/FormInputs';
+import { useMemo, useState } from 'react';
+import { TextInput } from '@/Components/Forms/FormInputs';
 import Button from '@/Components/Ui/Button';
+import Combobox, { type ComboboxOption } from '@/Components/Ui/Combobox';
 import { formatSourceType, getSupplyOrderStatus, SUPPLY_ORDER_STATUS } from '@/lib/statuses';
 import { daysOverdue, formatCompactDate, formatRupiah } from '@/lib/units';
 import AppLink from '@/Components/Navigation/AppLink';
@@ -30,6 +31,15 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, canViewMa
     const showMargin = canViewFinancials && (canViewMargin ?? Boolean(auth.permissions['ptmas.margin.view']));
     const tableColumnCount = 7 + (canViewFinancials ? 1 : 0) + (showMargin ? 1 : 0);
     const [search, setSearch] = useState(filters.search ?? '');
+    const statusOptions = useMemo<ComboboxOption[]>(
+        () =>
+            Object.entries(SUPPLY_ORDER_STATUS).map(([status, meta]) => ({
+                value: status,
+                label: meta.label,
+                keywords: `${status} ${meta.label}`,
+            })),
+        [],
+    );
 
     function applyFilters(nextStatus: string, nextSearch: string) {
         const params: Record<string, string> = {};
@@ -111,17 +121,18 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, canViewMa
                             onChange={(event) => setSearch(event.target.value)}
                             className="h-9 rounded-[20px] px-3.5 py-0 text-xs leading-normal"
                         />
-                        <select
-                            aria-label="Status pesanan"
-                            className={`${FORM_INPUT_CLASS} h-9 rounded-[20px] px-3.5 py-0 text-xs leading-normal`}
-                            value={filters.status}
-                            onChange={(event) => applyFilters(event.target.value, search)}
-                        >
-                            <option value="">Semua status</option>
-                            {Object.entries(SUPPLY_ORDER_STATUS).map(([status, meta]) => (
-                                <option key={status} value={status}>{meta.label}</option>
-                            ))}
-                        </select>
+                        <div className="w-full sm:w-48">
+                            <Combobox
+                                aria-label="Status pesanan"
+                                value={filters.status}
+                                options={statusOptions}
+                                clearable
+                                onValueChange={(nextStatus) => applyFilters(nextStatus, search)}
+                                placeholder="Cari status..."
+                                emptyText="Status tidak ditemukan."
+                                className="h-9 rounded-[20px] py-1 text-xs leading-tight"
+                            />
+                        </div>
                         <Button type="submit" variant="outline" size="sm" className="shrink-0 whitespace-nowrap">Cari</Button>
                         <Button
                             type="button"

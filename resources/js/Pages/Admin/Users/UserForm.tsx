@@ -6,6 +6,7 @@ import { FORM_INPUT_CLASS, FormField, TextareaInput, TextInput } from '@/Compone
 import AppLink from '@/Components/Navigation/AppLink';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
+import Combobox from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { useFormDraft, useUnsavedChanges } from '@/lib/useFormDraft';
@@ -343,36 +344,42 @@ export default function UserForm({ roles, statuses, customers = [], user, childr
                                     : 'Gunakan alamat Gmail/Google Workspace aktif staf agar langsung dapat masuk memakai tombol Masuk dengan Google.'}</p>
                             </FormField>
                             <FormField htmlFor="role" label="Peran (Role)" error={errors.role}>
-                                <select
+                                <Combobox
                                     id="role"
                                     name="role"
                                     required
+                                    clearable={!user}
                                     value={data.role}
-                                    onChange={(e) => setData('role', e.target.value)}
-                                    className={FORM_INPUT_CLASS}
-                                >
-                                    {!user && <option value="">-- Pilih Peran Pengguna --</option>}
-                                    {Object.entries(roles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                                </select>
+                                    options={Object.entries(roles).map(([value, label]) => ({
+                                        value,
+                                        label,
+                                        keywords: `${value} ${label}`,
+                                    }))}
+                                    onValueChange={(nextRole) => setData('role', nextRole)}
+                                    placeholder="Cari & pilih peran pengguna..."
+                                    emptyText="Peran tidak ditemukan."
+                                    className="py-2 text-body"
+                                />
                                 {!user && <p className="mt-1 text-small text-muted">Peran menentukan hak akses dashboard dan menu operasional PT MAS.</p>}
                             </FormField>
                             {data.role === 'customer' && (
                                 <FormField htmlFor="customer_id" label="Rumah Sakit / Klien (Portal RS)" required error={errors.customer_id}>
-                                    <select
+                                    <Combobox
                                         id="customer_id"
                                         name="customer_id"
                                         required
+                                        clearable
                                         value={data.customer_id}
-                                        onChange={(e) => setData('customer_id', e.target.value)}
-                                        className={FORM_INPUT_CLASS}
-                                    >
-                                        <option value="">-- Pilih Rumah Sakit --</option>
-                                        {customers.map((c) => (
-                                            <option key={c.id} value={c.id}>
-                                                {c.name}{c.city ? ` (${c.city})` : ''}
-                                            </option>
-                                        ))}
-                                    </select>
+                                        options={customers.map((c) => ({
+                                            value: String(c.id),
+                                            label: `${c.name}${c.city ? ` (${c.city})` : ''}`,
+                                            keywords: `${c.name} ${c.city ?? ''}`,
+                                        }))}
+                                        onValueChange={(nextId) => setData('customer_id', nextId)}
+                                        placeholder="Cari & pilih rumah sakit..."
+                                        emptyText="Rumah sakit tidak ditemukan."
+                                        className="py-2 text-body"
+                                    />
                                     <p className="mt-1 text-small text-muted">Akun portal ini hanya dapat mengakses data pesanan, kontrak harga, nota, dan invoice milik RS yang dipilih.</p>
                                 </FormField>
                             )}

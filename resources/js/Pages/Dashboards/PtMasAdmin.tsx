@@ -6,7 +6,7 @@ import PurchasePriceRiskPanel from '@/Components/Analytics/PurchasePriceRiskPane
 import ChartCanvas from '@/Components/Charts/ChartCanvas';
 import FulfillmentRatioChart from '@/Components/Charts/FulfillmentRatioChart';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import { DateInput, MonthInput } from '@/Components/Forms/FormInputs';
+import { DateInput, MonthInput, RupiahInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
@@ -273,11 +273,12 @@ function HospitalMarginBadge({ complete, pct }: { complete: boolean; pct: number
 }
 
 type TopItemMetric = 'revenue' | 'margin' | 'qty';
-type DashboardSection = 'overview' | 'finance';
+type DashboardSection = 'overview' | 'risk' | 'finance';
 type ComparisonMode = 'critical' | 'revenue' | 'latest';
 
 const DASHBOARD_TABS: ReadonlyArray<{ id: DashboardSection; label: string }> = [
-    { id: 'overview', label: 'Ringkasan & Risiko Harga' },
+    { id: 'overview', label: 'Ringkasan & Grafik' },
+    { id: 'risk', label: 'Analisis Risiko' },
     { id: 'finance', label: 'Laporan Keuangan & Biaya' },
 ];
 
@@ -419,19 +420,26 @@ export default function PtMasAdminDashboard({
 
     const expenseForm = useForm({
         expense_date: today ?? formatLocalCalendarDate(new Date()),
-        category: 'salary',
+        category: '',
         description: '',
         amount: '',
     });
+    const [expenseCategoryError, setExpenseCategoryError] = useState('');
 
     const availableTabs = useMemo(
         () =>
             showProfit
-                ? DASHBOARD_TABS.filter((tab) =>
-                      tab.id === 'finance' ? Boolean(ownerReport && timeReconciliation) : true,
-                  )
+                ? DASHBOARD_TABS.filter((tab) => {
+                      if (tab.id === 'finance') {
+                          return Boolean(ownerReport && timeReconciliation);
+                      }
+                      if (tab.id === 'risk') {
+                          return Boolean(purchasePriceAnalytics);
+                      }
+                      return true;
+                  })
                 : [],
-        [showProfit, ownerReport, timeReconciliation],
+        [showProfit, ownerReport, timeReconciliation, purchasePriceAnalytics],
     );
     const effectiveSection: DashboardSection = showProfit ? activeSection : 'overview';
     const effectiveTopItemMetric: TopItemMetric =
@@ -735,11 +743,22 @@ export default function PtMasAdminDashboard({
 
     const submitExpense = (e: FormEvent) => {
         e.preventDefault();
+        if (!expenseForm.data.category) {
+            setExpenseCategoryError('Pilih kategori biaya terlebih dahulu.');
+            document.getElementById('admin-category')?.focus();
+            return;
+        }
+        setExpenseCategoryError('');
         expenseForm.post('/admin/expenses', {
             preserveScroll: true,
             preserveState: true,
             onSuccess: () => {
-                expenseForm.setData((prev) => ({ ...prev, description: '', amount: '' }));
+                expenseForm.setData((prev) => ({
+                    ...prev,
+                    category: '',
+                    description: '',
+                    amount: '',
+                }));
             },
         });
     };
@@ -1104,7 +1123,7 @@ export default function PtMasAdminDashboard({
                 </div>
             )}
 
-            {/* Navigasi 2 Kelompok Tampilan Beranda + Pintasan Cepat */}
+            {/* Navigasi 3 Kelompok Tampilan Beranda + Pintasan Cepat */}
             <div className={`mb-6 flex flex-wrap items-center gap-3 border-b border-line pb-2 ${showProfit ? 'justify-between' : 'justify-end'}`}>
                 {showProfit && (
                     <div
@@ -1153,6 +1172,16 @@ export default function PtMasAdminDashboard({
                     </Button>
                 </div>
             </div>
+
+            {showProfit && effectiveSection === 'risk' && purchasePriceAnalytics && (
+                <section
+                    id="dashboard-panel-risk"
+                    role="tabpanel"
+                    aria-labelledby="dashboard-tab-risk"
+                >
+                    <PurchasePriceRiskPanel analytics={purchasePriceAnalytics} />
+                </section>
+            )}
 
             {showProfit && effectiveSection === 'finance' && (
                 <section
@@ -1209,18 +1238,33 @@ export default function PtMasAdminDashboard({
                                         />
                                     </div>
                                     <div>
-                                        <label htmlFor="admin-category" className="mb-1 block text-xs font-semibold text-ink">Kategori Biaya</label>
+                                        <label htmlFor="admin-category" className="mb-1 block text-xs font-semibold text-ink">
+                                            Kategori Biaya <span aria-hidden="true" className="text-danger-text">*</span>
+                                        </label>
                                         <Combobox
                                             id="admin-category"
                                             name="category"
                                             value={expenseForm.data.category}
                                             options={EXPENSE_CATEGORY_OPTIONS}
-                                            onValueChange={(val) => expenseForm.setData('category', val)}
+                                            clearable
+                                            onValueChange={(val) => {
+                                                expenseForm.setData('category', val);
+                                                if (val) {
+                                                    setExpenseCategoryError('');
+                                                }
+                                            }}
                                             placeholder="Cari kategori biaya..."
                                             emptyText="Kategori tidak ditemukan."
+                                            aria-invalid={Boolean(expenseCategoryError || expenseForm.errors.category)}
+                                            aria-describedby={expenseCategoryError || expenseForm.errors.category ? 'admin-category-error' : undefined}
                                             required
                                             className="py-2 text-xs"
                                         />
+                                        {(expenseCategoryError || expenseForm.errors.category) && (
+                                            <p id="admin-category-error" role="alert" className="mt-1 text-xs text-danger-text">
+                                                {expenseCategoryError || expenseForm.errors.category}
+                                            </p>
+                                        )}
                                     </div>
                                 </div>
                                 <div className="grid gap-3 sm:grid-cols-3">
@@ -1239,17 +1283,20 @@ export default function PtMasAdminDashboard({
                                     </div>
                                     <div>
                                         <label htmlFor="admin-amount" className="mb-1 block text-xs font-semibold text-ink">Nominal (Rp)</label>
-                                        <input
+                                        <RupiahInput
                                             id="admin-amount"
                                             name="amount"
-                                            type="number"
-                                            min="1"
-                                            step="1"
                                             value={expenseForm.data.amount}
-                                            onChange={(e) => expenseForm.setData('amount', e.target.value)}
-                                            className="w-full rounded-lg border border-line px-3 py-2 font-mono text-xs focus-visible:ring-2 focus-visible:ring-primary"
+                                            onValueChange={(raw) => expenseForm.setData('amount', raw)}
+                                            placeholder="Contoh: 1.500.000"
+                                            className="rounded-lg px-3 py-2 text-right font-mono text-xs"
                                             required
                                         />
+                                        {expenseForm.errors.amount && (
+                                            <p role="alert" className="mt-1 text-xs text-danger-text">
+                                                {expenseForm.errors.amount}
+                                            </p>
+                                        )}
                                     </div>
                                 </div>
                                 <Button type="submit" disabled={expenseForm.processing}>
@@ -1438,9 +1485,20 @@ export default function PtMasAdminDashboard({
 
                 <div className="flex flex-col rounded-[20px] border border-line bg-white p-5 lg:col-span-5">
                     <div className="mb-3 space-y-2.5">
-                        <div>
-                            <h2 className="text-sm font-bold text-ink">Harga Kontrak vs Harga Beli</h2>
-                            <p className="mt-0.5 text-xs text-muted">{comparisonSubtitle}</p>
+                        <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                                <h2 className="text-sm font-bold text-ink">Harga Kontrak vs Harga Beli</h2>
+                                <p className="mt-0.5 text-xs text-muted">{comparisonSubtitle}</p>
+                            </div>
+                            {purchasePriceAnalytics && (
+                                <button
+                                    type="button"
+                                    onClick={() => setActiveSection('risk')}
+                                    className="shrink-0 whitespace-nowrap rounded-lg px-2 py-1 text-xs font-semibold text-primary hover:bg-primary-soft/60 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                >
+                                    Lihat semua risiko &rarr;
+                                </button>
+                            )}
                         </div>
 
                         <div className="space-y-2 border-t border-line/70 pt-2.5">
@@ -2013,10 +2071,6 @@ export default function PtMasAdminDashboard({
                     </details>
                 </div>
             </div>
-
-            {showProfit && purchasePriceAnalytics && (
-                <PurchasePriceRiskPanel analytics={purchasePriceAnalytics} />
-            )}
                 </section>
             )}
         </ErpLayout>

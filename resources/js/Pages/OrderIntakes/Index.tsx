@@ -1,9 +1,10 @@
-import { DateInput } from '@/Components/Forms/FormInputs';
+import { DateInput, RequiredFieldsLegend } from '@/Components/Forms/FormInputs';
 import { router, useForm } from '@inertiajs/react';
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
+import Combobox, { type ComboboxOption } from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
@@ -76,8 +77,17 @@ export default function OrderIntakesIndex({
         field: 'customer_id' | 'file' | 'raw_text';
         message: string;
     } | null>(null);
-    const customerSelectRef = useRef<HTMLSelectElement | null>(null);
     const rawTextRef = useRef<HTMLTextAreaElement | null>(null);
+
+    const customerOptions = useMemo<ComboboxOption[]>(
+        () =>
+            customers.map((c) => ({
+                value: String(c.id),
+                label: c.city ? `${c.name} (${c.city})` : c.name,
+                keywords: `${c.name} ${c.city ?? ''}`,
+            })),
+        [customers],
+    );
 
     const form = useForm<{
         customer_id: string;
@@ -206,8 +216,9 @@ export default function OrderIntakesIndex({
                 field: 'customer_id',
                 message: 'Rumah sakit pengirim belum diisi. Pilih rumah sakit terlebih dahulu sebelum melanjutkan.',
             });
-            customerSelectRef.current?.focus();
-            customerSelectRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const el = document.getElementById('po-customer');
+            el?.focus();
+            el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
             return false;
         }
         return true;
@@ -324,40 +335,71 @@ export default function OrderIntakesIndex({
 
             {/* Panel Aksi Cepat Demo 4 RS + Form Upload / Paste */}
             <div className="mb-6 grid gap-6 lg:grid-cols-12">
-                {/* Form Upload / Paste WA */}
+                {/* Form Upload / Paste WA — format disamakan dengan Input PO Portal RS */}
                 <div className={`min-w-0 rounded-[20px] border border-line bg-white p-6 ${demoPresetsEnabled ? 'lg:col-span-7' : 'lg:col-span-12'}`}>
-                    <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                            <h2 className="text-base font-bold text-ink">Masukkan PO Baru</h2>
-                            <p className="text-xs text-muted">Unggah berkas dari RS atau tempel langsung isi pesan WhatsApp.</p>
-                        </div>
-                        <div className="inline-flex flex-wrap rounded-full border border-line bg-[#F5F7FA] p-1">
-                            <button
-                                type="button" aria-pressed={mode === 'file'}
-                                onClick={() => {
-                                    if (form.data.source_type === 'text') form.setData('source_type', 'excel');
-                                }}
-                                className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
-                                    mode === 'file' ? 'bg-[#E4EDF9] text-[#24457A]' : 'text-muted hover:text-ink'
-                                }`}
-                            >
-                                Unggah PDF / Foto / Excel
-                            </button>
-                            <button
-                                type="button" aria-pressed={mode === 'text'}
-                                onClick={() => {
-                                    form.setData({ ...form.data, source_type: 'text', file: null });
-                                }}
-                                className={`min-h-8 focus-visible:ring-2 focus-visible:ring-primary rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 ${
-                                    mode === 'text' ? 'bg-[#E4EDF9] text-[#24457A]' : 'text-muted hover:text-ink'
-                                }`}
-                            >
-                                Tempel Teks WA
-                            </button>
+                    <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <h2 className="flex items-center gap-2 text-base font-semibold text-ink">
+                            <span className="grid size-7 place-items-center rounded-full bg-primary text-sm font-bold text-white">1</span>
+                            <span>Pilih cara masukkan PO</span>
+                        </h2>
+                        <div className="flex items-center gap-2.5 rounded-lg bg-blue-50 px-3 py-2 text-blue-950 ring-1 ring-inset ring-blue-200">
+                            <Icon name="calendar" className="size-4 shrink-0 text-primary" />
+                            <span className="text-xs text-blue-900">Tanggal pesanan</span>
+                            <time dateTime={today} className="border-l border-blue-200 pl-2.5 text-xs font-bold tabular-nums sm:text-sm">
+                                {formatCompactDate(today)}
+                            </time>
                         </div>
                     </div>
 
+                    <div className="mb-5 grid gap-3 sm:grid-cols-2">
+                        {[
+                            { key: 'file' as const, label: 'Unggah Berkas PO', sub: 'Excel · PDF · Foto · CSV', icon: 'inbox' },
+                            { key: 'text' as const, label: 'Tempel Teks WA', sub: 'Salin & tempel daftar pesanan WhatsApp', icon: 'file' },
+                        ].map((item) => {
+                            const isSelected = mode === item.key;
+                            return (
+                                <button
+                                    key={item.key}
+                                    type="button"
+                                    aria-pressed={isSelected}
+                                    onClick={() => {
+                                        if (item.key === 'text') {
+                                            form.setData({ ...form.data, source_type: 'text', file: null });
+                                        } else {
+                                            form.setData({
+                                                ...form.data,
+                                                source_type: form.data.source_type === 'text' ? 'excel' : form.data.source_type,
+                                            });
+                                        }
+                                    }}
+                                    className={`min-h-14 cursor-pointer rounded-card border p-4 text-left shadow-card transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
+                                        isSelected
+                                            ? 'border-primary/50 bg-primary-soft/45 ring-2 ring-primary/10'
+                                            : 'border-line bg-white hover:border-outline'
+                                    }`}
+                                >
+                                    <div className="flex items-center gap-2.5">
+                                        <span
+                                            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg ${
+                                                isSelected ? 'bg-primary text-white' : 'bg-surface-low text-muted'
+                                            }`}
+                                        >
+                                            <Icon name={item.icon} className="h-4 w-4" />
+                                        </span>
+                                        <span className="text-sm font-semibold text-ink">{item.label}</span>
+                                    </div>
+                                    <p className="mt-1.5 pl-[42px] text-xs text-muted">{item.sub}</p>
+                                </button>
+                            );
+                        })}
+                    </div>
+
                     {manualDraftNotice}
+
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-sm font-semibold text-ink">2. Isi Tujuan RS, Rencana Kirim &amp; Sumber PO</p>
+                        <RequiredFieldsLegend />
+                    </div>
 
                     <form onSubmit={handleSubmit} noValidate className="space-y-4">
                         {validationNotice && (
@@ -383,14 +425,15 @@ export default function OrderIntakesIndex({
                                 <label htmlFor="po-customer" className="mb-1.5 block text-xs font-semibold text-ink">
                                     Rumah Sakit Pengirim <span className="text-danger-text" aria-hidden="true">*</span>
                                 </label>
-                                <select
-                                    ref={customerSelectRef}
+                                <Combobox
                                     id="po-customer"
                                     value={form.data.customer_id}
+                                    options={customerOptions}
+                                    clearable
+                                    required
                                     aria-invalid={Boolean(form.errors.customer_id || validationNotice?.field === 'customer_id')}
                                     aria-describedby={form.errors.customer_id || validationNotice?.field === 'customer_id' ? 'po-customer-error' : undefined}
-                                    onChange={(e) => {
-                                        const nextId = e.target.value;
+                                    onValueChange={(nextId) => {
                                         form.setData({
                                             ...form.data,
                                             customer_id: nextId,
@@ -400,20 +443,14 @@ export default function OrderIntakesIndex({
                                             setValidationNotice(null);
                                         }
                                     }}
-                                    className={`w-full rounded-[20px] border bg-white px-4 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary ${
+                                    placeholder="Cari & pilih rumah sakit..."
+                                    emptyText="Rumah sakit tidak ditemukan."
+                                    className={`py-2 text-sm ${
                                         form.errors.customer_id || validationNotice?.field === 'customer_id'
                                             ? 'border-danger-text ring-2 ring-danger-border'
-                                            : 'border-line'
+                                            : ''
                                     }`}
-                                    required
-                                >
-                                    <option value="">Pilih rumah sakit</option>
-                                    {customers.map((c) => (
-                                        <option key={c.id} value={c.id}>
-                                            {c.name} {c.city ? `(${c.city})` : ''}
-                                        </option>
-                                    ))}
-                                </select>
+                                />
                                 {(form.errors.customer_id || validationNotice?.field === 'customer_id') && (
                                     <p id="po-customer-error" className="mt-1 text-xs font-medium text-danger-text">
                                         {form.errors.customer_id || validationNotice?.message}
@@ -421,8 +458,9 @@ export default function OrderIntakesIndex({
                                 )}
                             </div>
                             <div>
-                                <label htmlFor="po-delivery" className="mb-1 block text-xs font-semibold text-ink">Tanggal Pengiriman</label>
-                                <DateInput id="po-delivery"
+                                <label htmlFor="po-delivery" className="mb-1.5 block text-xs font-semibold text-ink">Rencana Kirim</label>
+                                <DateInput
+                                    id="po-delivery"
                                     value={form.data.delivery_date}
                                     onChange={(iso) => form.setData('delivery_date', iso)}
                                     className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
@@ -430,64 +468,58 @@ export default function OrderIntakesIndex({
                             </div>
                         </div>
 
-                        <div className="grid gap-4 sm:grid-cols-2">
-                            <div>
-                                <p className="mb-1 text-xs font-semibold text-ink">Tanggal pesanan</p>
-                                <p className="text-sm font-medium">{formatCompactDate(today)} · Otomatis</p>
-                                <p className="text-xs text-muted">Nomor PO dibuat sesuai RS saat diproses.</p>
-                            </div>
-                            <div>
-                                <label htmlFor="po-source" className="mb-1 block text-xs font-semibold text-ink">Jenis Format Sumber</label>
-                                <select id="po-source"
-                                    value={form.data.source_type}
-                                    onChange={(e) => {
-                                        const source = e.target.value;
-                                        form.setData({ ...form.data, source_type: source, file: source === 'text' ? null : form.data.file });
-                                    }}
-                                    className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
-                                >
-                                    <option value="excel">Excel (.xlsx)</option>
-                                    <option value="csv">CSV (.csv)</option>
-                                    <option value="pdf">Dokumen PDF (SIMRS / Scan)</option>
-                                    <option value="image">Foto Nota / Gambar (JPG/PNG)</option>
-                                    <option value="text">Teks Pesan WhatsApp</option>
-                                </select>
-                            </div>
-                        </div>
-
                         <label className="block text-xs font-semibold text-ink">
                             Peruntukan (opsional)
-                            <input maxLength={40} className="mt-1 block w-full rounded-lg border border-line px-3 py-2 text-sm" placeholder="Contoh: Pasien, Karyawan, Dapur lantai 2"
-                                value={form.data.nota_category} onChange={e => form.setData('nota_category', e.target.value)} />
+                            <input
+                                maxLength={40}
+                                className="mt-1 block w-full rounded-lg border border-line px-3 py-2 text-sm"
+                                placeholder="Contoh: Pasien, Karyawan, Dapur lantai 2"
+                                value={form.data.nota_category}
+                                onChange={(e) => form.setData('nota_category', e.target.value)}
+                            />
                         </label>
 
                         {mode === 'file' ? (
                             <div>
-                                <div className="flex flex-wrap items-center gap-3 rounded-[16px] border border-dashed border-line bg-[#F5F7FA]/60 p-4 focus-within:ring-2 focus-within:ring-primary">
-                                    <label htmlFor="po-file" className="inline-flex min-h-8 cursor-pointer items-center rounded-full border border-line bg-white px-4 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-[#F0F4F9]">
+                                <span id="admin-po-file-label" className="mb-1.5 block text-xs font-semibold text-ink">
+                                    Unggah Berkas PO (.pdf, .xlsx, .csv, .jpg, .png) <span className="text-danger-text" aria-hidden="true">*</span>
+                                </span>
+                                <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-outline bg-slate-50 px-3 py-3 focus-within:ring-2 focus-within:ring-primary">
+                                    <input
+                                        id="po-file"
+                                        type="file"
+                                        className="peer sr-only"
+                                        aria-labelledby="admin-po-file-label admin-po-file-trigger"
+                                        aria-describedby="po-formats"
+                                        accept=".pdf,.xlsx,.xls,.csv,.jpg,.jpeg,.png,.webp"
+                                        onChange={(event) => handleFileChange(event.target.files?.[0] ?? null)}
+                                    />
+                                    <label
+                                        id="admin-po-file-trigger"
+                                        htmlFor="po-file"
+                                        className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-outline bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-100 peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2"
+                                    >
+                                        <Icon name="inbox" className="h-3.5 w-3.5" />
                                         Pilih Berkas PO
                                     </label>
-                                    <input id="po-file" type="file" className="sr-only" aria-describedby="po-formats"
-                                        accept=".pdf,.xlsx,.xls,.csv,.jpg,.jpeg,.png,.webp"
-                                        onChange={(event) => handleFileChange(event.target.files?.[0] ?? null)} />
-                                    <span role="status" className="min-w-0 break-all text-sm text-muted">
+                                    <span role="status" className="min-w-0 break-all text-xs text-muted">
                                         {form.data.file?.name || 'Belum ada berkas dipilih'}
                                     </span>
                                 </div>
-                                <p id="po-formats" className="mt-1 text-xs text-muted">PDF, Excel, CSV, JPG, PNG, atau WebP.</p>
+                                <p id="po-formats" className="mt-1 text-xs text-muted">Format otomatis terdeteksi: PDF, Excel, CSV, JPG, PNG, atau WebP.</p>
                                 {form.errors.file && (
                                     <p className="mt-1 text-xs text-red-600">{form.errors.file}</p>
                                 )}
                             </div>
                         ) : (
                             <div>
-                                <label htmlFor="po-message" className="mb-1 block text-xs font-semibold text-ink">
-                                    Tempel Daftar Belanja / Pesan WA
+                                <label htmlFor="po-message" className="mb-1.5 block text-xs font-semibold text-ink">
+                                    Tempel Daftar Belanja / Pesan WA <span className="text-danger-text" aria-hidden="true">*</span>
                                 </label>
                                 <textarea
                                     ref={rawTextRef}
                                     id="po-message"
-                                    rows={5}
+                                    rows={6}
                                     value={form.data.raw_text}
                                     aria-invalid={Boolean(form.errors.raw_text || validationNotice?.field === 'raw_text')}
                                     onChange={(e) => {
@@ -497,7 +529,7 @@ export default function OrderIntakesIndex({
                                         }
                                     }}
                                     placeholder={"PO/RSWH/2026/12/205\nKirim besok:\n- Ayam Dada 15 kg\n- Selada Keriting 5 ikat\n- Bawang Merah 3,5 kg\n- Sawi Hijau 4 kg @16500"}
-                                    className="w-full rounded-lg border border-line bg-white px-3 py-2 font-mono text-xs text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="w-full rounded-lg border border-outline bg-white px-3 py-2 font-mono text-xs text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
                                 />
                                 {form.errors.raw_text && (
                                     <p className="mt-1 text-xs text-red-600">{form.errors.raw_text}</p>
@@ -505,18 +537,24 @@ export default function OrderIntakesIndex({
                             </div>
                         )}
 
-                        <div className="flex flex-wrap justify-end gap-3">
-                            <Button
-                                variant="outline"
-                                disabled={form.processing}
-                                onClick={handleManualSubmit}
-                            >
-                                Input manual atau pesan WA
-                            </Button>
-                            <Button type="submit" disabled={form.processing}>
-                                <Icon name="send" className="h-4 w-4" />
-                                {form.processing ? 'Mengekstrak PO...' : geminiEnabled && ['image', 'pdf', 'text'].includes(form.data.source_type) ? 'Baca dengan Gemini' : 'Proses & Buka Layar Tinjau'}
-                            </Button>
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+                            <p className="text-xs text-muted">
+                                Nomor PO dibuat otomatis sesuai RS saat masuk layar tinjau.
+                            </p>
+                            <div className="flex flex-wrap justify-end gap-2.5">
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={form.processing}
+                                    onClick={handleManualSubmit}
+                                >
+                                    Buat Manual Tanpa Berkas
+                                </Button>
+                                <Button type="submit" disabled={form.processing}>
+                                    <Icon name="search" className="h-4 w-4" />
+                                    {form.processing ? 'Membaca PO...' : 'Baca dan Periksa PO'}
+                                </Button>
+                            </div>
                         </div>
                     </form>
                 </div>

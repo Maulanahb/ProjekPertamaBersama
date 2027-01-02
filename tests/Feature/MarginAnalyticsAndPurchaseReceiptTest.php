@@ -614,4 +614,124 @@ class MarginAnalyticsAndPurchaseReceiptTest extends TestCase
         $this->assertCount(1, $series[$ingredients[12]->id]['history_points']);
         $this->assertCount(1, $series[$ingredients[1]->id]['history_points']);
     }
+
+    public function test_purchase_receipt_interpret_supports_csv_and_whatsapp_text_with_upload_tab_and_role_isolation(): void
+    {
+        $owner = User::factory()->superAdmin()->create();
+        $gudang = User::factory()->gudang()->create();
+        $customer = User::factory()->customer()->create();
+
+        $ayam = Ingredient::factory()->create([
+            'name' => 'Ayam Dada Segar',
+            'unit' => 'kg',
+            'standard_price' => 33000,
+            'selling_price' => 45000,
+            'is_active' => true,
+        ]);
+        $bawang = Ingredient::factory()->create([
+            'name' => 'Bawang Merah',
+            'unit' => 'kg',
+            'standard_price' => 31000,
+            'selling_price' => 42000,
+            'is_active' => true,
+        ]);
+        $telur = Ingredient::factory()->create([
+            'name' => 'Telur Ayam',
+            'unit' => 'kg',
+            'standard_price' => 26000,
+            'selling_price' => 33000,
+            'is_active' => true,
+        ]);
+
+        // Tab upload dapat dibuka langsung oleh Super Admin & Gudang; ditolak untuk Customer
+        $this->actingAs($owner)
+            ->get(route('admin.purchase-prices.index', ['tab' => 'upload']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('PurchasePrices/Index')
+                ->where('initialTab', 'upload')
+                ->has('geminiEnabled')
+            );
+
+        $this->actingAs($gudang)
+            ->get(route('admin.purchase-prices.index', ['tab' => 'upload']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page->where('initialTab', 'upload'));
+
+        $this->actingAs($customer)
+            ->get(route('admin.purchase-prices.index', ['tab' => 'upload']))
+            ->assertForbidden();
+
+        // Jalur CSV dibaca langsung secara lokal tanpa perlu API key Gemini
+        config(['services.gemini.api_key' => null, 'services.gemini.model' => null]);
+
+        $csvContent = "Nama Bahan,Satuan,Qty,Harga\nAyam Dada Segar,kg,5,37500\nBawang Merah,kg,3,35000\n";
+        $csvFile = UploadedFile::fake()->createWithContent('nota-belanja.csv', $csvContent);
+
+        $csvRes = $this->actingAs($gudang)
+            ->postJson(route('admin.purchase-prices.interpret-receipt'), [
+                'source_type' => 'file',
+                'document' => $csvFile,
+            ])
+            ->assertOk();
+
+        $csvRes->assertJsonPath('source_type', 'csv')
+            ->assertJsonPath('parser_engine', 'local_spreadsheet')
+            ->assertJsonPath('items.0.ingredient_id', $ayam->id)
+            ->assertJsonPath('items.0.unit_price', 37500)
+            ->assertJsonPath('items.1.ingredient_id', $bawang->id)
+            ->assertJsonPath('items.1.unit_price', 35000);
+
+        $rawCsvBody = json_encode($csvRes->json(), JSON_THROW_ON_ERROR);
+        $this->assertStringNotContainsString('selling_price', $rawCsvBody);
+        $this->assertStringNotContainsString('standard_price', $rawCsvBody);
+
+        // Jalur Teks WA offline: menangani format "@ harga", "Rp .../unit", dan "Nama 28000"
+        $waText = "Toko: Pasar Gadang\nTanggal: 15/12/2026\n- Ayam Dada Segar 5 kg @ 37.000\n- Bawang Merah Rp 35.500/kg\n- Telur Ayam 28.000";
+
+        $textRes = $this->actingAs($owner)
+            ->postJson(route('admin.purchase-prices.interpret-receipt'), [
+                'source_type' => 'text',
+                'raw_text' => $waText,
+            ])
+            ->assertOk();
+
+        $textRes->assertJsonPath('source_type', 'text')
+            ->assertJsonPath('parser_engine', 'local_text')
+            ->assertJsonPath('shop', 'Pasar Gadang')
+            ->assertJsonPath('date', '2026-12-15');
+
+        $waItems = collect($textRes->json('items'))->keyBy('ingredient_id');
+        $this->assertEquals(37000.0, (float) $waItems[$ayam->id]['unit_price']);
+        $this->assertEquals(35500.0, (float) $waItems[$bawang->id]['unit_price']);
+        $this->assertEquals(28000.0, (float) $waItems[$telur->id]['unit_price']);
+
+        // Teks kosong ditolak 422
+        $this->actingAs($owner)
+            ->postJson(route('admin.purchase-prices.interpret-receipt'), [
+                'source_type' => 'text',
+                'raw_text' => '   ',
+            ])
+            ->assertStatus(422);
+
+        // Simpan catatan harga dengan source_label khusus
+        $this->actingAs($owner)
+            ->postJson(route('admin.purchase-prices.save-receipt-notes'), [
+                'date' => '2026-12-15',
+                'shop' => 'Pasar Gadang',
+                'source_label' => 'Teks WA nota pembelian',
+                'items' => [
+                    ['ingredient_id' => $telur->id, 'price' => 28000, 'reason' => 'Harga pagi'],
+                ],
+            ])
+            ->assertCreated()
+            ->assertJsonPath('saved_count', 1);
+
+        $this->assertDatabaseHas('market_price_notes', [
+            'ingredient_id' => $telur->id,
+            'date' => '2026-12-15',
+            'price' => 28000,
+            'reason' => 'Teks WA nota pembelian · Pasar Gadang · Harga pagi',
+        ]);
+    }
 }

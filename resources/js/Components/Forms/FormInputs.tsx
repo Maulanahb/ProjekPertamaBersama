@@ -1,11 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { forwardRef, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
+    ChangeEvent,
     InputHTMLAttributes,
     ReactNode,
     TextareaHTMLAttributes,
 } from 'react';
 import Icon from '@/Components/Ui/Icon';
 import Combobox from '@/Components/Ui/Combobox';
+import { formatRupiahInput, parseRupiahInput } from '@/lib/units';
 import { cn } from '@/lib/utils';
 
 export const FORM_INPUT_CLASS =
@@ -68,6 +70,176 @@ export function TextareaInput({
         <textarea className={`${FORM_INPUT_CLASS} ${className}`} {...rest} />
     );
 }
+
+export interface RupiahInputProps
+    extends Omit<
+        InputHTMLAttributes<HTMLInputElement>,
+        'type' | 'value' | 'defaultValue' | 'onChange'
+    > {
+    value: string | number | null | undefined;
+    onValueChange: (canonicalValue: string, formattedValue: string) => void;
+    allowDecimal?: boolean;
+    allowNegative?: boolean;
+    maxDecimals?: number;
+}
+
+function countMeaningfulChars(text: string, allowDecimal: boolean, allowNegative: boolean): number {
+    let count = 0;
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (
+            (ch >= '0' && ch <= '9') ||
+            (allowDecimal && ch === ',') ||
+            (allowNegative && ch === '-' && i === 0)
+        ) {
+            count++;
+        }
+    }
+    return count;
+}
+
+function caretPosForMeaningfulCount(
+    formatted: string,
+    targetCount: number,
+    allowDecimal: boolean,
+    allowNegative: boolean,
+): number {
+    if (targetCount <= 0) {
+        return 0;
+    }
+    let seen = 0;
+    for (let i = 0; i < formatted.length; i++) {
+        const ch = formatted[i];
+        if (
+            (ch >= '0' && ch <= '9') ||
+            (allowDecimal && ch === ',') ||
+            (allowNegative && ch === '-' && i === 0)
+        ) {
+            seen++;
+            if (seen === targetCount) {
+                return i + 1;
+            }
+        }
+    }
+    return formatted.length;
+}
+
+export const RupiahInput = forwardRef<HTMLInputElement, RupiahInputProps>(
+    function RupiahInput(
+        {
+            value,
+            onValueChange,
+            allowDecimal = false,
+            allowNegative = false,
+            maxDecimals = 2,
+            name,
+            disabled,
+            className = '',
+            onBlur,
+            ...rest
+        },
+        forwardedRef,
+    ) {
+        const innerRef = useRef<HTMLInputElement | null>(null);
+        const pendingCaretRef = useRef<number | null>(null);
+        const options = { allowDecimal, allowNegative, maxDecimals };
+        const propFormatted = formatRupiahInput(value, options);
+        const [localDraft, setLocalDraft] = useState<string | null>(null);
+
+        const displayValue = localDraft ?? propFormatted;
+        const canonicalValue = parseRupiahInput(displayValue, options);
+
+        useEffect(() => {
+            if (localDraft === null) {
+                return;
+            }
+            const localCanonical = parseRupiahInput(localDraft, options);
+            const propCanonical = parseRupiahInput(value, options);
+            if (localCanonical !== propCanonical) {
+                setLocalDraft(null);
+            }
+        }, [value, localDraft, allowDecimal, allowNegative, maxDecimals]);
+
+        useLayoutEffect(() => {
+            if (pendingCaretRef.current !== null && innerRef.current) {
+                const pos = pendingCaretRef.current;
+                pendingCaretRef.current = null;
+                try {
+                    innerRef.current.setSelectionRange(pos, pos);
+                } catch {
+                    // Abaikan bila elemen tidak mendukung selectionRange
+                }
+            }
+        });
+
+        const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
+            const rawTyped = event.target.value;
+            const selStart = event.target.selectionStart ?? rawTyped.length;
+            const meaningfulBefore = countMeaningfulChars(
+                rawTyped.slice(0, selStart),
+                allowDecimal,
+                allowNegative,
+            );
+
+            const formatted = formatRupiahInput(rawTyped, options);
+            const canonical = parseRupiahInput(formatted, options);
+
+            pendingCaretRef.current = caretPosForMeaningfulCount(
+                formatted,
+                meaningfulBefore,
+                allowDecimal,
+                allowNegative,
+            );
+
+            // Pertahankan tanda koma atau minus sementara user sedang mengetik
+            if (formatted.endsWith(',') || formatted === '-') {
+                setLocalDraft(formatted);
+            } else {
+                setLocalDraft(null);
+            }
+
+            onValueChange(canonical, formatted);
+        };
+
+        return (
+            <>
+                <input
+                    {...rest}
+                    ref={(el) => {
+                        innerRef.current = el;
+                        if (typeof forwardedRef === 'function') {
+                            forwardedRef(el);
+                        } else if (forwardedRef) {
+                            forwardedRef.current = el;
+                        }
+                    }}
+                    type="text"
+                    inputMode={allowDecimal ? 'decimal' : 'numeric'}
+                    autoComplete="off"
+                    spellCheck={false}
+                    disabled={disabled}
+                    value={displayValue}
+                    onChange={handleChange}
+                    onBlur={(event) => {
+                        if (localDraft !== null) {
+                            setLocalDraft(null);
+                        }
+                        onBlur?.(event);
+                    }}
+                    className={cn(FORM_INPUT_CLASS, 'tabular-nums', className)}
+                />
+                {name && (
+                    <input
+                        type="hidden"
+                        name={name}
+                        value={canonicalValue}
+                        disabled={disabled}
+                    />
+                )}
+            </>
+        );
+    },
+);
 
 export interface MonthInputProps {
     id?: string;

@@ -270,11 +270,11 @@ export default function PurchasePriceRiskPanel({ analytics }: { analytics: Purch
                 <Button
                     variant="outline"
                     size="sm"
-                    href={route('admin.purchase-prices.index')}
+                    href={route('admin.purchase-prices.index', { tab: 'upload' })}
                     routeName="admin.purchase-prices.index"
                 >
                     <Icon name="plus" className="h-3.5 w-3.5" />
-                    <span>Catat Harga Beli Harian</span>
+                    <span>Upload / Catat Harga Beli</span>
                 </Button>
             </div>
             <p className="mt-1 text-sm text-muted">

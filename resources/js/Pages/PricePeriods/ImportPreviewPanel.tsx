@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
-import { FORM_INPUT_CLASS } from '@/Components/Forms/FormInputs';
+import { FORM_INPUT_CLASS, RupiahInput } from '@/Components/Forms/FormInputs';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import {
@@ -1284,19 +1284,18 @@ export default function ImportPreviewPanel({
                                                     <label htmlFor={priceId} className="sr-only">
                                                         {`Harga baris ${item.row} ${item.name}`}
                                                     </label>
-                                                    <input
+                                                    <RupiahInput
                                                         id={priceId}
-                                                        type="text"
-                                                        inputMode="decimal"
+                                                        allowDecimal
                                                         value={item.priceText}
                                                         onKeyDown={handleSearchKeyDown}
                                                         placeholder="0"
                                                         aria-invalid={item.priceError ? true : undefined}
                                                         aria-describedby={item.priceError ? priceErrId : undefined}
-                                                        onChange={(e) =>
-                                                            updateRow(item.uid, { priceText: e.target.value })
+                                                        onValueChange={(raw) =>
+                                                            updateRow(item.uid, { priceText: raw })
                                                         }
-                                                        className={`${FORM_INPUT_CLASS} ml-auto h-9 w-32 rounded-lg px-2.5 py-1 text-right text-xs tabular-nums ${
+                                                        className={`ml-auto h-9 w-32 rounded-lg px-2.5 py-1 text-right text-xs ${
                                                             item.priceError ? 'border-danger-text' : ''
                                                         }`}
                                                     />
