@@ -6,8 +6,7 @@ import type {
 } from 'react';
 import Icon from '@/Components/Ui/Icon';
 import {
-    caretIndexForSignificantCount,
-    countSignificantInputChars,
+    applyRupiahInputChange,
     formatRupiahInputLive,
     normalizeRupiahInputValue,
 } from '@/Pages/PricePeriods/priceMath';
@@ -358,39 +357,24 @@ export const RupiahInput = forwardRef<HTMLInputElement, RupiahInputProps>(
                     const rawValue = inputEl.value;
                     const selectionEnd = inputEl.selectionEnd ?? rawValue.length;
                     const native = event.nativeEvent as InputEvent;
-                    const inputType = native?.inputType ?? '';
-                    const isDeletion =
-                        inputType === 'deleteContentBackward' ||
-                        inputType === 'deleteContentForward' ||
-                        inputType === 'deleteByCut';
-                    const isSingleTyping =
-                        inputType === 'insertText' &&
-                        typeof native.data === 'string' &&
-                        native.data.length === 1 &&
-                        native.data !== '.' &&
-                        native.data !== ',';
-                    const isInteractive = isDeletion || isSingleTyping;
-                    const hasComma = rawValue.includes(',');
-                    const prepared =
-                        isInteractive && !hasComma ? rawValue.replace(/\./g, '') : rawValue;
-                    const formatted = formatRupiahInputLive(prepared, {
-                        preserveDecimalZeros:
-                            isInteractive || (inputType === 'insertText' && native.data === ','),
-                    });
-                    const significantBefore = countSignificantInputChars(rawValue, selectionEnd);
-                    pendingCaretRef.current = caretIndexForSignificantCount(formatted, significantBefore);
+                    const { display: formatted, normalized, caret } = applyRupiahInputChange(
+                        rawValue,
+                        selectionEnd,
+                        native?.inputType ?? '',
+                        typeof native?.data === 'string' ? native.data : null,
+                    );
+                    pendingCaretRef.current = caret;
 
                     if (
                         formatted === display &&
                         inputRef.current &&
                         document.activeElement === inputRef.current
                     ) {
-                        const pos = Math.min(pendingCaretRef.current, formatted.length);
+                        const pos = Math.min(caret, formatted.length);
                         inputRef.current.setSelectionRange(pos, pos);
                         pendingCaretRef.current = null;
                     }
 
-                    const normalized = normalizeRupiahInputValue(formatted);
                     lastEmittedRef.current = normalized;
                     setDisplay(formatted);
                     onValueChange(normalized);
@@ -399,7 +383,7 @@ export const RupiahInput = forwardRef<HTMLInputElement, RupiahInputProps>(
                     focusedRef.current = false;
                     pendingCaretRef.current = null;
                     const normalized = normalizeRupiahInputValue(display);
-                    const formatted = formatRupiahInputLive(display);
+                    const formatted = formatRupiahInputLive(normalized);
                     lastEmittedRef.current = normalized;
                     setDisplay(formatted);
                     if (normalized !== normalizeRupiahInputValue(value)) {

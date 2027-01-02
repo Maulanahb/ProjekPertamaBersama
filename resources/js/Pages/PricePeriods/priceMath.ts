@@ -285,6 +285,31 @@ export interface FormatRupiahInputOptions {
     preserveDecimalZeros?: boolean;
 }
 
+export interface RupiahInputChangeResult {
+    display: string;
+    normalized: string;
+    caret: number;
+}
+
+function isIndonesianThousandsGroup(cleaned: string): boolean {
+    return /^[1-9]\d{0,2}(?:\.\d{3})+$/.test(cleaned);
+}
+
+function findDecimalDotIndex(text: string): number {
+    const cleaned = text
+        .trim()
+        .replace(/^rp\.?\s*/i, '')
+        .replace(/[^\d.,]/g, '');
+    if (!cleaned || cleaned.includes(',')) {
+        return -1;
+    }
+    const dotCount = (cleaned.match(/\./g) ?? []).length;
+    if (dotCount === 1 && !isIndonesianThousandsGroup(cleaned)) {
+        return text.lastIndexOf('.');
+    }
+    return -1;
+}
+
 function parseRupiahInputParts(raw: string): {
     intDigits: string;
     decDigits: string;
@@ -308,8 +333,8 @@ function parseRupiahInputParts(raw: string): {
         rawInt = cleaned.slice(0, commaIndex).replace(/\D/g, '');
         rawDec = cleaned.slice(commaIndex + 1).replace(/\D/g, '').slice(0, 2);
     } else if (cleaned.includes('.')) {
-        const isThousands = /^[1-9]\d{0,2}(?:\.\d{3})+$/.test(cleaned);
-        const isDotDecimal = !isThousands && /^\d+\.\d{1,2}$/.test(cleaned);
+        const dotCount = (cleaned.match(/\./g) ?? []).length;
+        const isDotDecimal = dotCount === 1 && !isIndonesianThousandsGroup(cleaned);
         if (isDotDecimal) {
             hasDecimalSeparator = true;
             const dotIndex = cleaned.indexOf('.');
@@ -369,13 +394,15 @@ export function normalizeRupiahInputValue(displayOrRaw: string): string {
 }
 
 /**
- * Hitung karakter signifikan (digit dan koma desimal) sebelum endIndex untuk menjaga posisi kursor.
+ * Hitung karakter signifikan (digit, koma desimal, atau titik desimal tunggal) sebelum endIndex.
  */
 export function countSignificantInputChars(text: string, endIndex: number): number {
-    const slice = text.slice(0, Math.max(0, endIndex));
+    const decimalDotIndex = findDecimalDotIndex(text);
+    const limit = Math.min(Math.max(0, endIndex), text.length);
     let count = 0;
-    for (const ch of slice) {
-        if ((ch >= '0' && ch <= '9') || ch === ',') {
+    for (let i = 0; i < limit; i++) {
+        const ch = text[i];
+        if ((ch >= '0' && ch <= '9') || ch === ',' || i === decimalDotIndex) {
             count += 1;
         }
     }
@@ -401,4 +428,65 @@ export function caretIndexForSignificantCount(formatted: string, targetCount: nu
         }
     }
     return formatted.length;
+}
+
+/**
+ * Proses satu event perubahan input Rupiah (ketik berurutan, hapus, atau tempel) sambil menjaga titik/koma desimal dan kursor.
+ */
+export function applyRupiahInputChange(
+    rawValue: string,
+    selectionEnd: number,
+    inputType = '',
+    data: string | null = null,
+): RupiahInputChangeResult {
+    const safeSelectionEnd = Math.min(Math.max(0, selectionEnd), rawValue.length);
+    const hasComma = rawValue.includes(',');
+    const isDeletion =
+        inputType === 'deleteContentBackward' ||
+        inputType === 'deleteContentForward' ||
+        inputType === 'deleteByCut';
+    const isTextInsert =
+        inputType === 'insertText' || inputType === 'insertCompositionText';
+    const isTypedDecimalDot =
+        isTextInsert &&
+        !hasComma &&
+        data === '.' &&
+        safeSelectionEnd > 0 &&
+        rawValue[safeSelectionEnd - 1] === '.';
+    const isSingleTyping =
+        inputType === 'insertText' &&
+        typeof data === 'string' &&
+        data.length === 1 &&
+        data !== '.' &&
+        data !== ',';
+    const isInteractive = isDeletion || isSingleTyping || isTypedDecimalDot;
+
+    let prepared = rawValue;
+    let caretSource = rawValue;
+    let adjustedEnd = safeSelectionEnd;
+
+    if (isTypedDecimalDot) {
+        const dotIndex = safeSelectionEnd - 1;
+        const before = rawValue.slice(0, dotIndex).replace(/\./g, '');
+        const after = rawValue.slice(safeSelectionEnd).replace(/\./g, '');
+        prepared = `${before},${after}`;
+        caretSource = `${rawValue.slice(0, dotIndex)},${rawValue.slice(safeSelectionEnd)}`;
+    } else if (isInteractive && !hasComma) {
+        const dotsBeforeEnd = rawValue.slice(0, safeSelectionEnd).match(/\./g)?.length ?? 0;
+        prepared = rawValue.replace(/\./g, '');
+        caretSource = prepared;
+        adjustedEnd = safeSelectionEnd - dotsBeforeEnd;
+    }
+
+    const display = formatRupiahInputLive(prepared, {
+        preserveDecimalZeros: isInteractive || (isTextInsert && data === ','),
+    });
+    const significantBefore = countSignificantInputChars(caretSource, adjustedEnd);
+    const caret = caretIndexForSignificantCount(display, significantBefore);
+
+    return {
+        display,
+        normalized: normalizeRupiahInputValue(display),
+        caret,
+    };
 }

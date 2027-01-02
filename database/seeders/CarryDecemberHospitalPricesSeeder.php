@@ -17,7 +17,10 @@ class CarryDecemberHospitalPricesSeeder extends Seeder
             throw new RuntimeException('Hanya untuk data lokal dan develop.');
         }
 
-        DB::transaction(function (): void {
+        $created = 0;
+        $skipped = 0;
+
+        DB::transaction(function () use (&$created, &$skipped): void {
             foreach (['HTKP', 'HKPN', 'HPSN', 'HBBD'] as $code) {
                 $customer = Customer::where('nota_code', $code)->where('is_active', true)->lockForUpdate()->sole();
                 $published = DB::table('price_periods')->where('customer_id', $customer->id)->whereNotNull('published_at');
@@ -53,14 +56,17 @@ class CarryDecemberHospitalPricesSeeder extends Seeder
                     }
                 }
                 if ($january->isNotEmpty()) {
+                    $skipped++;
+
                     continue;
                 }
                 DB::table('price_periods')->insert([
                     'customer_id' => $customer->id, 'starts_on' => '2027-01-01', 'ends_on' => '2027-01-31',
                     'prices' => $december->prices, 'published_at' => now(), 'created_at' => now(), 'updated_at' => now(),
                 ]);
+                $created++;
             }
         });
-        $this->command?->info('Empat kontrak RS Januari 2027 sesuai Desember 2026.');
+        $this->command?->info("Kontrak RS Januari 2027: {$created} dibuat dari Desember 2026, {$skipped} dilewati (sudah ada).");
     }
 }
