@@ -77,6 +77,8 @@ export interface MonthInputProps {
     onChange?: (isoMonth: string) => void;
     required?: boolean;
     disabled?: boolean;
+    clearable?: boolean;
+    fallbackYear?: string;
     className?: string;
     'aria-label'?: string;
     'aria-labelledby'?: string;
@@ -220,12 +222,12 @@ const MONTHS = [
 ];
 
 export function MonthInput({
-    id, name, value, defaultValue = '', onChange, required, disabled, className,
+    id, name, value, defaultValue = '', onChange, required, disabled, clearable = false, fallbackYear, className,
     'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledBy,
 }: MonthInputProps) {
     const [, draft, setDraft] = useCalendarField<HTMLInputElement>(value, defaultValue);
     const [year, month = ''] = draft.split('-');
-    const center = Number(year) || 2027;
+    const center = Number(year || fallbackYear) || 2027;
     const first = Math.max(1, Math.min(2024, center - 3));
     const last = Math.min(9999, Math.max(2030, center + 3));
 
@@ -240,10 +242,14 @@ export function MonthInput({
     });
 
     function update(nextYear: string, nextMonth: string) {
+        if (!nextYear && !nextMonth) {
+            setDraft('');
+            onChange?.('');
+            return;
+        }
         const next = `${nextYear}-${nextMonth}`;
         setDraft(next);
         if (nextYear && nextMonth) onChange?.(next);
-        else if (!nextYear && !nextMonth) onChange?.('');
     }
 
     return (
@@ -253,7 +259,14 @@ export function MonthInput({
                     id={id}
                     value={month}
                     options={monthOptions}
-                    onValueChange={(nextMonth) => update(year || String(center), nextMonth)}
+                    clearable={clearable}
+                    onValueChange={(nextMonth) => {
+                        if (!nextMonth) {
+                            update(clearable ? '' : year, '');
+                        } else {
+                            update(year || String(center), nextMonth);
+                        }
+                    }}
                     placeholder="Cari bulan..."
                     emptyText="Bulan tidak ditemukan."
                     disabled={disabled}
@@ -267,7 +280,14 @@ export function MonthInput({
                 <Combobox
                     value={year}
                     options={yearOptions}
-                    onValueChange={(nextYear) => update(nextYear, month)}
+                    clearable={clearable}
+                    onValueChange={(nextYear) => {
+                        if (!nextYear) {
+                            update('', clearable ? '' : month);
+                        } else {
+                            update(nextYear, month);
+                        }
+                    }}
                     placeholder="Tahun..."
                     emptyText="Tahun tidak ditemukan."
                     disabled={disabled}

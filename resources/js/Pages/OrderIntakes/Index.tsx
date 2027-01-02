@@ -284,10 +284,10 @@ export default function OrderIntakesIndex({
     };
 
     return (
-        <ErpLayout title="Intake PO Masuk">
+        <ErpLayout title="Pesanan (PO) Masuk">
             <PageHeader
-                eyebrow="Smart Multi-Format Intake · PT MAS"
-                title="Intake PO Masuk Rumah Sakit"
+                eyebrow="Smart Multi-Format PO · PT MAS"
+                title="Pesanan (PO) Masuk"
                 subtitle="Unggah PO dari rumah sakit atau tempel pesan WhatsApp, lalu periksa hasilnya sebelum membuat order."
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
@@ -561,7 +561,7 @@ export default function OrderIntakesIndex({
             {/* Daftar Inbox Staging */}
             <div className="rounded-[20px] border border-line bg-white overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-6 py-4">
-                    <h2 className="text-base font-bold text-ink">Antrean Intake PO</h2>
+                    <h2 className="text-base font-bold text-ink">Antrean Pesanan (PO)</h2>
                     <div className="flex flex-wrap items-center gap-2">
                         {['', 'needs_review', 'approved', 'rejected'].map((status) => (
                             <button

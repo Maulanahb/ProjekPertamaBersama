@@ -23,6 +23,7 @@ export interface ComboboxProps {
     loading?: boolean;
     disabled?: boolean;
     required?: boolean;
+    clearable?: boolean;
     shouldFilter?: boolean;
     matchKeywordsOnly?: boolean;
     className?: string;
@@ -45,6 +46,7 @@ export default function Combobox({
     loading = false,
     disabled = false,
     required = false,
+    clearable = false,
     shouldFilter = true,
     matchKeywordsOnly = false,
     className,
@@ -65,7 +67,10 @@ export default function Combobox({
     const [insideDialog, setInsideDialog] = useState(false);
 
     const selected = useMemo(
-        () => options.find((option) => option.value === value) ?? null,
+        () =>
+            value === ''
+                ? null
+                : (options.find((option) => option.value === value) ?? null),
         [options, value],
     );
 
@@ -344,15 +349,19 @@ export default function Combobox({
                                 name="loader"
                                 className="mr-1 h-3.5 w-3.5 animate-spin text-primary"
                             />
-                        ) : isTyping && search !== '' ? (
+                        ) : (isTyping && search !== '') || (clearable && value !== '' && !disabled) ? (
                             <button
                                 type="button"
                                 tabIndex={-1}
-                                aria-label="Bersihkan pencarian"
+                                aria-label="Bersihkan pilihan"
                                 onMouseDown={(event) => event.preventDefault()}
                                 onClick={() => {
                                     setSearch('');
+                                    setIsTyping(false);
                                     onSearchChange?.('');
+                                    if (clearable && value !== '') {
+                                        onValueChange('');
+                                    }
                                     inputRef.current?.focus();
                                 }}
                                 className="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface-low hover:text-ink"

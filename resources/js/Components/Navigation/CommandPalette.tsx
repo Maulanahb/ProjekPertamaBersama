@@ -37,12 +37,12 @@ interface LookupIngredient {
 const QUICK_ACTION_DEFS: QuickActionItem[] = [
     {
         id: 'ptmas-intake',
-        label: 'Intake PO Masuk (PDF / Foto / WA / Excel)',
+        label: 'Pesanan (PO) Masuk (PDF / Foto / WA / Excel)',
         hint: 'PT MAS',
         icon: 'inbox',
         routeName: 'order-intakes.index',
         permission: 'ptmas.intake.manage',
-        keywords: 'intake po pdf foto gambar wa excel upload parser rs',
+        keywords: 'pesanan po masuk intake pdf foto gambar wa excel upload parser rs',
     },
     {
         id: 'ptmas-orders',
