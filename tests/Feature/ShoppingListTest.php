@@ -9,7 +9,9 @@ use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class ShoppingListTest extends TestCase
@@ -705,5 +707,153 @@ class ShoppingListTest extends TestCase
 
         // Stok bebas tidak berkurang hanya karena buka halaman atau ganti pilihan PO
         $this->assertEquals(20.0, (float) $ayam->refresh()->current_stock);
+    }
+
+    public function test_complete_packing_persists_uploaded_receipt_evidence_and_creates_stock_transactions(): void
+    {
+        Storage::fake('local');
+
+        $superAdmin = User::factory()->superAdmin()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Bukti OCR', 'nota_code' => 'BOCR', 'is_active' => true]);
+        $ayam = Ingredient::factory()->create(['name' => 'Ayam Kampung', 'unit' => 'kg', 'current_stock' => 0, 'is_active' => true]);
+        $today = today()->toDateString();
+
+        $order = SupplyOrder::create([
+            'order_number' => 'SO-EV-01',
+            'nota_number' => '010127-BOCR',
+            'nota_category' => 'Pasien',
+            'customer_id' => $rs->id,
+            'source_type' => 'manual',
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'confirmed',
+        ]);
+        $line = SupplyOrderItem::create([
+            'supply_order_id' => $order->id,
+            'ingredient_id' => $ayam->id,
+            'raw_item_name' => 'Ayam Kampung',
+            'unit' => 'kg',
+            'quantity' => 5,
+            'unit_sell_price' => 55000,
+            'subtotal_sell' => 275000,
+        ]);
+
+        $evidenceFile = UploadedFile::fake()->image('nota-pasar.jpg');
+
+        $this->actingAs($superAdmin)
+            ->post(route('shopping-list.complete-packing', $order), [
+                'mode' => 'finalize',
+                'version' => 1,
+                'submission_id' => 'ev-pack-001',
+                'purchase_date' => $today,
+                'realization_date' => $today,
+                'weight_confirmed' => true,
+                'items' => [[
+                    'id' => $line->id,
+                    'bought_quantity' => 6,
+                    'delivered_quantity' => 5,
+                    'unit_buy_price' => 40000,
+                    'remainder_action' => 'stock',
+                ]],
+                'receipts' => [[
+                    'label' => 'Nota 1',
+                    'shop' => 'Pasar Induk',
+                    'purchase_date' => $today,
+                    'evidence' => $evidenceFile,
+                    'items' => [[
+                        'ingredient_id' => $ayam->id,
+                        'unit' => 'kg',
+                        'quantity' => 6,
+                        'unit_price' => 40000,
+                    ]],
+                ]],
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $receipt = DB::table('material_receipts')->first();
+        $this->assertNotNull($receipt);
+        $this->assertSame('confirmed', $receipt->status);
+
+        $evidence = DB::table('operational_evidence')
+            ->where('kind', 'receipt')
+            ->where('record_id', $receipt->id)
+            ->first();
+        $this->assertNotNull($evidence);
+        Storage::disk('local')->assertExists($evidence->path);
+
+        $this->assertDatabaseHas('ingredient_stock_transactions', [
+            'ingredient_id' => $ayam->id,
+            'transaction_type' => 'in',
+            'reference_type' => 'material_receipt',
+            'reference_id' => $receipt->id,
+        ]);
+        $this->assertDatabaseHas('ingredient_stock_transactions', [
+            'ingredient_id' => $ayam->id,
+            'transaction_type' => 'out',
+            'reference_type' => 'supply_order',
+            'reference_id' => $order->id,
+        ]);
+        $this->assertEquals(1.0, (float) $ayam->refresh()->current_stock);
+    }
+
+    public function test_complete_packing_rejects_mismatched_multi_receipt_quantity_vs_bought_quantity(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Rekonsiliasi', 'nota_code' => 'REKO', 'is_active' => true]);
+        $daging = Ingredient::factory()->create(['name' => 'Daging Sapi', 'unit' => 'kg', 'current_stock' => 2, 'is_active' => true]);
+        $today = today()->toDateString();
+
+        $order = SupplyOrder::create([
+            'order_number' => 'SO-REC-01',
+            'nota_number' => '010127-REKO',
+            'nota_category' => 'Pasien',
+            'customer_id' => $rs->id,
+            'source_type' => 'manual',
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'confirmed',
+        ]);
+        $line = SupplyOrderItem::create([
+            'supply_order_id' => $order->id,
+            'ingredient_id' => $daging->id,
+            'raw_item_name' => 'Daging Sapi',
+            'unit' => 'kg',
+            'quantity' => 10,
+            'unit_sell_price' => 120000,
+            'subtotal_sell' => 1200000,
+        ]);
+
+        $this->actingAs($superAdmin)
+            ->post(route('shopping-list.complete-packing', $order), [
+                'mode' => 'finalize',
+                'version' => 1,
+                'submission_id' => 'rec-mismatch-001',
+                'purchase_date' => $today,
+                'realization_date' => $today,
+                'weight_confirmed' => true,
+                'items' => [[
+                    'id' => $line->id,
+                    'bought_quantity' => 10,
+                    'delivered_quantity' => 10,
+                    'unit_buy_price' => 95000,
+                    'remainder_action' => 'stock',
+                ]],
+                'receipts' => [[
+                    'label' => 'Nota 1',
+                    'purchase_date' => $today,
+                    'items' => [[
+                        'ingredient_id' => $daging->id,
+                        'unit' => 'kg',
+                        'quantity' => 6,
+                        'unit_price' => 95000,
+                    ]],
+                ]],
+            ])
+            ->assertSessionHasErrors('receipts');
+
+        $this->assertDatabaseCount('material_receipts', 0);
+        $this->assertSame('confirmed', $order->refresh()->status);
+        $this->assertEquals(2.0, (float) $daging->refresh()->current_stock);
     }
 }

@@ -3,8 +3,10 @@
 namespace Tests\Feature;
 
 use App\Enums\UserRole;
+use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\IngredientStockTransaction;
+use App\Models\SupplyOrder;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -206,5 +208,38 @@ class StockCardAdjustmentTest extends TestCase
 
         $response->assertSessionHasErrors('notes');
         $this->assertEquals(50.0, (float) $this->ingredient->fresh()->current_stock);
+    }
+
+    public function test_stock_card_links_supply_order_waste_entries_to_supply_order(): void
+    {
+        $customer = Customer::factory()->create(['name' => 'RS Kartu Stok']);
+        $order = SupplyOrder::create([
+            'order_number' => 'SO-WASTE-001',
+            'customer_id' => $customer->id,
+            'source_type' => 'manual',
+            'order_date' => today()->toDateString(),
+            'delivery_date' => today()->toDateString(),
+            'status' => 'delivered',
+        ]);
+
+        IngredientStockTransaction::create([
+            'ingredient_id' => $this->ingredient->id,
+            'transaction_type' => 'out',
+            'quantity' => 0.5,
+            'transaction_date' => today()->toDateString(),
+            'reference_type' => 'supply_order_waste',
+            'reference_id' => $order->id,
+            'notes' => 'Sisa non-stok packing SO-WASTE-001',
+            'created_by' => $this->gudang->id,
+        ]);
+
+        $this->actingAs($this->gudang)
+            ->get(route('stock-cards.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->where('transactions.data.0.source.label', 'Susut Packing SO-WASTE-001')
+                ->where('transactions.data.0.source.href', route('supply-orders.show', $order))
+                ->where('transactions.data.0.source.route_name', 'supply-orders.show')
+            );
     }
 }

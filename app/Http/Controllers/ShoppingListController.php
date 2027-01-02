@@ -15,6 +15,7 @@ use App\Services\MaterialReceiptService;
 use App\Services\PtMas\OrderRevisionService;
 use App\Services\PtMas\SupplyOrderFulfillmentService;
 use App\Services\PtMas\UnitNormalizer;
+use App\Services\UnitConverter;
 use Closure;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -398,11 +399,13 @@ class ShoppingListController extends Controller
             'items.*.unit_buy_price' => ['nullable', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,2'],
             'items.*.remainder_action' => ['nullable', 'in:stock,waste'],
             'receipts' => ['nullable', 'array', 'max:30'],
+            'evidence' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:8192'],
             'receipts.*.label' => ['nullable', 'string', 'max:120'],
             'receipts.*.shop' => ['nullable', 'string', 'max:150'],
             'receipts.*.purchase_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
             'receipts.*.invoice_total' => ['nullable', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,2'],
             'receipts.*.checked_difference' => ['nullable', 'boolean'],
+            'receipts.*.evidence' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:8192'],
             'receipts.*.items' => ['required', 'array', 'min:1'],
             'receipts.*.items.*.ingredient_id' => ['required', 'integer', 'exists:ingredients,id,is_active,1'],
             'receipts.*.items.*.unit' => ['required', 'string', 'max:50'],
@@ -486,6 +489,7 @@ class ShoppingListController extends Controller
         $realizationDate = $validated['realization_date'] ?? $today;
 
         $result = DB::transaction(function () use (
+            $request,
             $supplyOrder,
             $validated,
             $actor,
@@ -558,6 +562,7 @@ class ShoppingListController extends Controller
             $selectedStockByIngredient = [];
             $reservationAdjustments = [];
             $linesByIngredient = [];
+            $boughtByIngredient = [];
             $inlineBoughtRows = [];
 
             foreach ($validated['items'] as $row) {
@@ -615,6 +620,7 @@ class ShoppingListController extends Controller
                     'bought' => $bought,
                     'retained_reserved' => $retainedReserved,
                 ];
+                $boughtByIngredient[$ingId] = round(($boughtByIngredient[$ingId] ?? 0.0) + $bought, 3);
 
                 $surplus = $usesExplicitStock
                     ? max(0.0, round($selectedStock + $bought - $delivered, 3))
@@ -686,8 +692,65 @@ class ShoppingListController extends Controller
             $receiptPayloads = [];
 
             if (! empty($validated['receipts'])) {
-                $remainingWaste = $wasteByIngredient;
+                $converter = app(UnitConverter::class);
                 $rawReceipts = array_values($validated['receipts']);
+                $receiptIngredientIds = collect($rawReceipts)
+                    ->flatMap(static fn (array $r): array => array_column($r['items'], 'ingredient_id'))
+                    ->map(static fn (mixed $id): int => (int) $id)
+                    ->unique()
+                    ->values()
+                    ->all();
+                $receiptIngredients = $lockedIngredients->union(
+                    Ingredient::query()
+                        ->whereIn('id', array_diff($receiptIngredientIds, $lockedIngredients->keys()->all()))
+                        ->get()
+                        ->keyBy('id'),
+                );
+                $receiptQtyByIngredient = [];
+
+                foreach ($rawReceipts as $rawReceipt) {
+                    foreach ($rawReceipt['items'] as $rItem) {
+                        $ingId = (int) $rItem['ingredient_id'];
+                        /** @var Ingredient|null $rIngredient */
+                        $rIngredient = $receiptIngredients->get($ingId);
+                        if (! $rIngredient instanceof Ingredient) {
+                            continue;
+                        }
+                        $rawUnit = (string) $rItem['unit'];
+                        $rawQty = (float) $rItem['quantity'];
+                        $convertedQty = $converter->convert($rawQty, $rawUnit, (string) $rIngredient->unit);
+                        if ($convertedQty === null) {
+                            if (UnitNormalizer::normalize($rawUnit) === UnitNormalizer::normalize((string) $rIngredient->unit)) {
+                                $convertedQty = $rawQty;
+                            } else {
+                                throw ValidationException::withMessages([
+                                    'receipts' => "Satuan nota {$rIngredient->name} ({$rawUnit}) tidak kompatibel dengan satuan master ({$rIngredient->unit}).",
+                                ]);
+                            }
+                        }
+                        $receiptQtyByIngredient[$ingId] = round(($receiptQtyByIngredient[$ingId] ?? 0.0) + $convertedQty, 3);
+                    }
+                }
+
+                $allReconciledIds = array_unique(array_merge(
+                    array_keys($boughtByIngredient),
+                    array_keys($receiptQtyByIngredient),
+                ));
+                foreach ($allReconciledIds as $ingId) {
+                    $boughtTotal = round((float) ($boughtByIngredient[$ingId] ?? 0.0), 3);
+                    $receiptTotal = round((float) ($receiptQtyByIngredient[$ingId] ?? 0.0), 3);
+                    if (abs($receiptTotal - $boughtTotal) > 0.001) {
+                        /** @var Ingredient|null $reconcileIngredient */
+                        $reconcileIngredient = $receiptIngredients->get($ingId);
+                        $name = $reconcileIngredient?->name ?? "SKU #{$ingId}";
+                        $unit = $reconcileIngredient?->unit ?? '';
+                        throw ValidationException::withMessages([
+                            'receipts' => "Total kuantitas nota untuk {$name} ({$receiptTotal} {$unit}) tidak cocok dengan jumlah dibeli ({$boughtTotal} {$unit}). Sesuaikan jumlah dibeli atau rincian nota sebelum finalisasi.",
+                        ]);
+                    }
+                }
+
+                $remainingWaste = $wasteByIngredient;
                 // Terapkan alokasi susut dari nota terakhir mundur agar setiap nota mempertahankan qty & harga belinya.
                 $receiptDetailsByIndex = [];
                 for ($idx = count($rawReceipts) - 1; $idx >= 0; $idx--) {
@@ -727,6 +790,7 @@ class ShoppingListController extends Controller
                         'receipt_date' => $realizationDate,
                         'source' => 'document',
                         'checked_difference' => ! empty($rawReceipt['checked_difference']),
+                        'evidence' => $request->file("receipts.{$idx}.evidence"),
                         'notes' => trim((string) ($rawReceipt['label'] ?? 'Nota '.($idx + 1)))." · Belanja & Packing {$lockedOrder->order_number}",
                         'items' => $receiptDetailsByIndex[$idx],
                     ];
@@ -741,6 +805,7 @@ class ShoppingListController extends Controller
                     'purchase_date' => $purchaseDate,
                     'receipt_date' => $realizationDate,
                     'source' => 'manual',
+                    'evidence' => $request->file('evidence'),
                     'notes' => "Belanja & Packing {$lockedOrder->order_number}",
                     'items' => $inlineBoughtRows,
                 ];

@@ -111,7 +111,7 @@ class StockCardController extends Controller
             ->values();
 
         $supplyOrderIds = $transactions->getCollection()
-            ->filter(fn (IngredientStockTransaction $tx): bool => strtolower((string) $tx->reference_type) === 'supply_order')
+            ->filter(fn (IngredientStockTransaction $tx): bool => in_array(strtolower((string) $tx->reference_type), ['supply_order', 'supply_order_waste'], true))
             ->pluck('reference_id')
             ->filter()
             ->unique()
@@ -223,6 +223,15 @@ class StockCardController extends Controller
             return [
                 'label' => $supplyOrder?->order_number ?? "Order RS #{$id}",
                 'sub' => $supplyOrder?->customer?->name ? 'Kirim '.$supplyOrder->customer->name : 'Pengiriman RS',
+                'href' => $supplyOrder && ! $supplyOrder->trashed() ? route('supply-orders.show', $supplyOrder) : null,
+                'route_name' => 'supply-orders.show',
+            ];
+        }
+
+        if ($id && $type === 'supply_order_waste') {
+            return [
+                'label' => $supplyOrder?->order_number ? "Susut Packing {$supplyOrder->order_number}" : "Susut Packing #{$id}",
+                'sub' => $supplyOrder?->customer?->name ? 'Sisa non-stok '.$supplyOrder->customer->name : 'Sisa non-stok packing',
                 'href' => $supplyOrder && ! $supplyOrder->trashed() ? route('supply-orders.show', $supplyOrder) : null,
                 'route_name' => 'supply-orders.show',
             ];
