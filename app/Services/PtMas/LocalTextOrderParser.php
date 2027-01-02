@@ -218,7 +218,7 @@ class LocalTextOrderParser
         return $fields;
     }
 
-    /** @return array{name: string, note: string, warning: string}|null */
+    /** @return array{name: string, note: string, warning: string, amount: float, thousands: bool}|null */
     public static function rupiahOrder(string $line): ?array
     {
         if (! preg_match('/^(.+?)\s*[:=]?\s*(-)?\s*(?:(?:rp\.?|rupiah)\s*(-)?\s*(\d+(?:[.,]\d+)*)(?:\s*(ribu|rb|k))?|(\d+(?:[.,]\d+)*)\s*(ribu|rb|k))$/iu', $line, $match)) {
@@ -234,6 +234,8 @@ class LocalTextOrderParser
         $thousands = ! empty($match[5]) || ! empty($match[7]);
         if (preg_match('/^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/', $number)) {
             $number = str_replace('.', '', $number);
+        } elseif (preg_match('/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/', $number)) {
+            $number = str_replace(',', '', $number);
         }
         $number = str_replace(',', '.', $number);
         $amount = is_numeric($number) ? (float) $number * ($thousands ? 1000 : 1) : 0;
@@ -242,6 +244,8 @@ class LocalTextOrderParser
                 'name' => $name,
                 'note' => "Nominal rupiah tidak valid pada «{$line}»",
                 'warning' => "Nominal rupiah pada «{$line}» harus lebih dari Rp0. Perbaiki sebelum menyetujui.",
+                'amount' => 0.0,
+                'thousands' => $thousands,
             ];
         }
 
@@ -251,6 +255,8 @@ class LocalTextOrderParser
             'name' => $name,
             'note' => "Pesanan nominal {$rupiah} · isi jumlah dan satuan aktual sebelum menyetujui",
             'warning' => "Baris «{$name}» memakai nominal rupiah ({$rupiah}). Konfirmasi jumlah dan satuan aktual.",
+            'amount' => round((float) $amount, 2),
+            'thousands' => $thousands,
         ];
     }
 }

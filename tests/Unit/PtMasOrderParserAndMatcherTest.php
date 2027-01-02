@@ -963,22 +963,64 @@ class PtMasOrderParserAndMatcherTest extends TestCase
         $this->assertStringContainsString('nominal rupiah', implode(' | ', $result['warnings']));
     }
 
+    public function test_gemini_keeps_regular_row_when_ai_quantity_differs_from_source_alongside_rupiah_line(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.ai.provider', 'gemini');
+        config()->set('services.gemini.api_key', 'fake-gemini-key');
+        config()->set('services.gemini.model', 'gemini-2.5-flash');
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'external_po_number' => null,
+                                'items' => [
+                                    ['raw_name' => 'wortel', 'quantity' => 1.2, 'unit' => 'kg'],
+                                    ['raw_name' => 'wortel', 'quantity' => 10000, 'unit' => 'kg'],
+                                ],
+                            ]),
+                        ]],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $parser = app(GeminiOrderParser::class);
+        $result = $parser->parse('text', null, "- Wortel 12 kg\n- Wortel Rp10.000", null);
+
+        $this->assertNotNull($result);
+        $this->assertCount(2, $result['items']);
+        $this->assertSame(1.2, $result['items'][0]['quantity']);
+        $this->assertSame('kg', $result['items'][0]['unit']);
+        $this->assertNull($result['items'][0]['notes']);
+        $this->assertSame(0.0, $result['items'][1]['quantity']);
+        $this->assertSame('', $result['items'][1]['unit']);
+        $this->assertStringContainsString('Pesanan nominal Rp10.000', (string) $result['items'][1]['notes']);
+    }
+
     public function test_rupiah_order_normalizes_thousands_separator_before_ribu_suffix(): void
     {
         $large = LocalTextOrderParser::rupiahOrder('Telur 10.000 ribu');
         $this->assertNotNull($large);
-        $this->assertStringContainsString('Rp10.000.000', $large['note']);
+        $this->assertMatchesRegularExpression('/Rp10\.000\.000(?![\d.])/', $large['note']);
 
         $millions = LocalTextOrderParser::rupiahOrder('Telur 1.500rb');
         $this->assertNotNull($millions);
-        $this->assertStringContainsString('Rp1.500.000', $millions['note']);
+        $this->assertMatchesRegularExpression('/Rp1\.500\.000(?![\d.])/', $millions['note']);
+
+        $commaThousands = LocalTextOrderParser::rupiahOrder('Wortel Rp 16,500');
+        $this->assertNotNull($commaThousands);
+        $this->assertMatchesRegularExpression('/Rp16\.500(?![\d.])/', $commaThousands['note']);
 
         $decimalDot = LocalTextOrderParser::rupiahOrder('Telur 1.5rb');
         $this->assertNotNull($decimalDot);
-        $this->assertStringContainsString('Rp1.500', $decimalDot['note']);
+        $this->assertMatchesRegularExpression('/Rp1\.500(?![\d.])/', $decimalDot['note']);
 
         $decimalComma = LocalTextOrderParser::rupiahOrder('Telur 1,5 ribu');
         $this->assertNotNull($decimalComma);
-        $this->assertStringContainsString('Rp1.500', $decimalComma['note']);
+        $this->assertMatchesRegularExpression('/Rp1\.500(?![\d.])/', $decimalComma['note']);
     }
 }

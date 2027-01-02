@@ -505,7 +505,7 @@ class GeminiOrderParser
      * (mis. baris kuantitas biasa berdampingan dengan baris nominal rupiah).
      *
      * @param  array<int, string>  $sourceLines
-     * @return array{name: string, note: string, warning: string}|null
+     * @return array{name: string, note: string, warning: string, amount: float, thousands: bool}|null
      */
     private function matchNominalSourceLine(
         array &$sourceLines,
@@ -521,6 +521,8 @@ class GeminiOrderParser
         $firstNominalIndex = null;
         $firstNominal = null;
         $matchedRegularIndex = null;
+        $matchedNominalIndex = null;
+        $matchedNominal = null;
 
         foreach ($sourceLines as $index => $line) {
             if (! preg_match($pattern, $line, $match)) {
@@ -532,6 +534,11 @@ class GeminiOrderParser
                 if ($firstNominalIndex === null) {
                     $firstNominalIndex = $index;
                     $firstNominal = $candidateNominal;
+                }
+
+                if ($matchedNominalIndex === null && $this->nominalSourceLineMatchesRow($candidateNominal, $qty, $poPrice, $notes)) {
+                    $matchedNominalIndex = $index;
+                    $matchedNominal = $candidateNominal;
                 }
 
                 continue;
@@ -552,17 +559,54 @@ class GeminiOrderParser
             return null;
         }
 
+        if ($matchedNominalIndex !== null) {
+            unset($sourceLines[$matchedNominalIndex]);
+
+            return $matchedNominal;
+        }
+
+        if ($firstRegularIndex !== null) {
+            unset($sourceLines[$firstRegularIndex]);
+
+            return null;
+        }
+
         if ($firstNominalIndex !== null) {
             unset($sourceLines[$firstNominalIndex]);
 
             return $firstNominal;
         }
 
-        if ($firstRegularIndex !== null) {
-            unset($sourceLines[$firstRegularIndex]);
+        return null;
+    }
+
+    /**
+     * @param  array{name: string, note: string, warning: string, amount: float, thousands: bool}  $nominal
+     */
+    private function nominalSourceLineMatchesRow(
+        array $nominal,
+        float $qty,
+        ?float $poPrice,
+        string $notes,
+    ): bool {
+        if ($poPrice !== null) {
+            return false;
         }
 
-        return null;
+        if ($qty <= 0 || str_contains(strtolower($notes), 'pesanan nominal')) {
+            return true;
+        }
+
+        $amount = $nominal['amount'];
+        if ($amount <= 0) {
+            return false;
+        }
+
+        if (abs($qty - $amount) < 0.01) {
+            return true;
+        }
+
+        return $nominal['thousands'] && abs(($qty * 1000) - $amount) < 0.01;
     }
 
     private function regularSourceLineMatchesRow(
