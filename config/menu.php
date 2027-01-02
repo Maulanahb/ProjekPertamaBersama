@@ -8,7 +8,7 @@ return [
     // 1. Super Admin (Pemilik PT MAS) — Operasional terpadu (RS + Gudang dipisah garis tipis), akses penuh Margin BI & Akun
     'super_admin' => [
         ['title' => 'Utama', 'items' => [
-            ['label' => 'Beranda & Margin', 'route' => 'dashboard', 'icon' => 'activity'],
+            ['label' => 'Margin & Analitik', 'route' => 'dashboard', 'icon' => 'activity'],
         ]],
         ['title' => 'Operasional', 'items' => [
             ['label' => 'Pesanan RS', 'route' => ['order-intakes.index'], 'badgeKey' => 'order-intakes.index', 'icon' => 'inbox'],

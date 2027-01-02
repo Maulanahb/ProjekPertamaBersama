@@ -8,6 +8,7 @@ use App\Enums\UserRole;
 use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\IngredientPriceLog;
+use App\Models\MarketPriceNote;
 use App\Models\MaterialReceipt;
 use App\Models\MaterialReceiptDetail;
 use App\Models\OperationalExpense;
@@ -449,6 +450,173 @@ class PtMasMarginAndSecurityTest extends TestCase
                     ->where('summary.pipeline_order_count', 1)
                     ->where('summary.pipeline_revenue', 300000)
                 );
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_latest_purchase_price_from_receipt_and_market_note_refreshes_analytics_dashboard(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 20, 10, 0, 0));
+
+        try {
+            $admin = User::factory()->create(['role' => UserRole::SuperAdmin]);
+            $gudang = User::factory()->create(['role' => UserRole::Gudang]);
+            $rs = Customer::query()->create(['name' => 'RS Analitik', 'email' => 'analitik@rs.test', 'city' => 'Malang', 'is_active' => true]);
+
+            // Buat 7 SKU dengan nota lama (awal Desember)
+            $oldSkus = [];
+            for ($i = 1; $i <= 7; $i++) {
+                $sku = Ingredient::query()->create([
+                    'name' => sprintf('Bahan Lama %02d', $i),
+                    'unit' => 'kg',
+                    'minimum_stock' => 1,
+                    'current_stock' => 10,
+                    'standard_price' => 10000,
+                    'selling_price' => 15000,
+                    'is_active' => true,
+                ]);
+                $oldSkus[] = $sku;
+                $rc = MaterialReceipt::query()->create([
+                    'receipt_number' => sprintf('RC-OLD-%02d', $i),
+                    'receipt_date' => '2026-12-02',
+                    'purchase_date' => '2026-12-02',
+                    'status' => MaterialReceiptStatus::Confirmed,
+                    'created_by' => $admin->id,
+                    'confirmed_by' => $gudang->id,
+                    'confirmed_at' => '2026-12-02 09:00:00',
+                ]);
+                MaterialReceiptDetail::query()->create([
+                    'material_receipt_id' => $rc->id,
+                    'ingredient_id' => $sku->id,
+                    'quantity' => 5,
+                    'unit' => 'kg',
+                    'unit_price' => 10000,
+                    'condition' => MaterialCondition::Baik,
+                ]);
+            }
+
+            // SKU ke-8 dengan nota confirmed hari ini -> harus muncul paling depan di grafik
+            $newest = Ingredient::query()->create([
+                'name' => 'Ayam Kampung Baru',
+                'unit' => 'kg',
+                'minimum_stock' => 1,
+                'current_stock' => 10,
+                'standard_price' => 40000,
+                'selling_price' => 55000,
+                'is_active' => true,
+            ]);
+            $rcNew = MaterialReceipt::query()->create([
+                'receipt_number' => 'RC-NEW-08',
+                'receipt_date' => '2026-12-20',
+                'purchase_date' => '2026-12-20',
+                'status' => MaterialReceiptStatus::Confirmed,
+                'created_by' => $admin->id,
+                'confirmed_by' => $gudang->id,
+                'confirmed_at' => '2026-12-20 08:30:00',
+            ]);
+            MaterialReceiptDetail::query()->create([
+                'material_receipt_id' => $rcNew->id,
+                'ingredient_id' => $newest->id,
+                'quantity' => 4,
+                'unit' => 'kg',
+                'unit_price' => 47500,
+                'condition' => MaterialCondition::Baik,
+            ]);
+
+            // Order terkirim historis untuk memastikan HPP historis tidak berubah oleh Catatan Pasar
+            $delivered = SupplyOrder::query()->create([
+                'order_number' => 'SO-HIST-01',
+                'nota_number' => 'NT-HIST-01',
+                'customer_id' => $rs->id,
+                'source_type' => 'manual',
+                'order_date' => '2026-12-05',
+                'delivery_date' => '2026-12-05',
+                'status' => 'delivered',
+                'delivered_at' => '2026-12-05 10:00:00',
+                'total_sell_amount' => 150000,
+                'total_cost_amount' => 100000,
+                'created_by' => $admin->id,
+            ]);
+            $histLine = SupplyOrderItem::query()->create([
+                'supply_order_id' => $delivered->id,
+                'ingredient_id' => $oldSkus[0]->id,
+                'raw_item_name' => $oldSkus[0]->name,
+                'unit' => 'kg',
+                'quantity' => 10,
+                'delivered_quantity' => 10,
+                'unit_sell_price' => 15000,
+                'unit_cost_price' => 10000,
+                'subtotal_sell' => 150000,
+                'subtotal_cost' => 100000,
+            ]);
+
+            // Catatan pasar lebih baru untuk SKU lama #1
+            MarketPriceNote::query()->create([
+                'ingredient_id' => $oldSkus[0]->id,
+                'unit' => 'kg',
+                'date' => '2026-12-20',
+                'price' => 14500,
+                'reason' => 'Survei pasar pagi',
+                'previous_id' => null,
+                'initial_slot' => 1,
+                'changed_by' => $admin->id,
+                'recorded_at' => now(),
+            ]);
+
+            // Conflicting same-day receipts on another SKU must retain ambiguous_price
+            $conflictSku = Ingredient::query()->create([
+                'name' => 'Ikan Konflik Hari Sama',
+                'unit' => 'kg',
+                'minimum_stock' => 1,
+                'current_stock' => 10,
+                'standard_price' => 30000,
+                'selling_price' => 45000,
+                'is_active' => true,
+            ]);
+            foreach ([['RC-CF-1', 30000, '08:00:00'], ['RC-CF-2', 35000, '09:00:00']] as [$num, $prc, $time]) {
+                $rcCf = MaterialReceipt::query()->create([
+                    'receipt_number' => $num,
+                    'receipt_date' => '2026-12-19',
+                    'purchase_date' => '2026-12-19',
+                    'status' => MaterialReceiptStatus::Confirmed,
+                    'created_by' => $admin->id,
+                    'confirmed_by' => $gudang->id,
+                    'confirmed_at' => "2026-12-19 {$time}",
+                ]);
+                MaterialReceiptDetail::query()->create([
+                    'material_receipt_id' => $rcCf->id,
+                    'ingredient_id' => $conflictSku->id,
+                    'quantity' => 2,
+                    'unit' => 'kg',
+                    'unit_price' => $prc,
+                    'condition' => MaterialCondition::Baik,
+                ]);
+            }
+
+            $res = $this->actingAs($admin)
+                ->get(route('admin.margin.index', ['period' => '2026-12']))
+                ->assertOk();
+            $props = $res->viewData('page')['props'];
+
+            $trends = collect($props['marketTrendAnalytics'])->keyBy('name');
+            $this->assertTrue($trends->has('Ayam Kampung Baru'));
+            $this->assertEquals(47500.0, (float) $trends['Ayam Kampung Baru']['current_buy_price']);
+            $this->assertContains('Ayam Kampung Baru (kg)', $props['priceComparisonChart']['labels']);
+
+            $this->assertTrue($trends->has('Bahan Lama 01'));
+            $this->assertEquals(14500.0, (float) $trends['Bahan Lama 01']['current_buy_price']);
+            $this->assertSame('Catatan pasar', $trends['Bahan Lama 01']['price_source_label']);
+
+            $riskByName = collect($props['purchasePriceAnalytics']['items'])->keyBy('name');
+            $this->assertEquals(14500.0, (float) $riskByName['Bahan Lama 01']['latest_buy_price']);
+            $this->assertSame('Catatan pasar', $riskByName['Bahan Lama 01']['price_source_label']);
+            $this->assertTrue($riskByName['Ikan Konflik Hari Sama']['same_day_order_ambiguous']);
+            $this->assertSame('ambiguous_price', $riskByName['Ikan Konflik Hari Sama']['indicator_code']);
+            $this->assertNull($trends['Ikan Konflik Hari Sama']['current_buy_price']);
+
+            // HPP historis nota terkirim tidak boleh berubah
+            $this->assertEquals(100000.0, (float) $histLine->fresh()->subtotal_cost);
         } finally {
             Carbon::setTestNow();
         }

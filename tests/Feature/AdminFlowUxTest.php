@@ -178,7 +178,7 @@ class AdminFlowUxTest extends TestCase
                 ->where('adminFlowCounts.nota', 3)
                 ->where('adminFlowCounts.invoice', 1)
                 ->where('app.operationalPeriod', $currentMonth)
-                ->where('navigation.groups.0.items.0.label', 'Beranda & Margin')
+                ->where('navigation.groups.0.items.0.label', 'Margin & Analitik')
                 ->where('navigation.groups.1.title', 'Operasional')
                 ->where('navigation.groups.1.items.0.label', 'Pesanan RS')
                 ->where('navigation.groups.1.items.1.label', 'Belanja & Packing')

@@ -22,7 +22,7 @@ def test_super_admin_sidebar_consolidated_with_divider_and_stock_mode(page: Page
         expect(menu.get_by_text(absent, exact=True)).to_have_count(0)
 
     for required in (
-        "Beranda & Margin",
+        "Margin & Analitik",
         "Pesanan RS",
         "Belanja & Packing",
         "Riwayat Transaksi",
