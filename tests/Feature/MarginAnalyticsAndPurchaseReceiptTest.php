@@ -225,7 +225,16 @@ class MarginAnalyticsAndPurchaseReceiptTest extends TestCase
                 ->where('priceComparisonChart.sellPrices.0', 40000)
                 ->where('purchasePriceAnalytics.items.0.latest_buy_price', 38000)
                 ->where('purchasePriceAnalytics.items.0.latest_buy_source', 'market_note')
+                ->where('purchasePriceAnalytics.items.0.weighted_avg_buy_price', null)
+                ->has('purchasePriceAnalytics.items.0.market_notes', 1)
+                ->where('purchasePriceAnalytics.items.0.market_notes.0.date', '2026-12-10')
+                ->where('purchasePriceAnalytics.items.0.market_notes.0.price', 38000)
+                ->where('purchasePriceAnalytics.items.0.market_notes.0.comparable', true)
+                ->where('purchasePriceAnalytics.items.0.market_notes.0.normalized_unit_price', 38000)
+                ->where('purchasePriceAnalytics.items.0.market_notes.0.reason', 'Harga pagi Pasar Gadang')
                 ->where('purchasePriceAnalytics.items.0.indicator_code', 'alert')
+                ->where('marketTrendAnalytics.0.revenue', 0)
+                ->has('marketTrendAnalytics.0.history_points', 1)
             );
 
         // 2. Jika ada nota penerimaan terkonfirmasi pada tanggal yang sama, nota menang atas catatan manual
@@ -276,7 +285,15 @@ class MarginAnalyticsAndPurchaseReceiptTest extends TestCase
                 ->where('marketTrendAnalytics.0.points.1.buy_price', 42000)
                 ->where('purchasePriceAnalytics.items.0.latest_buy_price', 42000)
                 ->where('purchasePriceAnalytics.items.0.latest_buy_source', 'market_note')
+                ->where('purchasePriceAnalytics.items.0.weighted_avg_buy_price', 34000)
+                ->has('purchasePriceAnalytics.items.0.market_notes', 2)
+                ->where('purchasePriceAnalytics.items.0.market_notes.0.date', '2026-12-12')
+                ->where('purchasePriceAnalytics.items.0.market_notes.0.price', 42000)
+                ->where('purchasePriceAnalytics.items.0.market_notes.0.reason', 'Lonjakan harga cabai')
+                ->where('purchasePriceAnalytics.items.0.market_notes.1.date', '2026-12-10')
+                ->where('purchasePriceAnalytics.items.0.market_notes.1.price', 38000)
                 ->where('purchasePriceAnalytics.items.0.indicator_code', 'loss')
+                ->has('marketTrendAnalytics.0.history_points', 2)
             );
     }
 
@@ -528,5 +545,73 @@ class MarginAnalyticsAndPurchaseReceiptTest extends TestCase
             'description' => 'Coba ilegal',
             'amount' => 10000,
         ])->assertForbidden();
+    }
+
+    public function test_market_trend_analytics_includes_revenue_history_points_and_all_priced_ingredients_beyond_ten(): void
+    {
+        $owner = User::factory()->superAdmin()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Tren Lengkap', 'is_active' => true]);
+
+        $ingredients = [];
+        for ($i = 1; $i <= 12; $i++) {
+            $ing = Ingredient::factory()->create([
+                'name' => sprintf('Komoditas %02d', $i),
+                'unit' => 'kg',
+                'standard_price' => 10000 * $i,
+                'selling_price' => 12000 * $i,
+                'is_active' => true,
+            ]);
+            $ingredients[$i] = $ing;
+
+            MarketPriceNote::query()->create([
+                'ingredient_id' => $ing->id,
+                'unit' => 'kg',
+                'date' => '2026-12-'.str_pad((string) $i, 2, '0', STR_PAD_LEFT),
+                'price' => 10000 + ($i * 500),
+                'reason' => 'Catatan harian '.$i,
+                'initial_slot' => 1,
+                'changed_by' => $owner->id,
+                'recorded_at' => now(),
+            ]);
+        }
+
+        $order = SupplyOrder::query()->create([
+            'order_number' => 'SO-TREND-12',
+            'nota_number' => 'NT-TREND-12',
+            'customer_id' => $rs->id,
+            'source_type' => 'manual',
+            'order_date' => '2026-12-10',
+            'delivery_date' => '2026-12-11',
+            'delivered_at' => '2026-12-11 08:00:00',
+            'status' => 'delivered',
+            'total_sell_amount' => 750000,
+            'total_cost_amount' => 500000,
+            'created_by' => $owner->id,
+        ]);
+        SupplyOrderItem::query()->create([
+            'supply_order_id' => $order->id,
+            'ingredient_id' => $ingredients[12]->id,
+            'raw_item_name' => $ingredients[12]->name,
+            'unit' => 'kg',
+            'quantity' => 5,
+            'delivered_quantity' => 5,
+            'unit_sell_price' => 150000,
+            'unit_cost_price' => 100000,
+            'unit_cost_snapshot' => 100000,
+            'is_cost_complete' => true,
+            'subtotal_sell' => 750000,
+            'subtotal_cost' => 500000,
+        ]);
+
+        $response = $this->actingAs($owner)
+            ->get(route('admin.margin.index', ['period' => '2026-12']))
+            ->assertOk();
+
+        $series = collect($response->viewData('page')['props']['marketTrendAnalytics'])->keyBy('ingredient_id');
+        $this->assertCount(12, $series);
+        $this->assertEquals(750000.0, (float) $series[$ingredients[12]->id]['revenue']);
+        $this->assertEquals(0.0, (float) $series[$ingredients[1]->id]['revenue']);
+        $this->assertCount(1, $series[$ingredients[12]->id]['history_points']);
+        $this->assertCount(1, $series[$ingredients[1]->id]['history_points']);
     }
 }

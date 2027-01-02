@@ -212,7 +212,6 @@ class MarginAnalyticsService
             ->filter()
             ->map(static fn (mixed $id): int => (int) $id)
             ->unique()
-            ->take(10)
             ->values()
             ->all();
 
@@ -373,9 +372,18 @@ class MarginAnalyticsService
             'is_cost_complete' => $row['is_cost_complete'],
         ], $ownerReport['by_hospital']);
 
+        $watchedIdSet = array_flip($watchedIds);
         $watchedItems = $allIngredients
-            ->filter(static fn (Ingredient $i): bool => in_array($i->id, $watchedIds, true))
+            ->filter(static fn (Ingredient $i): bool => isset($watchedIdSet[$i->id]))
             ->values();
+
+        $revenueByIngredient = [];
+        foreach ($ownerReport['by_item'] as $itemRow) {
+            if ($itemRow['ingredient_id'] !== null) {
+                $ingId = (int) $itemRow['ingredient_id'];
+                $revenueByIngredient[$ingId] = ($revenueByIngredient[$ingId] ?? 0.0) + (float) $itemRow['revenue'];
+            }
+        }
 
         $marketTrendAnalytics = $this->buildMarketTrendAnalytics(
             $watchedItems->all(),
@@ -383,6 +391,7 @@ class MarginAnalyticsService
             $pricedPurchaseDetails->groupBy('ingredient_id'),
             $start,
             $activeMarketNotesByIngredient,
+            $revenueByIngredient,
         );
 
         $priceComparisonChart = [
@@ -1829,6 +1838,20 @@ class MarginAnalyticsService
             $effectiveComparable = $latestTx === null || (bool) $latestTx['comparable'];
 
             $notesForIng = $activeMarketNotesByIngredient[$ingId] ?? [];
+            $marketNotes = array_map(static function (array $note) use ($normalizedTargetUnit, $targetUnit, $converter): array {
+                $sameNoteUnit = UnitNormalizer::normalize((string) $note['unit']) === $normalizedTargetUnit;
+                $noteFactor = $sameNoteUnit ? 1.0 : $converter->convert(1.0, (string) $note['unit'], $targetUnit);
+
+                return [
+                    'id' => $note['id'],
+                    'date' => $note['date'],
+                    'unit' => $note['unit'],
+                    'price' => $note['price'],
+                    'comparable' => $sameNoteUnit || ($noteFactor !== null && $noteFactor > 0),
+                    'normalized_unit_price' => ($noteFactor !== null && $noteFactor > 0) ? round((float) $note['price'] / $noteFactor, 2) : null,
+                    'reason' => $note['reason'],
+                ];
+            }, $notesForIng);
             $latestNote = $notesForIng[0] ?? null;
             if ($latestNote !== null && ($latestDate === null || $latestNote['date'] > $latestDate)) {
                 $sameNoteUnit = UnitNormalizer::normalize((string) $latestNote['unit']) === $normalizedTargetUnit;
@@ -1891,6 +1914,7 @@ class MarginAnalyticsService
                 'indicator_label' => $risk['label'],
                 'indicator_variant' => $risk['variant'],
                 'transactions' => $cleanTransactions,
+                'market_notes' => $marketNotes,
             ];
         }
 
@@ -1976,6 +2000,7 @@ class MarginAnalyticsService
      * @param  array<int|string, array{name?: string, unit?: string, price?: float|int|string|null}>  $prices
      * @param  Collection<int, Collection<int, MaterialReceiptDetail>>  $receiptDetailsByIngredient
      * @param  array<int, list<array{id: int, ingredient_id: int, unit: string, date: string, price: float, reason: string|null, recorded_at: string}>>  $activeMarketNotesByIngredient
+     * @param  array<int, float>  $revenueByIngredient
      * @return list<array<string, mixed>>
      */
     private function buildMarketTrendAnalytics(
@@ -1984,6 +2009,7 @@ class MarginAnalyticsService
         Collection $receiptDetailsByIngredient,
         string $start,
         array $activeMarketNotesByIngredient = [],
+        array $revenueByIngredient = [],
     ): array {
         if ($watchedItems === []) {
             return [];
@@ -2123,6 +2149,7 @@ class MarginAnalyticsService
                 'price_source_label' => $priceSourceLabel,
                 'latest_price_date' => $lastPoint['date'] ?? null,
                 'is_carry_over' => $lastPoint['is_carry_over'] ?? false,
+                'revenue' => round($revenueByIngredient[$ing->id] ?? 0.0, 2),
                 'points' => $points,
                 'history_points' => $historyPoints,
             ];
