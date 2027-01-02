@@ -1,6 +1,6 @@
 @props([
     'title' => 'PT MAS Supply — Sistem Supply & Penagihan Bahan Makanan Rumah Sakit',
-    'description' => 'PT MAS Supply — Sistem operasional pengadaan, stok gudang, smart PO intake multi-format, nota pengiriman, invoice bulanan, dan analisis margin untuk distribusi bahan baku rumah sakit.',
+    'description' => 'PT MAS Supply — Sistem operasional pengadaan, stok gudang, Pesanan (PO) Masuk multi-format, nota pengiriman, invoice bulanan, dan analisis margin untuk distribusi bahan baku rumah sakit.',
     'keywords' => 'PT MAS, supplier bahan makanan rumah sakit, supply order, nota pengiriman, invoice bulanan, manajemen stok bahan baku',
     'canonical' => url()->current(),
     'robots' => 'noindex, nofollow',

@@ -217,7 +217,7 @@ def test_admin_dashboard_prioritas_cards_and_no_top_flow_tabs(page: Page, login_
     expect(cards).to_have_count(4)
 
     expected = [
-        ("po_masuk", "Pesanan RS", "/order-intakes"),
+        ("po_masuk", "Pesanan (PO) Masuk", "/order-intakes"),
         ("belanja", "Belanja & Packing", "/shopping-list"),
         ("nota", "Nota Harian", "/supply-orders?tab=nota"),
         ("invoice", "Invoice Bulanan", "/monthly-invoices?billing_period="),

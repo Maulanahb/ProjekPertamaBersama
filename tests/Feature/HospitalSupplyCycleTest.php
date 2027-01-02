@@ -214,7 +214,7 @@ class HospitalSupplyCycleTest extends TestCase
 
                     return $labels === [
                         'Margin & Analitik',
-                        'Pesanan RS',
+                        'Pesanan (PO) Masuk',
                         'Belanja & Packing',
                         'Riwayat Transaksi',
                         'Harga Beli',

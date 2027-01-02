@@ -149,7 +149,7 @@ class PtMasFoundationTest extends TestCase
 
         $this->assertNotContains('Menu & Gizi', $superAdminLabels);
         $this->assertNotContains('Monitoring Produksi', $superAdminLabels);
-        $this->assertContains('Pesanan RS', $superAdminLabels);
+        $this->assertContains('Pesanan (PO) Masuk', $superAdminLabels);
         $this->assertContains('Belanja & Packing', $superAdminLabels);
         $this->assertContains('Riwayat Transaksi', $superAdminLabels);
         $this->assertContains('Manajemen Akun', $superAdminLabels);
@@ -157,7 +157,7 @@ class PtMasFoundationTest extends TestCase
 
         $this->assertNotContains('Menu & Gizi', $adminLabels);
         $this->assertNotContains('Monitoring Produksi', $adminLabels);
-        $this->assertContains('Pesanan RS', $adminLabels);
+        $this->assertContains('Pesanan (PO) Masuk', $adminLabels);
         $this->assertNotContains('Belanja & Packing', $adminLabels);
         $this->assertNotContains('Pembelian Bahan Baku', $adminLabels);
         $this->assertContains('Nota & Invoice', $adminLabels);

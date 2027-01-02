@@ -958,7 +958,7 @@ class OrderIntakeController extends Controller
             if ($orderIntake->status === 'approved' && $orderIntake->supply_order_id !== null) {
                 return redirect()
                     ->route('supply-orders.show', $orderIntake->supply_order_id)
-                    ->with('info', 'Intake ini sudah pernah disetujui.');
+                    ->with('info', 'Pesanan ini sudah pernah disetujui.');
             }
 
             if ($orderIntake->status !== 'needs_review') {
@@ -1076,7 +1076,7 @@ class OrderIntakeController extends Controller
 
             return redirect()
                 ->route('order-intakes.index', $this->extractQueueQuery($request))
-                ->with('info', 'Draft intake ditolak dan diarsipkan.');
+                ->with('info', 'Draf pesanan ditolak dan diarsipkan.');
         });
     }
 

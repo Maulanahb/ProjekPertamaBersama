@@ -11,7 +11,7 @@ return [
             ['label' => 'Margin & Analitik', 'route' => 'dashboard', 'icon' => 'activity'],
         ]],
         ['title' => 'Operasional', 'items' => [
-            ['label' => 'Pesanan RS', 'route' => ['order-intakes.index'], 'badgeKey' => 'order-intakes.index', 'icon' => 'inbox'],
+            ['label' => 'Pesanan (PO) Masuk', 'route' => ['order-intakes.index'], 'badgeKey' => 'order-intakes.index', 'icon' => 'inbox'],
             ['label' => 'Belanja & Packing', 'route' => ['shopping-list.index'], 'badgeKey' => 'shopping-list.index', 'icon' => 'cart'],
             ['label' => 'Riwayat Transaksi', 'route' => ['transaction-history.index'], 'badgeKey' => null, 'icon' => 'clipboard'],
             ['label' => 'Harga Beli', 'route' => ['admin.purchase-prices.index'], 'icon' => 'book', 'dividerBefore' => true],
@@ -25,13 +25,13 @@ return [
         ]],
     ],
 
-    // 2. Admin Operasional PT MAS — Fokus Alur RS: Pesanan RS, Nota & Invoice, Harga Jual, Katalog, Rumah Sakit (Tanpa Gudang, Pengadaan, Laba & Manajemen Akun)
+    // 2. Admin Operasional PT MAS — Fokus Alur RS: Pesanan (PO) Masuk, Nota & Invoice, Harga Jual, Katalog, Rumah Sakit (Tanpa Gudang, Pengadaan, Laba & Manajemen Akun)
     'admin' => [
         ['title' => 'Utama', 'items' => [
             ['label' => 'Beranda Operasional', 'route' => 'dashboard', 'icon' => 'activity'],
         ]],
         ['title' => 'Operasional', 'items' => [
-            ['label' => 'Pesanan RS', 'route' => ['order-intakes.index'], 'badgeKey' => 'order-intakes.index', 'icon' => 'inbox'],
+            ['label' => 'Pesanan (PO) Masuk', 'route' => ['order-intakes.index'], 'badgeKey' => 'order-intakes.index', 'icon' => 'inbox'],
             ['label' => 'Nota & Invoice', 'route' => ['supply-orders.index'], 'query' => ['tab' => 'nota'], 'badgeKey' => 'monthly-invoices.index', 'icon' => 'file'],
             ['label' => 'Harga Jual', 'route' => ['admin.price-periods.index'], 'icon' => 'clipboard', 'dividerBefore' => true],
             ['label' => 'Katalog Bahan (SKU)', 'route' => ['ingredients.index'], 'icon' => 'package'],

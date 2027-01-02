@@ -180,7 +180,7 @@ class AdminFlowUxTest extends TestCase
                 ->where('app.operationalPeriod', $currentMonth)
                 ->where('navigation.groups.0.items.0.label', 'Margin & Analitik')
                 ->where('navigation.groups.1.title', 'Operasional')
-                ->where('navigation.groups.1.items.0.label', 'Pesanan RS')
+                ->where('navigation.groups.1.items.0.label', 'Pesanan (PO) Masuk')
                 ->where('navigation.groups.1.items.1.label', 'Belanja & Packing')
                 ->where('navigation.groups.1.items.2.label', 'Riwayat Transaksi')
                 ->where('navigation.groups.1.items.3.label', 'Harga Beli')

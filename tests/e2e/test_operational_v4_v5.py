@@ -23,7 +23,7 @@ def test_super_admin_sidebar_consolidated_with_divider_and_stock_mode(page: Page
 
     for required in (
         "Margin & Analitik",
-        "Pesanan RS",
+        "Pesanan (PO) Masuk",
         "Belanja & Packing",
         "Riwayat Transaksi",
         "Harga Beli",

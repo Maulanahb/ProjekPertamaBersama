@@ -36,6 +36,7 @@ export interface OrderIntakeRow {
     reviewed_at?: string | null;
     approver_name?: string | null;
     approved_at?: string | null;
+    submitted_at?: string | null;
     created_at?: string | null;
 }
 
