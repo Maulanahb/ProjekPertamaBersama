@@ -1,10 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { forwardRef, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
     InputHTMLAttributes,
     ReactNode,
     TextareaHTMLAttributes,
 } from 'react';
 import Icon from '@/Components/Ui/Icon';
+import {
+    caretIndexForSignificantCount,
+    countSignificantInputChars,
+    formatRupiahInputLive,
+    normalizeRupiahInputValue,
+} from '@/Pages/PricePeriods/priceMath';
 import { cn } from '@/lib/utils';
 
 export const FORM_INPUT_CLASS =
@@ -275,3 +281,133 @@ export function MonthInput({
         </span>
     );
 }
+
+export interface RupiahInputProps
+    extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type' | 'inputMode'> {
+    value: string;
+    onValueChange: (rawNumeric: string) => void;
+}
+
+export const RupiahInput = forwardRef<HTMLInputElement, RupiahInputProps>(
+    function RupiahInput(
+        {
+            value,
+            onValueChange,
+            onFocus,
+            onBlur,
+            className = '',
+            autoComplete = 'off',
+            ...rest
+        },
+        ref,
+    ) {
+        const inputRef = useRef<HTMLInputElement | null>(null);
+        const focusedRef = useRef(false);
+        const pendingCaretRef = useRef<number | null>(null);
+        const lastEmittedRef = useRef(normalizeRupiahInputValue(value));
+        const [display, setDisplay] = useState(() => formatRupiahInputLive(value));
+
+        const assignRef = (node: HTMLInputElement | null) => {
+            inputRef.current = node;
+            if (typeof ref === 'function') {
+                ref(node);
+            } else if (ref) {
+                ref.current = node;
+            }
+        };
+
+        useLayoutEffect(() => {
+            const propNormalized = normalizeRupiahInputValue(value);
+            if (!focusedRef.current || propNormalized !== lastEmittedRef.current) {
+                lastEmittedRef.current = propNormalized;
+                const nextDisplay = formatRupiahInputLive(value);
+                setDisplay((prev) => (prev === nextDisplay ? prev : nextDisplay));
+            }
+        }, [value]);
+
+        useLayoutEffect(() => {
+            if (
+                pendingCaretRef.current !== null &&
+                inputRef.current &&
+                document.activeElement === inputRef.current
+            ) {
+                const pos = Math.min(pendingCaretRef.current, inputRef.current.value.length);
+                inputRef.current.setSelectionRange(pos, pos);
+                pendingCaretRef.current = null;
+            }
+        }, [display]);
+
+        return (
+            <input
+                {...rest}
+                ref={assignRef}
+                type="text"
+                inputMode="decimal"
+                autoComplete={autoComplete}
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                className={cn(FORM_INPUT_CLASS, className)}
+                value={display}
+                onFocus={(event) => {
+                    focusedRef.current = true;
+                    onFocus?.(event);
+                }}
+                onChange={(event) => {
+                    const inputEl = event.currentTarget;
+                    const rawValue = inputEl.value;
+                    const selectionEnd = inputEl.selectionEnd ?? rawValue.length;
+                    const native = event.nativeEvent as InputEvent;
+                    const inputType = native?.inputType ?? '';
+                    const isDeletion =
+                        inputType === 'deleteContentBackward' ||
+                        inputType === 'deleteContentForward' ||
+                        inputType === 'deleteByCut';
+                    const isSingleTyping =
+                        inputType === 'insertText' &&
+                        typeof native.data === 'string' &&
+                        native.data.length === 1 &&
+                        native.data !== '.' &&
+                        native.data !== ',';
+                    const isInteractive = isDeletion || isSingleTyping;
+                    const hasComma = rawValue.includes(',');
+                    const prepared =
+                        isInteractive && !hasComma ? rawValue.replace(/\./g, '') : rawValue;
+                    const formatted = formatRupiahInputLive(prepared, {
+                        preserveDecimalZeros:
+                            isInteractive || (inputType === 'insertText' && native.data === ','),
+                    });
+                    const significantBefore = countSignificantInputChars(rawValue, selectionEnd);
+                    pendingCaretRef.current = caretIndexForSignificantCount(formatted, significantBefore);
+
+                    if (
+                        formatted === display &&
+                        inputRef.current &&
+                        document.activeElement === inputRef.current
+                    ) {
+                        const pos = Math.min(pendingCaretRef.current, formatted.length);
+                        inputRef.current.setSelectionRange(pos, pos);
+                        pendingCaretRef.current = null;
+                    }
+
+                    const normalized = normalizeRupiahInputValue(formatted);
+                    lastEmittedRef.current = normalized;
+                    setDisplay(formatted);
+                    onValueChange(normalized);
+                }}
+                onBlur={(event) => {
+                    focusedRef.current = false;
+                    pendingCaretRef.current = null;
+                    const normalized = normalizeRupiahInputValue(display);
+                    const formatted = formatRupiahInputLive(display);
+                    lastEmittedRef.current = normalized;
+                    setDisplay(formatted);
+                    if (normalized !== normalizeRupiahInputValue(value)) {
+                        onValueChange(normalized);
+                    }
+                    onBlur?.(event);
+                }}
+            />
+        );
+    },
+);
