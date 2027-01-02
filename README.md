@@ -52,6 +52,8 @@ php artisan serve
 
 > Atur `GEMINI_API_KEY` untuk membaca foto, teks dan PDF. OrcaRouter dapat menjadi cadangan untuk teks dan gambar. Lihat [konfigurasi dan syarat pengalihan](docs/development/setup.md).
 
+Untuk instalasi lama, tetapkan `PTMAS_SUPER_ADMIN_EMAIL` ke email admin aktif milik pemilik sebelum migrasi. Tanpa nilai ini, migrasi hanya memilih pemilik jika tepat satu kandidat aktif memenuhi syarat.
+
 ### Akun Demo Lokal (`PtMasDemoSeeder`, Password: `password123`)
 
 | Role | Email | Dashboard |

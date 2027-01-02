@@ -1,7 +1,7 @@
 import { Form, router, usePage } from '@inertiajs/react';
 import { useId, useState } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import { FORM_INPUT_CLASS, FormField, MonthInput, RequiredFieldsLegend, TextInput } from '@/Components/Forms/FormInputs';
+import { DateInput, FORM_INPUT_CLASS, FormField, MonthInput, RequiredFieldsLegend, TextInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import NotaInvoiceTabs from '@/Components/Navigation/NotaInvoiceTabs';
 import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
@@ -26,12 +26,23 @@ interface Props {
         disputed_nota_count: number;
     }>;
     defaultPeriod: string;
-    filters: { customer_id: string; billing_period: string; status: string };
+    filters: {
+        customer_id: string;
+        billing_period: string;
+        period_start?: string;
+        period_end?: string;
+        is_custom_period?: boolean;
+        status: string;
+    };
     billingSummary: MonthlyInvoiceBillingSummary;
     selection: {
         customer_id: number | null;
         customer_name: string | null;
         billing_period: string;
+        period_start?: string;
+        period_end?: string;
+        period_label?: string;
+        is_custom_period?: boolean;
         eligible_count: number;
         eligible_total: number;
         cancelled_count: number;
@@ -147,33 +158,94 @@ function DisputeForm({ order }: { order: BillingCandidateOrder }) {
     );
 }
 
-function buildInvoiceReturnQuery(filters: { customer_id: string; billing_period: string; status: string }): string {
+type PeriodMode = 'monthly' | 'custom';
+
+function getMonthBounds(billingPeriod: string): { start: string; end: string } | null {
+    const match = /^(\d{4})-(\d{2})$/.exec(billingPeriod.trim());
+    if (!match) return null;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    if (month < 1 || month > 12) return null;
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const ym = `${match[1]}-${match[2]}`;
+    return {
+        start: `${ym}-01`,
+        end: `${ym}-${String(lastDay).padStart(2, '0')}`,
+    };
+}
+
+function getInvoicePeriodLabel(inv: Pick<MonthlyInvoiceRow, 'billing_period' | 'period_label'>): string {
+    return inv.period_label || formatPeriodMonth(inv.billing_period);
+}
+
+function buildInvoiceReturnQuery(filters: Props['filters']): string {
     const params = new URLSearchParams();
     if (filters.customer_id) params.set('customer_id', filters.customer_id);
     if (filters.billing_period) params.set('billing_period', filters.billing_period);
+    if (filters.is_custom_period && filters.period_start && filters.period_end) {
+        params.set('period_start', filters.period_start);
+        params.set('period_end', filters.period_end);
+    }
     if (filters.status) params.set('status', filters.status);
     return params.toString();
 }
 
 function buildSupplyOrderFromInvoiceListHref(
     orderUrl: string,
-    filters: { customer_id: string; billing_period: string; status: string },
+    filters: Props['filters'],
 ): string {
     const params = new URLSearchParams({ from: 'monthly-invoices' });
     if (filters.customer_id) params.set('mi_customer_id', filters.customer_id);
     if (filters.billing_period) params.set('mi_period', filters.billing_period);
+    if (filters.is_custom_period && filters.period_start && filters.period_end) {
+        params.set('mi_period_start', filters.period_start);
+        params.set('mi_period_end', filters.period_end);
+    }
     if (filters.status) params.set('mi_status', filters.status);
     const sep = orderUrl.includes('?') ? '&' : '?';
     return `${orderUrl}${sep}${params.toString()}`;
 }
 
 function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Props, 'customers' | 'defaultPeriod' | 'filters' | 'selection'>) {
+    const appliedIsCustom = Boolean(selection.is_custom_period ?? filters.is_custom_period);
+    const appliedPeriodStart = selection.period_start || filters.period_start || '';
+    const appliedPeriodEnd = selection.period_end || filters.period_end || '';
+    const initialBounds = getMonthBounds(filters.billing_period || defaultPeriod);
+
+    const [mode, setMode] = useState<PeriodMode>(appliedIsCustom ? 'custom' : 'monthly');
     const [customer, setCustomer] = useState(filters.customer_id);
     const [period, setPeriod] = useState(filters.billing_period || defaultPeriod);
+    const [periodStart, setPeriodStart] = useState(appliedPeriodStart || initialBounds?.start || '');
+    const [periodEnd, setPeriodEnd] = useState(appliedPeriodEnd || initialBounds?.end || '');
+    const [rangeError, setRangeError] = useState('');
     const [searching, setSearching] = useState(false);
-    const changed = customer !== String(selection.customer_id ?? '') || period !== selection.billing_period;
+
+    const matchesCurrentSelection =
+        mode === (appliedIsCustom ? 'custom' : 'monthly') &&
+        (mode === 'monthly'
+            ? period === selection.billing_period
+            : periodStart === appliedPeriodStart && periodEnd === appliedPeriodEnd);
+    const changed = customer !== String(selection.customer_id ?? '') || !matchesCurrentSelection;
+    const selectionPeriodLabel =
+        selection.period_label ||
+        (appliedIsCustom && appliedPeriodStart && appliedPeriodEnd
+            ? `${formatCompactDate(appliedPeriodStart)} s.d. ${formatCompactDate(appliedPeriodEnd)}`
+            : formatPeriodMonth(selection.billing_period));
+    function handleModeChange(nextMode: PeriodMode) {
+        setMode(nextMode);
+        setRangeError('');
+        if (nextMode === 'custom' && (!periodStart || !periodEnd)) {
+            const bounds = getMonthBounds(period || defaultPeriod);
+            if (bounds) {
+                setPeriodStart((current) => current || bounds.start);
+                setPeriodEnd((current) => current || bounds.end);
+            }
+        }
+    }
+
     const draft = selection.existing_draft;
     const returnQs = buildInvoiceReturnQuery({
+        ...filters,
         customer_id: selection.customer_id ? String(selection.customer_id) : filters.customer_id,
         billing_period: selection.billing_period,
         status: filters.status,
@@ -200,24 +272,84 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
     return (
         <Card padding={false} className="overflow-hidden">
             <div className="space-y-4 p-5">
-                <h2 id="selection-heading" className="text-h3 text-ink">Seleksi Nota per RS &amp; Bulan Realisasi</h2>
+                <h2 id="selection-heading" className="text-h3 text-ink">Seleksi Nota per RS &amp; Periode Realisasi</h2>
                 <search>
                     <form
                         method="GET"
                         action="/monthly-invoices"
                         aria-labelledby="selection-heading"
-                        className="space-y-2"
+                        className="space-y-3"
                         onSubmit={(event) => {
                             event.preventDefault();
+                            if (mode === 'custom') {
+                                if (!periodStart || !periodEnd) {
+                                    setRangeError('Lengkapi tanggal mulai dan tanggal akhir periode.');
+                                    return;
+                                }
+                                if (periodStart > periodEnd) {
+                                    setRangeError('Tanggal mulai tidak boleh melewati tanggal akhir.');
+                                    return;
+                                }
+                            }
+                            setRangeError('');
                             setSearching(true);
-                            router.get('/monthly-invoices', { customer_id: customer, billing_period: period, status: filters.status }, {
+                            const query =
+                                mode === 'custom'
+                                    ? {
+                                          customer_id: customer,
+                                          billing_period: periodStart.slice(0, 7),
+                                          period_start: periodStart,
+                                          period_end: periodEnd,
+                                          status: filters.status,
+                                      }
+                                    : {
+                                          customer_id: customer,
+                                          billing_period: period,
+                                          status: filters.status,
+                                      };
+                            router.get('/monthly-invoices', query, {
                                 preserveScroll: true,
                                 onFinish: () => setSearching(false),
                             });
                         }}
                     >
                         <RequiredFieldsLegend />
-                        <div className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_auto_auto]">
+                        <fieldset className="flex flex-wrap items-center gap-2">
+                            <legend className="mb-1.5 w-full text-label uppercase text-muted">Mode periode</legend>
+                            {(
+                                [
+                                    ['monthly', 'Bulanan'],
+                                    ['custom', 'Rentang Tanggal'],
+                                ] as const
+                            ).map(([value, label]) => (
+                                <label key={value} className="cursor-pointer">
+                                    <input
+                                        type="radio"
+                                        name="period_mode"
+                                        value={value}
+                                        checked={mode === value}
+                                        onChange={() => handleModeChange(value)}
+                                        className="peer sr-only"
+                                    />
+                                    <span
+                                        className={`inline-flex min-h-8 items-center rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors duration-150 peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2 ${
+                                            mode === value
+                                                ? 'border-primary bg-primary-soft text-primary-dark'
+                                                : 'border-line bg-white text-ink hover:bg-[#F5F7FA]'
+                                        }`}
+                                    >
+                                        {label}
+                                    </span>
+                                </label>
+                            ))}
+                        </fieldset>
+                        <div
+                            className={`grid items-end gap-3 ${
+                                mode === 'custom'
+                                    ? 'md:grid-cols-[minmax(0,1fr)_10.5rem_10.5rem_auto]'
+                                    : 'md:grid-cols-[minmax(0,1fr)_auto_auto]'
+                            }`}
+                        >
                             <FormField htmlFor="customer" label="Rumah sakit" required>
                                 <select
                                     id="customer" name="customer_id" className={FORM_INPUT_CLASS} required aria-required="true"
@@ -226,25 +358,61 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                                     {!customers.length && <option value="">Belum ada rumah sakit aktif</option>}
                                     {customers.map((rs) => (
                                         <option value={rs.id} key={rs.id}>
-                                            {`${rs.name}${rs.city ? ` (${rs.city})` : ''}${period === selection.billing_period ? ` - ${rs.unbilled_nota_count} siap ditagih, ${rs.disputed_nota_count} berselisih` : ''}`}
+                                            {`${rs.name}${rs.city ? ` (${rs.city})` : ''}${matchesCurrentSelection ? ` - ${rs.unbilled_nota_count} siap ditagih, ${rs.disputed_nota_count} berselisih` : ''}`}
                                         </option>
                                     ))}
                                 </select>
                             </FormField>
-                            <FormField htmlFor="period" label="Bulan realisasi" required>
-                                <MonthInput
-                                    id="period" name="billing_period" required value={period}
-                                    contextLabel="Bulan realisasi"
-                                    onChange={setPeriod}
-                                />
-                            </FormField>
+                            {mode === 'monthly' ? (
+                                <FormField htmlFor="period" label="Bulan realisasi" required>
+                                    <MonthInput
+                                        id="period" name="billing_period" required value={period}
+                                        contextLabel="Bulan realisasi"
+                                        onChange={setPeriod}
+                                    />
+                                </FormField>
+                            ) : (
+                                <>
+                                    <FormField htmlFor="period-start" label="Dari tanggal" required>
+                                        <DateInput
+                                            id="period-start"
+                                            name="period_start"
+                                            required
+                                            value={periodStart}
+                                            max={periodEnd || undefined}
+                                            onChange={(iso) => {
+                                                setPeriodStart(iso);
+                                                setRangeError('');
+                                            }}
+                                            className="min-h-[42px] py-2 text-body"
+                                        />
+                                    </FormField>
+                                    <FormField htmlFor="period-end" label="Sampai tanggal" required>
+                                        <DateInput
+                                            id="period-end"
+                                            name="period_end"
+                                            required
+                                            value={periodEnd}
+                                            min={periodStart || undefined}
+                                            onChange={(iso) => {
+                                                setPeriodEnd(iso);
+                                                setRangeError('');
+                                            }}
+                                            className="min-h-[42px] py-2 text-body"
+                                        />
+                                    </FormField>
+                                </>
+                            )}
                             <Button type="submit" variant="outline" className="min-h-11" loading={searching} disabled={!customers.length}>Tampilkan Nota</Button>
                         </div>
+                        {rangeError && (
+                            <p role="alert" className="text-sm text-danger-text">{rangeError}</p>
+                        )}
                     </form>
                 </search>
                 {changed && <p role="status" className="text-sm text-warning-text">Pilih Tampilkan Nota untuk menerapkan perubahan sebelum menyiapkan draf.</p>}
                 <h3 id="candidate-heading" className="text-sm font-semibold text-ink">
-                    {`${selection.customer_name ?? 'Belum ada RS terpilih'} / ${formatPeriodMonth(selection.billing_period)}`}
+                    {`${selection.customer_name ?? 'Belum ada RS terpilih'} / ${selectionPeriodLabel}`}
                 </h3>
                 <dl className="grid grid-cols-2 gap-3 rounded-lg bg-canvas p-4 sm:grid-cols-3 xl:grid-cols-5">
                     {counts.map(([label, count]) => (
@@ -265,7 +433,7 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                 )}
                 <Form
                     method="post" action={generateAction} aria-label="Siapkan draf invoice"
-                    transform={(data) => ({ customer_id: selection.customer_id, billing_period: selection.billing_period, notes: data.notes })}
+                    transform={(data) => ({ customer_id: selection.customer_id, billing_period: selection.billing_period, ...(appliedIsCustom ? {period_start: appliedPeriodStart, period_end: appliedPeriodEnd} : {}), notes: data.notes })}
                     className="grid items-end gap-4 border-t border-line pt-4 lg:grid-cols-[auto_minmax(0,1fr)_auto]"
                 >
                     {({ processing, errors }) => (
@@ -288,116 +456,120 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                     )}
                 </Form>
 
-                <div className="grid gap-3 border-t border-line pt-4 lg:grid-cols-2">
-                    <div className="flex flex-col justify-between gap-3 rounded-xl border border-primary/25 bg-primary-soft/30 p-4">
-                        <div className="space-y-1">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <h4 className="text-sm font-semibold text-ink">Ekspor Invoice Periode (Tagihan)</h4>
-                                <Badge variant="info">{`${finalNotaCount} nota final`}</Badge>
+                {appliedIsCustom ? (
+                    <p className="text-sm text-muted">Ekspor rekap per bulan tersedia dalam mode Bulanan. Untuk rentang ini, unduh invoice dari halaman detail.</p>
+                ) : (
+                    <div className="grid gap-3 border-t border-line pt-4 lg:grid-cols-2">
+                        <div className="flex flex-col justify-between gap-3 rounded-xl border border-primary/25 bg-primary-soft/30 p-4">
+                            <div className="space-y-1">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h4 className="text-sm font-semibold text-ink">Ekspor Invoice Periode (Tagihan)</h4>
+                                    <Badge variant="info">{`${finalNotaCount} nota final`}</Badge>
+                                </div>
+                                <p className="text-xs text-muted">
+                                    Satu PDF dan satu XLSX per RS &amp; bulan berisi ringkasan, rekap PO, rincian barang per nota (qty aktual &times; harga kontrak tersimpan), dan koreksi. Hanya nota final yang masuk tagihan.
+                                </p>
                             </div>
-                            <p className="text-xs text-muted">
-                                Satu PDF dan satu XLSX per RS &amp; bulan berisi ringkasan, rekap PO, rincian barang per nota (qty aktual &times; harga kontrak tersimpan), dan koreksi. Hanya nota final yang masuk tagihan.
-                            </p>
+                            <div className="flex flex-wrap gap-2">
+                                {exportDisabled ? (
+                                    <>
+                                        <Button type="button" size="sm" variant="outline" disabled>
+                                            <Icon name="pencil" className="h-3.5 w-3.5" />
+                                            <span>Tanda Tangan &amp; Cetak</span>
+                                        </Button>
+                                        <Button type="button" size="sm" variant="outline" disabled>
+                                            <Icon name="printer" className="h-3.5 w-3.5" />
+                                            <span>Unduh Invoice PDF</span>
+                                        </Button>
+                                        <Button type="button" size="sm" variant="outline" disabled>
+                                            <Icon name="table" className="h-3.5 w-3.5" />
+                                            <span>Unduh Invoice XLSX</span>
+                                        </Button>
+                                    </>
+                                ) : (
+                                    <>
+                                        <a
+                                            href={`/monthly-invoices/export/invoice/print?${exportQs}`}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/5 px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                        >
+                                            <Icon name="pencil" className="h-3.5 w-3.5" />
+                                            <span>Tanda Tangan &amp; Cetak</span>
+                                        </a>
+                                        <a
+                                            href={`/monthly-invoices/export/invoice/pdf?${exportQs}`}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-primary bg-primary px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                        >
+                                            <Icon name="printer" className="h-3.5 w-3.5" />
+                                            <span>Unduh Invoice PDF</span>
+                                        </a>
+                                        <a
+                                            href={`/monthly-invoices/export/invoice/xlsx?${exportQs}`}
+                                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-primary bg-white px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary-soft/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                        >
+                                            <Icon name="table" className="h-3.5 w-3.5" />
+                                            <span>Unduh Invoice XLSX</span>
+                                        </a>
+                                    </>
+                                )}
+                            </div>
                         </div>
-                        <div className="flex flex-wrap gap-2">
-                            {exportDisabled ? (
-                                <>
-                                    <Button type="button" size="sm" variant="outline" disabled>
-                                        <Icon name="pencil" className="h-3.5 w-3.5" />
-                                        <span>Tanda Tangan &amp; Cetak</span>
-                                    </Button>
-                                    <Button type="button" size="sm" variant="outline" disabled>
-                                        <Icon name="printer" className="h-3.5 w-3.5" />
-                                        <span>Unduh Invoice PDF</span>
-                                    </Button>
-                                    <Button type="button" size="sm" variant="outline" disabled>
-                                        <Icon name="table" className="h-3.5 w-3.5" />
-                                        <span>Unduh Invoice XLSX</span>
-                                    </Button>
-                                </>
-                            ) : (
-                                <>
-                                    <a
-                                        href={`/monthly-invoices/export/invoice/print?${exportQs}`}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/5 px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                                    >
-                                        <Icon name="pencil" className="h-3.5 w-3.5" />
-                                        <span>Tanda Tangan &amp; Cetak</span>
-                                    </a>
-                                    <a
-                                        href={`/monthly-invoices/export/invoice/pdf?${exportQs}`}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-primary bg-primary px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                                    >
-                                        <Icon name="printer" className="h-3.5 w-3.5" />
-                                        <span>Unduh Invoice PDF</span>
-                                    </a>
-                                    <a
-                                        href={`/monthly-invoices/export/invoice/xlsx?${exportQs}`}
-                                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-primary bg-white px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary-soft/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                                    >
-                                        <Icon name="table" className="h-3.5 w-3.5" />
-                                        <span>Unduh Invoice XLSX</span>
-                                    </a>
-                                </>
-                            )}
-                        </div>
-                    </div>
 
-                    <div className="flex flex-col justify-between gap-3 rounded-xl border border-line bg-canvas/70 p-4">
-                        <div className="space-y-1">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <h4 className="text-sm font-semibold text-ink">Ekspor Rekap Semua PO RS (Non-Tagihan)</h4>
-                                <Badge variant="neutral">{`${totalPoCount} PO periode`}</Badge>
+                        <div className="flex flex-col justify-between gap-3 rounded-xl border border-line bg-canvas/70 p-4">
+                            <div className="space-y-1">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h4 className="text-sm font-semibold text-ink">Ekspor Rekap Semua PO RS (Non-Tagihan)</h4>
+                                    <Badge variant="neutral">{`${totalPoCount} PO periode`}</Badge>
+                                </div>
+                                <p className="text-xs text-muted">
+                                    Terpisah dari dokumen tagihan. Memuat seluruh PO RS bulan terpilih termasuk yang belum selesai, berselisih, dan dibatalkan beserta status masing-masing.
+                                </p>
                             </div>
-                            <p className="text-xs text-muted">
-                                Terpisah dari dokumen tagihan. Memuat seluruh PO RS bulan terpilih termasuk yang belum selesai, berselisih, dan dibatalkan beserta status masing-masing.
-                            </p>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                            {exportDisabled ? (
-                                <>
-                                    <Button type="button" size="sm" variant="outline" disabled>
-                                        <Icon name="file" className="h-3.5 w-3.5" />
-                                        <span>Unduh Rekap PO PDF</span>
-                                    </Button>
-                                    <Button type="button" size="sm" variant="outline" disabled>
-                                        <Icon name="table" className="h-3.5 w-3.5" />
-                                        <span>Unduh Rekap PO XLSX</span>
-                                    </Button>
-                                </>
-                            ) : (
-                                <>
-                                    <a
-                                        href={`/monthly-invoices/export/po-recap/pdf?${exportQs}`}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-outline bg-white px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                                    >
-                                        <Icon name="file" className="h-3.5 w-3.5" />
-                                        <span>Unduh Rekap PO PDF</span>
-                                    </a>
-                                    <a
-                                        href={`/monthly-invoices/export/po-recap/xlsx?${exportQs}`}
-                                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-outline bg-white px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                                    >
-                                        <Icon name="table" className="h-3.5 w-3.5" />
-                                        <span>Unduh Rekap PO XLSX</span>
-                                    </a>
-                                </>
-                            )}
+                            <div className="flex flex-wrap gap-2">
+                                {exportDisabled ? (
+                                    <>
+                                        <Button type="button" size="sm" variant="outline" disabled>
+                                            <Icon name="file" className="h-3.5 w-3.5" />
+                                            <span>Unduh Rekap PO PDF</span>
+                                        </Button>
+                                        <Button type="button" size="sm" variant="outline" disabled>
+                                            <Icon name="table" className="h-3.5 w-3.5" />
+                                            <span>Unduh Rekap PO XLSX</span>
+                                        </Button>
+                                    </>
+                                ) : (
+                                    <>
+                                        <a
+                                            href={`/monthly-invoices/export/po-recap/pdf?${exportQs}`}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-outline bg-white px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                        >
+                                            <Icon name="file" className="h-3.5 w-3.5" />
+                                            <span>Unduh Rekap PO PDF</span>
+                                        </a>
+                                        <a
+                                            href={`/monthly-invoices/export/po-recap/xlsx?${exportQs}`}
+                                            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-outline bg-white px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                        >
+                                            <Icon name="table" className="h-3.5 w-3.5" />
+                                            <span>Unduh Rekap PO XLSX</span>
+                                        </a>
+                                    </>
+                                )}
+                            </div>
                         </div>
                     </div>
-                </div>
+                )}
             </div>
 
             {/* Mobile stacked candidate cards */}
             <div className="divide-y divide-line border-t border-line md:hidden">
                 {!selection.orders.length ? (
-                    <p className="px-4 py-6 text-center text-xs text-muted">Tidak ada pesanan untuk RS dan bulan realisasi ini.</p>
+                    <p className="px-4 py-6 text-center text-xs text-muted">Tidak ada pesanan untuk RS dan periode realisasi ini.</p>
                 ) : (
                     selection.orders.map((order) => (
                         <div key={order.id} className="space-y-2 p-4 text-xs">
@@ -453,7 +625,7 @@ function NotaSelection({ customers, defaultPeriod, filters, selection }: Pick<Pr
                     </thead>
                     <tbody className="divide-y divide-line [&_td]:px-4 [&_td]:py-3">
                         {!selection.orders.length && (
-                            <tr><td colSpan={8} className="text-center text-muted">Tidak ada pesanan untuk RS dan bulan realisasi ini.</td></tr>
+                            <tr><td colSpan={8} className="text-center text-muted">Tidak ada pesanan untuk RS dan periode realisasi ini.</td></tr>
                         )}
                         {selection.orders.map((order) => (
                             <tr key={order.id} className="align-top hover:bg-canvas">
@@ -504,7 +676,7 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
     const invoiceNeedle = invoiceSearch.trim().toLowerCase();
     const visibleInvoices = invoiceNeedle
         ? invoices.filter((inv) =>
-              [inv.invoice_number, inv.customer_name, inv.billing_period, formatPeriodMonth(inv.billing_period)].some((v) =>
+              [inv.invoice_number, inv.customer_name, inv.billing_period, getInvoicePeriodLabel(inv)].some((v) =>
                   v?.toLowerCase().includes(invoiceNeedle),
               ),
           )
@@ -555,6 +727,7 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                             router.get(
                                 '/monthly-invoices',
                                 {
+                                    ...filters,
                                     customer_id: event.target.value,
                                     billing_period: filters.billing_period || defaultPeriod,
                                     status: filters.status,
@@ -574,7 +747,7 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                 </div>
                 <div className="shrink-0 text-left sm:text-right">
                     <p className="text-xs font-medium text-muted">
-                        {`Siap ditagih (${formatPeriodMonth(selection.billing_period)}): ${selection.eligible_count} nota`}
+                        {`Siap ditagih (${selection.period_label || formatPeriodMonth(selection.billing_period)}): ${selection.eligible_count} nota`}
                     </p>
                     <p className="mt-0.5 text-xl font-bold text-primary tabular-nums">
                         {formatRupiah(selection.eligible_total)}
@@ -600,7 +773,7 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                 </dl>
 
                 <NotaSelection
-                    key={`${selection.customer_id}-${selection.billing_period}`}
+                    key={`${selection.customer_id}-${selection.period_start}-${selection.period_end}`}
                     customers={customers} defaultPeriod={defaultPeriod} filters={filters} selection={selection}
                 />
 
@@ -624,6 +797,10 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                 const tabParams = new URLSearchParams();
                                 if (filters.customer_id) tabParams.set('customer_id', filters.customer_id);
                                 if (filters.billing_period) tabParams.set('billing_period', filters.billing_period);
+                                if (filters.is_custom_period && filters.period_start && filters.period_end) {
+                                    tabParams.set('period_start', filters.period_start);
+                                    tabParams.set('period_end', filters.period_end);
+                                }
                                 if (status) tabParams.set('status', status);
                                 const tabQs = tabParams.toString();
                                 return (
@@ -647,8 +824,8 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                     setInvoiceSearch('');
                                     if (filters.status) {
                                         router.get('/monthly-invoices', {
-                                            customer_id: filters.customer_id,
-                                            billing_period: filters.billing_period,
+                                            ...filters,
+                                            status: '',
                                         }, { preserveScroll: true });
                                     }
                                 }}
@@ -672,7 +849,7 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                                 <p className="font-mono font-bold text-ink">{inv.invoice_number}</p>
                                                 <p className="font-semibold text-ink">{inv.customer_name}</p>
                                                 <p className="text-muted tabular-nums">
-                                                    {`${formatPeriodMonth(inv.billing_period)} · ${inv.nota_count} nota · ${inv.status === 'draft' ? 'Est. jatuh tempo ' : 'Jatuh tempo '}${formatCompactDate(inv.due_date)}`}
+                                                    {`${getInvoicePeriodLabel(inv)} · ${inv.nota_count} nota · ${inv.status === 'draft' ? 'Est. jatuh tempo ' : 'Jatuh tempo '}${formatCompactDate(inv.due_date)}`}
                                                 </p>
                                             </div>
                                             <p className="shrink-0 text-sm font-bold text-primary tabular-nums">{formatRupiah(inv.total_amount)}</p>
@@ -748,7 +925,7 @@ export default function MonthlyInvoicesIndex({ invoices, customers, defaultPerio
                                         <tr key={inv.id} className="align-top hover:bg-canvas">
                                             <th scope="row" className="px-4 py-3 font-mono text-xs">{inv.invoice_number}</th>
                                             <td className="font-semibold">{inv.customer_name}</td>
-                                            <td className="tabular-nums">{formatPeriodMonth(inv.billing_period)}</td>
+                                            <td className="tabular-nums">{getInvoicePeriodLabel(inv)}</td>
                                             <td className="space-y-1 whitespace-nowrap tabular-nums">
                                                 <p className="text-xs text-muted">{`${inv.payment_term_days} hari sejak terbit`}</p>
                                                 <p>{inv.status === 'draft' && 'Estimasi '}{formatCompactDate(inv.due_date)}</p>

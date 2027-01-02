@@ -140,6 +140,10 @@ export interface MonthlyInvoiceRow {
     customer_name: string;
     customer_city?: string | null;
     billing_period: string;
+    period_start?: string;
+    period_end?: string;
+    period_label?: string;
+    is_custom_period?: boolean;
     issue_date: string;
     due_date: string;
     payment_term_days: number;

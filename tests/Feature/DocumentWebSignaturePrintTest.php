@@ -60,10 +60,17 @@ class DocumentWebSignaturePrintTest extends TestCase
             'notes' => 'CATATAN BARIS INTERNAL',
         ]);
 
+        $this->actingAs($superAdmin)->get(route('admin.owner-signature.preset'))->assertOk()->assertHeader('Content-Type', 'image/png');
+        $this->actingAs($admin)->get(route('admin.owner-signature.preset'))->assertForbidden();
+        $this->actingAs($gudang)->get(route('admin.owner-signature.preset'))->assertForbidden();
+        $this->assertFileDoesNotExist(public_path('images/ttd-pak-iwan.png'));
+        $this->assertFileDoesNotExist(public_path('images/ttd-pak-iwan.jpg'));
+        auth()->logout();
+
         // Guest dialihkan ke login
         $this->get(route('supply-orders.nota-print', $order))->assertRedirect(route('login'));
 
-        // Super Admin & Admin melihat harga, kanvas tanda tangan Iwan + RS
+        // Super Admin & Admin melihat harga, hanya pemilik dapat mengubah TTD Iwan
         foreach ([$superAdmin, $admin] as $actor) {
             $res = $this->actingAs($actor)->get(route('supply-orders.nota-print', $order));
             $res->assertOk();
@@ -71,17 +78,21 @@ class DocumentWebSignaturePrintTest extends TestCase
             $res->assertSee('signatureCanvas', false);
             $res->assertSee('Iwan')->assertDontSee('Pak Iwan');
             $res->assertSee('RS Hermina Pasuruan');
-            $res->assertSee('Ttd Iwan');
+            if ($actor->isSuperAdmin()) {
+                $res->assertSee('Ttd Iwan');
+            } else {
+                $res->assertDontSee('Ttd Iwan')->assertDontSee('Ttd Otomatis');
+            }
             $res->assertSee('Ttd Rumah Sakit');
             $res->assertSee('Rp 425.000');
             $res->assertSee('CATATAN INTERNAL PENGIRIMAN');
         }
 
-        // Gudang: boleh cetak Surat Jalan interaktif tetapi 100% bebas harga jual/kontrak
+        // Gudang: boleh cetak Surat Jalan tanpa TTD digital tetapi 100% bebas harga jual/kontrak
         $gudangRes = $this->actingAs($gudang)->get(route('supply-orders.nota-print', $order));
         $gudangRes->assertOk();
         $gudangRes->assertSee('SURAT JALAN / PACKING LIST GUDANG');
-        $gudangRes->assertSee('signatureCanvas', false);
+        $gudangRes->assertDontSee('signatureCanvas', false)->assertDontSee('Ttd Iwan');
         $gudangRes->assertDontSee('Harga Kontrak');
         $gudangRes->assertDontSee('TOTAL NOTA');
         $gudangRes->assertDontSee('42.500');

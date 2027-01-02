@@ -97,6 +97,7 @@ Route::middleware(['auth', 'active', 'role:super_admin'])->prefix('admin')->name
     Route::post('/market-prices', [MarginDashboardController::class, 'updateMarketPrice'])->name('market-prices.update');
     Route::post('/expenses', [MarginDashboardController::class, 'storeExpense'])->name('expenses.store');
 
+    Route::get('/owner-signature/preset', [OwnerSignatureController::class, 'preset'])->name('owner-signature.preset');
     Route::post('/owner-signature', [OwnerSignatureController::class, 'store'])->name('owner-signature.store');
     Route::delete('/owner-signature', [OwnerSignatureController::class, 'destroy'])->name('owner-signature.destroy');
 });

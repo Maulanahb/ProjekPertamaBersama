@@ -557,6 +557,14 @@ class UnifiedOperationalFlowTest extends TestCase
         $this->actingAs($gudang)
             ->postJson(route('material-receipts.interpret'), ['raw_text' => 'Daging sapi 2 kg @Rp35.000/kg = Rp80.000'])
             ->assertOk()
+            ->assertJsonPath('items.0.bought', 2)
+            ->assertJsonMissingPath('total')
+            ->assertJsonMissingPath('items.0.price')
+            ->assertJsonMissingPath('items.0.written');
+
+        $this->actingAs($admin)
+            ->postJson(route('material-receipts.interpret'), ['raw_text' => 'Daging sapi 2 kg @Rp35.000/kg = Rp80.000'])
+            ->assertOk()
             ->assertJsonPath('items.0.price', 35000)
             ->assertJsonPath('items.0.written', 80000);
 

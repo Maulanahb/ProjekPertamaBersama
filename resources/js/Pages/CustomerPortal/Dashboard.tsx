@@ -122,13 +122,16 @@ export default function CustomerPortalDashboard({ customer, stats, actionQueue =
                             Belum ada riwayat pesanan. Klik &ldquo;Kirim Pesanan Baru&rdquo; untuk memulai.
                         </p>
                     ) : (
-                        recentOrders.map((order) => {
+                        recentOrders.map((order, index) => {
                             const meta = getSupplyOrderStatus(order.status);
                             return (
                                 <div key={order.id} className="space-y-2.5 p-4 text-xs">
                                     <div className="flex items-start justify-between gap-2">
                                         <div className="min-w-0">
-                                            <p className="font-semibold text-ink tabular-nums">{order.order_number}</p>
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <p className="font-semibold text-ink tabular-nums">{order.order_number}</p>
+                                                {index === 0 && <Badge variant="info">Terbaru</Badge>}
+                                            </div>
                                             {order.nota_number && (
                                                 <p className="text-mas-green tabular-nums">{`Nota: ${order.nota_number}`}</p>
                                             )}
@@ -178,12 +181,15 @@ export default function CustomerPortalDashboard({ customer, stats, actionQueue =
                                     </td>
                                 </tr>
                             ) : (
-                                recentOrders.map((order) => {
+                                recentOrders.map((order, index) => {
                                     const meta = getSupplyOrderStatus(order.status);
                                     return (
                                         <tr key={order.id} className="hover:bg-surface-low/50">
                                             <td className="px-4 py-3">
-                                                <div className="text-xs font-semibold text-ink tabular-nums">{order.order_number}</div>
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <span className="text-xs font-semibold text-ink tabular-nums">{order.order_number}</span>
+                                                    {index === 0 && <Badge variant="info">Terbaru</Badge>}
+                                                </div>
                                                 {order.nota_number && (
                                                     <div className="text-xs text-mas-green tabular-nums">{`Nota: ${order.nota_number}`}</div>
                                                 )}

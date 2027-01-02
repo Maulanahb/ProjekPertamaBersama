@@ -43,6 +43,7 @@ class ApiTest extends TestCase
                 'expires_at',
                 'user' => ['id', 'name', 'email', 'role'],
             ]);
+        $this->assertNotContains('stocks:adjust', $this->admin->tokens()->sole()->abilities);
     }
 
     public function test_password_only_login_cannot_issue_tokens_for_two_factor_accounts(): void

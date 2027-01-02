@@ -85,13 +85,18 @@ class MonthlyInvoiceExportService
         $customer = $monthlyInvoice->customer ?? Customer::query()->findOrFail($monthlyInvoice->customer_id);
         $month = $this->invoiceService->validatePeriod($monthlyInvoice->billing_period);
 
-        return $this->assembleInvoiceDataset(
+        $dataset = $this->assembleInvoiceDataset(
             $customer,
             $monthlyInvoice->billing_period,
             $month,
             collect([$monthlyInvoice]),
             collect(),
         );
+        if ($monthlyInvoice->isCustomPeriod()) {
+            $dataset['period_label'] = $monthlyInvoice->periodLabel();
+        }
+
+        return $dataset;
     }
 
     /**

@@ -8,6 +8,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (Schema::hasTable('market_price_notes')) {
+            return;
+        }
+
         Schema::create('market_price_notes', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('ingredient_id')->constrained()->restrictOnDelete();

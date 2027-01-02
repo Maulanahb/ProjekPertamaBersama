@@ -23,4 +23,5 @@ return [
     'hours_opens' => env('MITRA_HOURS_OPENS', '03:00'),
     'hours_closes' => env('MITRA_HOURS_CLOSES', '17:00'),
     'hours_days' => ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+    'super_admin_email' => env('PTMAS_SUPER_ADMIN_EMAIL', ''),
 ];

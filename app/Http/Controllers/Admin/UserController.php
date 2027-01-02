@@ -114,7 +114,7 @@ class UserController extends Controller
 
     /**
      * Simpan akun pengguna baru ke database.
-     * Mendukung 3 peran PT MAS (Admin & Owner, Gudang, Portal RS).
+     * Mendukung 4 peran PT MAS (Super Admin, Admin Operasional, Gudang, Portal RS).
      */
     public function store(StoreUserRequest $request): RedirectResponse
     {
@@ -199,16 +199,6 @@ class UserController extends Controller
             ]);
         }
 
-        // Mencegah menonaktifkan atau menurunkan peran Super Admin aktif terakhir
-        $wouldLoseSuperAdmin = $user->isSuperAdmin()
-            && $user->isActive()
-            && ($validated['status'] === UserStatus::TidakAktif->value || $validated['role'] !== UserRole::SuperAdmin->value);
-        if ($wouldLoseSuperAdmin && $this->otherActiveAdminCount($user) === 0) {
-            return back()->withErrors([
-                'status' => 'Tidak dapat menonaktifkan atau mengubah peran Super Admin aktif terakhir agar sistem tidak kehilangan pemilik akses penuh.',
-            ]);
-        }
-
         $normalizedEmail = Str::lower($validated['email']);
         $emailChanged = Str::lower($user->email) !== $normalizedEmail;
         $hadGoogleLink = $user->google_id !== null;
@@ -228,12 +218,33 @@ class UserController extends Controller
             $payload['avatar'] = null;
         }
 
-        DB::transaction(function () use ($user, $payload): void {
-            $user->update($payload);
-            if ($user->wasChanged(['email', 'role', 'customer_id', 'status'])) {
-                $this->revocation->revokeAll($user);
+        $lockError = DB::transaction(function () use ($user, $payload): ?string {
+            ['locked' => $locked, 'otherActiveOwners' => $otherActiveOwners] = $this->lockTargetAndActiveSuperAdmins($user);
+            $this->abortIfArchived($locked);
+
+            $wouldLoseSuperAdmin = $locked->isSuperAdmin()
+                && $locked->isActive()
+                && ($payload['status'] === UserStatus::TidakAktif->value
+                    || $payload['role'] !== UserRole::SuperAdmin->value
+                    || str_ends_with($payload['email'], '.invalid'));
+
+            if ($wouldLoseSuperAdmin && $otherActiveOwners === 0) {
+                return 'Tidak dapat menonaktifkan atau mengubah peran Super Admin aktif terakhir agar sistem tidak kehilangan pemilik akses penuh.';
             }
+
+            $locked->update($payload);
+            if ($locked->wasChanged(['email', 'role', 'customer_id', 'status'])) {
+                $this->revocation->revokeAll($locked);
+            }
+
+            return null;
         });
+
+        if ($lockError !== null) {
+            return back()->withErrors(['status' => $lockError]);
+        }
+
+        $user->refresh();
 
         $message = ($emailChanged && $hadGoogleLink)
             ? "Data pengguna {$user->name} berhasil diperbarui. Tautan Google SSO lama dilepas otomatis karena alamat email berubah."
@@ -256,8 +267,12 @@ class UserController extends Controller
         }
 
         DB::transaction(function () use ($user): void {
-            $user->update(['google_id' => null, 'avatar' => null]);
-            $this->revocation->revokeAll($user);
+            /** @var User $locked */
+            $locked = User::withTrashed()->lockForUpdate()->findOrFail($user->id);
+            $this->abortIfArchived($locked);
+
+            $locked->update(['google_id' => null, 'avatar' => null]);
+            $this->revocation->revokeAll($locked);
         });
 
         return redirect()
@@ -279,24 +294,31 @@ class UserController extends Controller
             ]);
         }
 
-        $newStatus = $user->isActive() ? UserStatus::TidakAktif : UserStatus::Aktif;
+        $result = DB::transaction(function () use ($user): array {
+            ['locked' => $locked, 'otherActiveOwners' => $otherActiveOwners] = $this->lockTargetAndActiveSuperAdmins($user);
+            $this->abortIfArchived($locked);
+            $newStatus = $locked->isActive() ? UserStatus::TidakAktif : UserStatus::Aktif;
 
-        if ($newStatus === UserStatus::TidakAktif && $user->isSuperAdmin() && $this->otherActiveAdminCount($user) === 0) {
-            return back()->withErrors([
-                'status' => 'Tidak dapat menonaktifkan Super Admin aktif terakhir agar sistem tidak kehilangan pemilik akses penuh.',
-            ]);
-        }
+            if ($newStatus === UserStatus::TidakAktif && $locked->isSuperAdmin() && $otherActiveOwners === 0) {
+                return ['error' => 'Tidak dapat menonaktifkan Super Admin aktif terakhir agar sistem tidak kehilangan pemilik akses penuh.'];
+            }
 
-        if ($newStatus === UserStatus::Aktif && $user->hasInvalidArchiveEmail()) {
-            return back()->withErrors([
-                'status' => 'Akun dengan email arsip (.invalid) tidak dapat diaktifkan sebelum email diganti dengan alamat yang valid.',
-            ]);
-        }
+            if ($newStatus === UserStatus::Aktif && $locked->hasInvalidArchiveEmail()) {
+                return ['error' => 'Akun dengan email arsip (.invalid) tidak dapat diaktifkan sebelum email diganti dengan alamat yang valid.'];
+            }
 
-        DB::transaction(function () use ($user, $newStatus): void {
-            $user->update(['status' => $newStatus]);
-            $this->revocation->revokeAll($user);
+            $locked->update(['status' => $newStatus]);
+            $this->revocation->revokeAll($locked);
+
+            return ['status' => $newStatus];
         });
+
+        if (isset($result['error'])) {
+            return back()->withErrors(['status' => $result['error']]);
+        }
+
+        /** @var UserStatus $newStatus */
+        $newStatus = $result['status'];
 
         Log::info('admin.user.status_toggled', [
             'actor_id' => $request->user()->id,
@@ -325,18 +347,6 @@ class UserController extends Controller
             ]);
         }
 
-        if ($user->isActive()) {
-            return back()->withErrors([
-                'archive' => 'Akun aktif tidak dapat langsung diarsipkan. Nonaktifkan akun terlebih dahulu sebelum mengarsipkan.',
-            ]);
-        }
-
-        if ($user->isSuperAdmin() && $this->otherActiveAdminCount($user) === 0) {
-            return back()->withErrors([
-                'archive' => 'Tidak dapat mengarsipkan akun Super Admin ini karena sistem harus memiliki minimal satu Super Admin aktif.',
-            ]);
-        }
-
         $validated = $request->validate([
             'archive_reason' => ['nullable', 'string', 'max:500'],
         ], [
@@ -345,18 +355,35 @@ class UserController extends Controller
 
         $reason = trim((string) ($validated['archive_reason'] ?? ''));
 
-        DB::transaction(function () use ($user, $request, $reason): void {
-            $this->revocation->revokeAll($user);
+        $lockError = DB::transaction(function () use ($user, $request, $reason): ?string {
+            ['locked' => $locked, 'otherActiveOwners' => $otherActiveOwners] = $this->lockTargetAndActiveSuperAdmins($user);
+            $this->abortIfArchived($locked);
 
-            $user->forceFill([
+            if ($locked->isActive()) {
+                return 'Akun aktif tidak dapat langsung diarsipkan. Nonaktifkan akun terlebih dahulu sebelum mengarsipkan.';
+            }
+
+            if ($locked->isSuperAdmin() && $otherActiveOwners === 0) {
+                return 'Tidak dapat mengarsipkan akun Super Admin ini karena sistem harus memiliki minimal satu Super Admin aktif.';
+            }
+
+            $this->revocation->revokeAll($locked);
+
+            $locked->forceFill([
                 'status' => UserStatus::TidakAktif,
                 'archived_by' => $request->user()->id,
                 'archive_reason' => $reason !== '' ? $reason : null,
             ])->save();
 
             // Soft delete agar seluruh riwayat transaksi/audit tetap terjaga
-            $user->delete();
+            $locked->delete();
+
+            return null;
         });
+
+        if ($lockError !== null) {
+            return back()->withErrors(['archive' => $lockError]);
+        }
 
         Log::info('admin.user.archived', [
             'actor_id' => $request->user()->id,
@@ -457,8 +484,12 @@ class UserController extends Controller
         $plainPassword = $isAuto ? $this->generateTemporaryPassword() : (string) $request->validated('password');
 
         DB::transaction(function () use ($user, $plainPassword): void {
-            $user->update(['password' => Hash::make($plainPassword)]);
-            $this->revocation->revokeAll($user);
+            /** @var User $locked */
+            $locked = User::withTrashed()->lockForUpdate()->findOrFail($user->id);
+            $this->abortIfArchived($locked);
+
+            $locked->update(['password' => Hash::make($plainPassword)]);
+            $this->revocation->revokeAll($locked);
         });
 
         $redirect = redirect()
@@ -485,15 +516,41 @@ class UserController extends Controller
     }
 
     /**
-     * Hitung jumlah Super Admin aktif selain akun target (untuk mencegah hilangnya super administrator terakhir).
+     * Kunci akun target bersama seluruh Super Admin aktif dalam satu urutan ID konsisten
+     * untuk mencegah deadlock maupun race condition penghapusan pemilik terakhir.
+     *
+     * @return array{locked: User, otherActiveOwners: int}
      */
-    private function otherActiveAdminCount(User $targetUser): int
+    private function lockTargetAndActiveSuperAdmins(User $targetUser): array
     {
-        return User::notArchived()
-            ->where('role', UserRole::SuperAdmin)
-            ->where('status', UserStatus::Aktif)
-            ->where('id', '!=', $targetUser->id)
+        $lockedUsers = User::withTrashed()
+            ->where(function (Builder $query) use ($targetUser): void {
+                $query->whereKey($targetUser->id)
+                    ->orWhere(function (Builder $activeOwner): void {
+                        $activeOwner->notArchived()
+                            ->where('role', UserRole::SuperAdmin)
+                            ->where('status', UserStatus::Aktif);
+                    });
+            })
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        /** @var User $locked */
+        $locked = $lockedUsers->firstWhere('id', $targetUser->id)
+            ?? User::withTrashed()->lockForUpdate()->findOrFail($targetUser->id);
+
+        $otherActiveOwners = $lockedUsers
+            ->filter(static fn (User $candidate): bool => $candidate->id !== $targetUser->id
+                && ! $candidate->isArchived()
+                && $candidate->isSuperAdmin()
+                && $candidate->isActive())
             ->count();
+
+        return [
+            'locked' => $locked,
+            'otherActiveOwners' => $otherActiveOwners,
+        ];
     }
 
     /**

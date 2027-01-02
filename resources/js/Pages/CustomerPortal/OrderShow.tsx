@@ -32,7 +32,6 @@ interface Props {
         realization_date?: string | null;
         status: string;
         total_sell_amount: number;
-        notes: string | null;
         invoice_number: string | null;
         nota_pdf_url: string | null;
         draft_nota_url: string | null;
@@ -174,7 +173,6 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                                 <p className="font-semibold text-ink">{item.ingredient_name || item.raw_item_name}</p>
                                 <p className="shrink-0 font-semibold text-ink tabular-nums">{formatRupiah(item.subtotal_sell ?? 0)}</p>
                             </div>
-                            {item.notes && <p className="text-muted">{item.notes}</p>}
                             <p className="text-muted tabular-nums">
                                 {`Pesan ${formatDecimal(item.quantity, 3)} ${item.unit} · Kirim ${item.delivered_quantity != null ? formatDecimal(item.delivered_quantity, 3) : '-'} ${item.unit} · ${formatRupiah(item.unit_sell_price ?? 0)}`}
                             </p>
@@ -200,7 +198,6 @@ export default function CustomerPortalOrderShow({ order }: Props) {
                                 <tr key={item.id} className="hover:bg-surface-low/50">
                                     <td className="px-4 py-3">
                                         <div className="font-semibold text-ink">{item.ingredient_name || item.raw_item_name}</div>
-                                        {item.notes && <div className="text-xs text-muted">{item.notes}</div>}
                                     </td>
                                     <td className="px-4 py-3 text-right tabular-nums">{formatDecimal(item.quantity, 3)}</td>
                                     <td className="px-4 py-3 text-right font-semibold text-ink tabular-nums">

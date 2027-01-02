@@ -47,7 +47,7 @@
                 {{ $invoice->customer?->city }}
             </td>
             <td>
-                <strong>Periode tagihan</strong> {{ $invoice->billing_period }}<br>
+                <strong>Periode tagihan</strong> {{ $invoice->periodLabel() }}<br>
                 <strong>{{ $invoice->isDraft() ? 'Rencana terbit' : 'Tanggal terbit' }}</strong> {{ $invoice->issue_date?->format('d/m/Y') ?? '-' }}<br>
                 <strong>Termin</strong> TOP {{ $invoice->resolvedPaymentTermDays() }} hari kalender sejak terbit<br>
                 <strong>Jatuh tempo</strong> {{ $invoice->due_date?->format('d/m/Y') ?? '-' }}<br>

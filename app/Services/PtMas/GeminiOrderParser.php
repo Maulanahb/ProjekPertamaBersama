@@ -395,33 +395,6 @@ class GeminiOrderParser
     }
 
     /**
-     * Mencegah nominal rupiah (mis. "wortel Rp10.000" / "wortel 10 ribu") terbaca AI sebagai qty fisik.
-     */
-    private function looksLikeRupiahNominalMisread(string $itemName, float $qty, string $sourceText): bool
-    {
-        if ($itemName === '' || $qty < 100) {
-            return false;
-        }
-
-        $quotedName = preg_quote($itemName, '/');
-        if (! preg_match('/'.$quotedName.'[^\r\n@]{0,25}?(?:(?:rp\.?|rupiah)\s*([\d\.,]+)(?:\s*(ribu|rb|k))?|([\d\.,]+)\s*(ribu|rb|k))/iu', $sourceText, $m)) {
-            return false;
-        }
-
-        $rawNum = ($m[1] ?? '') !== '' ? $m[1] : ($m[3] ?? '');
-        $suffix = strtolower(($m[2] ?? '') !== '' ? $m[2] : ($m[4] ?? ''));
-        if ($suffix !== '') {
-            $nominal = round((float) str_replace(',', '.', $rawNum) * 1000, 2);
-        } elseif (preg_match('/^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/', $rawNum)) {
-            $nominal = round((float) str_replace(',', '.', str_replace('.', '', $rawNum)), 2);
-        } else {
-            $nominal = round((float) str_replace(',', '.', $rawNum), 2);
-        }
-
-        return abs($nominal - $qty) < 0.01;
-    }
-
-    /**
      * @return array{
      *     customer_name: ?string,
      *     order_date: ?string,
@@ -445,6 +418,8 @@ class GeminiOrderParser
             return null;
         }
 
+        $sourceLines = preg_split('/\R/u', (string) $sourceText) ?: [];
+        $localTextParser = new LocalTextOrderParser;
         $warnings = [];
         $items = [];
         foreach ($decoded['items'] as $row) {
@@ -452,7 +427,9 @@ class GeminiOrderParser
                 continue;
             }
             $name = trim((string) ($row['raw_name'] ?? ''));
-            $qty = is_numeric($row['quantity'] ?? null) ? (float) $row['quantity'] : 0;
+            $rawQty = $row['quantity'] ?? null;
+            $number = is_string($rawQty) ? str_replace(',', '.', $rawQty) : $rawQty;
+            $qty = is_numeric($number) ? round((float) $number, 3) : 0.0;
             if ($name === '' && $qty <= 0) {
                 continue;
             }
@@ -461,32 +438,39 @@ class GeminiOrderParser
                 : null;
             $rawUnit = trim((string) ($row['unit'] ?? ''));
             $unit = $rawUnit === '' ? '' : UnitNormalizer::normalize($rawUnit);
-            $note = isset($row['notes']) && trim((string) $row['notes']) !== '' ? trim((string) $row['notes']) : null;
-
-            if ($qty < 0) {
-                $warnings[] = "Jumlah pada «{$name}» harus lebih dari 0. Perbaiki sebelum menyetujui.";
-                $note = trim(($note !== null ? $note.' · ' : '')."Jumlah asli tidak valid: {$qty}");
-                $qty = 0.0;
-            }
-
-            if ($sourceText !== null && $qty > 0 && $this->looksLikeRupiahNominalMisread($name, $qty, $sourceText)) {
-                $formattedRp = 'Rp'.number_format($qty, 0, ',', '.');
-                $warnings[] = "Baris «{$name}» memakai nominal rupiah ({$formattedRp}), bukan jumlah fisik. Konfirmasi jumlah dan satuan aktual sebelum menyetujui.";
-                $note = trim(($note !== null ? $note.' · ' : '')."Pesanan nominal {$formattedRp} — isi jumlah & satuan aktual sebelum menyetujui");
+            $notes = trim((string) ($row['notes'] ?? ''));
+            $nominal = $name !== ''
+                ? $this->matchNominalSourceLine($sourceLines, $localTextParser, $name, $qty, $unit, $poPrice, $notes)
+                : null;
+            if ($nominal !== null) {
+                $warnings[] = $nominal['warning'];
+                if (! str_contains($notes, 'Pesanan nominal')) {
+                    $notes = ($notes !== '' ? $notes.' · ' : '').$nominal['note'];
+                }
                 $qty = 0.0;
                 $unit = '';
-            }
-
-            if ($unit !== '' && ! UnitNormalizer::isKnown($unit)) {
-                $warnings[] = "Satuan «{$rawUnit}» pada «{$name}» belum dikenali. Sesuaikan dengan satuan katalog/kontrak sebelum menyetujui.";
+                $poPrice = null;
+            } else {
+                if ($qty <= 0) {
+                    $warnings[] = "Jumlah pada «{$name}» harus lebih dari 0. Perbaiki sebelum menyetujui.";
+                    if ($qty < 0) {
+                        $notes = ($notes !== '' ? $notes.' · ' : '')."Jumlah asli tidak valid: {$rawQty}";
+                    }
+                    $qty = 0.0;
+                }
+                if ($unit === '') {
+                    $warnings[] = "Satuan belum tercantum pada «{$name}». Lengkapi satuan sebelum menyetujui.";
+                } elseif (! UnitNormalizer::isKnown($unit)) {
+                    $warnings[] = "Satuan «{$rawUnit}» pada «{$name}» belum dikenali. Sesuaikan dengan satuan kontrak.";
+                }
             }
 
             $items[] = [
                 'raw_name' => $name,
-                'quantity' => round($qty, 3),
+                'quantity' => $qty,
                 'unit' => $unit,
                 'po_unit_price' => $poPrice !== null && $poPrice > 0 ? $poPrice : null,
-                'notes' => $note,
+                'notes' => $notes !== '' ? $notes : null,
             ];
         }
 
@@ -514,5 +498,146 @@ class GeminiOrderParser
             'parser_engine' => $parserEngine,
             'warnings' => $warnings,
         ];
+    }
+
+    /**
+     * Cocokkan baris sumber teks untuk item AI saat nama barang muncul berulang
+     * (mis. baris kuantitas biasa berdampingan dengan baris nominal rupiah).
+     *
+     * @param  array<int, string>  $sourceLines
+     * @return array{name: string, note: string, warning: string, amount: float, thousands: bool}|null
+     */
+    private function matchNominalSourceLine(
+        array &$sourceLines,
+        LocalTextOrderParser $localTextParser,
+        string $name,
+        float $qty,
+        string $unit,
+        ?float $poPrice,
+        string $notes,
+    ): ?array {
+        $pattern = '/^\s*(?:[-*•]+\s+|\d+[.)]\s+)?('.preg_quote($name, '/').'\s*[:=]?\s*-?\s*(?:rp|rupiah|\d).*?)\s*(?:\([^)]*\))?$/iu';
+        $firstRegularIndex = null;
+        $firstNominalIndex = null;
+        $firstNominal = null;
+        $matchedRegularIndex = null;
+        $matchedNominalIndex = null;
+        $matchedNominal = null;
+
+        foreach ($sourceLines as $index => $line) {
+            if (! preg_match($pattern, $line, $match)) {
+                continue;
+            }
+
+            $candidateNominal = LocalTextOrderParser::rupiahOrder($match[1]);
+            if ($candidateNominal !== null) {
+                if ($firstNominalIndex === null) {
+                    $firstNominalIndex = $index;
+                    $firstNominal = $candidateNominal;
+                }
+
+                if ($matchedNominalIndex === null && $this->nominalSourceLineMatchesRow($candidateNominal, $qty, $poPrice, $notes)) {
+                    $matchedNominalIndex = $index;
+                    $matchedNominal = $candidateNominal;
+                }
+
+                continue;
+            }
+
+            if ($firstRegularIndex === null) {
+                $firstRegularIndex = $index;
+            }
+
+            if ($matchedRegularIndex === null && $this->regularSourceLineMatchesRow($localTextParser, $line, $qty, $unit, $poPrice, $notes)) {
+                $matchedRegularIndex = $index;
+            }
+        }
+
+        if ($matchedRegularIndex !== null) {
+            unset($sourceLines[$matchedRegularIndex]);
+
+            return null;
+        }
+
+        if ($matchedNominalIndex !== null) {
+            unset($sourceLines[$matchedNominalIndex]);
+
+            return $matchedNominal;
+        }
+
+        if ($firstRegularIndex !== null) {
+            unset($sourceLines[$firstRegularIndex]);
+
+            return null;
+        }
+
+        if ($firstNominalIndex !== null) {
+            unset($sourceLines[$firstNominalIndex]);
+
+            return $firstNominal;
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array{name: string, note: string, warning: string, amount: float, thousands: bool}  $nominal
+     */
+    private function nominalSourceLineMatchesRow(
+        array $nominal,
+        float $qty,
+        ?float $poPrice,
+        string $notes,
+    ): bool {
+        if ($poPrice !== null) {
+            return false;
+        }
+
+        if ($qty <= 0 || str_contains(strtolower($notes), 'pesanan nominal')) {
+            return true;
+        }
+
+        $amount = $nominal['amount'];
+        if ($amount <= 0) {
+            return false;
+        }
+
+        if (abs($qty - $amount) < 0.01) {
+            return true;
+        }
+
+        return $nominal['thousands'] && abs(($qty * 1000) - $amount) < 0.01;
+    }
+
+    private function regularSourceLineMatchesRow(
+        LocalTextOrderParser $localTextParser,
+        string $line,
+        float $qty,
+        string $unit,
+        ?float $poPrice,
+        string $notes,
+    ): bool {
+        if ($qty <= 0 || str_contains(strtolower($notes), 'pesanan nominal')) {
+            return false;
+        }
+
+        $parsed = $localTextParser->parse($line)['items'][0] ?? null;
+        if (! is_array($parsed)) {
+            return false;
+        }
+
+        if (abs((float) $parsed['quantity'] - $qty) > 0.001) {
+            return false;
+        }
+
+        if ($parsed['unit'] !== '' && $unit !== '' && $parsed['unit'] !== $unit) {
+            return false;
+        }
+
+        if ($parsed['po_unit_price'] !== null && ($poPrice === null || abs((float) $parsed['po_unit_price'] - $poPrice) > 0.01)) {
+            return false;
+        }
+
+        return true;
     }
 }

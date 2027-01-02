@@ -47,6 +47,11 @@ class UpdateUserRequest extends FormRequest
                 'email',
                 'max:255',
                 Rule::unique(User::class, 'email')->ignore($targetUser?->id),
+                static function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (str_ends_with(Str::lower((string) $value), '.invalid')) {
+                        $fail('Alamat email tidak boleh menggunakan domain arsip (.invalid).');
+                    }
+                },
             ],
             'role' => ['required', new Enum(UserRole::class)],
             'customer_id' => [

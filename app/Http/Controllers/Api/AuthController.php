@@ -49,8 +49,10 @@ class AuthController extends Controller
             $abilities = [];
         } else {
             $abilities = ['ingredients:read'];
-            if ($user->isAdmin() || $user->isGudang()) {
+            if ($user->isAdmin()) {
                 $abilities[] = 'ingredients:write';
+            }
+            if ($user->canAccessWarehouse()) {
                 $abilities[] = 'stocks:adjust';
             }
         }
