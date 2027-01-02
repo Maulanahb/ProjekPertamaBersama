@@ -140,7 +140,7 @@ def test_purchase_vendor_dialog(page: Page, login_as, role):
     dialog.get_by_label("Nama vendor").fill(name)
     dialog.get_by_role("button", name="Simpan Vendor").click()
     expect(dialog).to_be_hidden()
-    expect(page.get_by_text(name, exact=True).first).to_be_visible()
+    expect(page.get_by_role("combobox", name="Pilih Vendor")).to_have_value(name)
     link = page.get_by_role("link", name=re.compile("Lihat harga dan riwayat vendor"))
     if role == "admin":
         with page.expect_popup() as popup:
