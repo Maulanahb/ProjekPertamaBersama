@@ -73,7 +73,6 @@ class OperationalV4V5HandoffTest extends TestCase
             'sort' => 'delivery_date',
             'dir' => 'asc',
             'page' => 2,
-            'view' => 'all',
         ];
 
         $this->actingAs($admin)

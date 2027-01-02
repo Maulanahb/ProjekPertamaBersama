@@ -52,13 +52,6 @@ class OrderIntakeController extends Controller
         $rawDir = strtolower((string) $request->query('dir', ''));
         $defaultDir = ($sort === 'customer' || ($overdue && $sort === 'delivery_date')) ? 'asc' : 'desc';
         $dir = in_array($rawDir, ['asc', 'desc'], true) ? $rawDir : $defaultDir;
-        $rawView = $request->query('view');
-        $rawPage = $request->query('page');
-        $hasLegacyPage = $rawView === null
-            && (is_string($rawPage) || is_int($rawPage))
-            && ctype_digit((string) $rawPage)
-            && (int) $rawPage > 1;
-        $view = ($rawView === 'all' || $hasLegacyPage) ? 'all' : 'preview';
 
         $query = OrderIntake::query()
             ->where('order_intakes.status', '!=', 'customer_draft')
@@ -122,15 +115,14 @@ class OrderIntakeController extends Controller
         } elseif ($sort === 'status') {
             $query->orderBy('order_intakes.status', $dir)->orderBy('order_intakes.id', 'desc');
         } else {
-            $query->orderBy('order_intakes.id', $dir);
+            $safeDir = $dir === 'asc' ? 'asc' : 'desc';
+            $query->orderByRaw("COALESCE(order_intakes.submitted_at, order_intakes.created_at) {$safeDir}")
+                ->orderBy('order_intakes.id', $safeDir);
         }
 
         $tz = (string) config('app.timezone', 'Asia/Jakarta');
 
-        $paginator = $query->paginate($view === 'all' ? 25 : 5)->withQueryString();
-        if ($view === 'all') {
-            $paginator->appends(['view' => 'all']);
-        }
+        $paginator = $query->paginate(10)->withQueryString();
         $paginator = $paginator->through(static function (OrderIntake $intake) use ($tz): array {
             $hasReviewDraft = $intake->hasReviewDraft();
             $draft = $intake->status === 'needs_review' && $hasReviewDraft ? $intake->review_draft : null;
@@ -188,6 +180,7 @@ class OrderIntakeController extends Controller
                 'reviewed_at' => $intake->reviewed_at?->timezone($tz)->locale('id')->translatedFormat('d M Y H:i'),
                 'approver_name' => $approvedByName,
                 'approved_at' => $approvedAt?->timezone($tz)->locale('id')->translatedFormat('d M Y H:i'),
+                'submitted_at' => $intake->submitted_at?->timezone($tz)->locale('id')->translatedFormat('d M Y H:i'),
                 'created_at' => $intake->created_at?->timezone($tz)->locale('id')->translatedFormat('d M Y H:i'),
             ];
         });
@@ -226,7 +219,6 @@ class OrderIntakeController extends Controller
                 'customer_id' => $customerId !== null ? (string) $customerId : '',
                 'sort' => $sort,
                 'dir' => $dir,
-                'view' => $view,
             ],
             'stats' => [
                 'needs_review' => OrderIntake::query()->where('status', 'needs_review')->count(),
@@ -318,6 +310,7 @@ class OrderIntakeController extends Controller
             'raw_text' => $validated['raw_text'] ?? null,
             'parsed_payload' => $parsed,
             'status' => 'needs_review',
+            'submitted_at' => now(),
             'notes' => $validated['notes'] ?? null,
         ]);
 
@@ -437,6 +430,7 @@ class OrderIntakeController extends Controller
                 'warnings' => [],
             ],
             'status' => 'needs_review',
+            'submitted_at' => now(),
             'notes' => 'Simulasi contoh PO '.$customer->name,
         ]);
 
@@ -515,10 +509,6 @@ class OrderIntakeController extends Controller
         $rawPage = $request->query('page');
         if ((is_string($rawPage) || is_int($rawPage)) && ctype_digit((string) $rawPage) && (int) $rawPage > 1) {
             $params['page'] = (int) $rawPage;
-        }
-
-        if ($request->query('view') === 'all') {
-            $params['view'] = 'all';
         }
 
         return $params;

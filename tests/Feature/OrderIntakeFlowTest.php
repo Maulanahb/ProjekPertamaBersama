@@ -9,10 +9,12 @@ use App\Models\Ingredient;
 use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\User;
+use App\Notifications\WorkflowHandoffNotification;
 use App\Services\PtMas\OrderIntakeApprovalService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -349,54 +351,54 @@ class OrderIntakeFlowTest extends TestCase
             $createdIds[] = $intake->id;
         }
 
-        // Default mode (preview) menampilkan 5 baris awal sebelum pengguna memilih Lihat semua
+        // Pagination langsung 10 baris/halaman (tanpa mode preview 5 baris)
         $this->actingAs($admin)
             ->get(route('order-intakes.index', ['status' => 'needs_review']))
             ->assertOk()
             ->assertInertia(fn (Assert $inertia) => $inertia
                 ->component('OrderIntakes/Index')
-                ->where('filters.view', 'preview')
                 ->where('pagination.total', 51)
-                ->where('pagination.per_page', 5)
-                ->where('pagination.last_page', 11)
-                ->has('intakes', 5)
+                ->where('pagination.per_page', 10)
+                ->where('pagination.current_page', 1)
+                ->where('pagination.last_page', 6)
+                ->has('intakes', 10)
             );
 
-        // Nilai view selain 'all' tetap diturunkan ke preview (5 baris)
-        $this->actingAs($admin)
-            ->get(route('order-intakes.index', ['status' => 'needs_review', 'view' => 'invalid']))
-            ->assertOk()
-            ->assertInertia(fn (Assert $inertia) => $inertia
-                ->where('filters.view', 'preview')
-                ->where('pagination.per_page', 5)
-                ->has('intakes', 5)
-            );
+        // Parameter lama ?view=all dan ?view=invalid diabaikan tanpa error dan tetap 10 baris/halaman
+        foreach (['all', 'invalid'] as $legacyView) {
+            $this->actingAs($admin)
+                ->get(route('order-intakes.index', ['status' => 'needs_review', 'view' => $legacyView]))
+                ->assertOk()
+                ->assertInertia(fn (Assert $inertia) => $inertia
+                    ->where('pagination.per_page', 10)
+                    ->where('pagination.last_page', 6)
+                    ->has('intakes', 10)
+                );
+        }
 
-        // URL lama ?page=2 tanpa view dipromosikan ke mode view=all (25 baris/halaman)
+        // URL lama ?page=2 tetap bekerja pada pagination 10 baris/halaman
         $legacyPage2 = $this->actingAs($admin)
             ->get(route('order-intakes.index', ['status' => 'needs_review', 'page' => 2]))
             ->assertOk()
             ->assertInertia(fn (Assert $inertia) => $inertia
-                ->where('filters.view', 'all')
-                ->where('pagination.per_page', 25)
+                ->where('pagination.per_page', 10)
                 ->where('pagination.current_page', 2)
-                ->where('pagination.last_page', 3)
-                ->has('intakes', 25)
+                ->where('pagination.last_page', 6)
+                ->has('intakes', 10)
             );
-        $this->assertStringContainsString('view=all', (string) $legacyPage2->viewData('page')['props']['pagination']['next_page_url']);
+        $this->assertStringNotContainsString('view=all', (string) $legacyPage2->viewData('page')['props']['pagination']['next_page_url']);
 
-        // Semua 51 PO dapat dicapai melalui paginasi view=all tanpa duplikasi
+        // Semua 51 PO dapat dicapai melalui paginasi langsung (6 halaman) tanpa duplikasi
         $seenIds = [];
-        for ($page = 1; $page <= 3; $page++) {
+        for ($page = 1; $page <= 6; $page++) {
             $res = $this->actingAs($admin)
-                ->get(route('order-intakes.index', ['status' => 'needs_review', 'view' => 'all', 'page' => $page]))
+                ->get(route('order-intakes.index', ['status' => 'needs_review', 'page' => $page]))
                 ->assertOk()
                 ->assertInertia(fn (Assert $inertia) => $inertia
                     ->component('OrderIntakes/Index')
-                    ->where('filters.view', 'all')
                     ->where('pagination.total', 51)
-                    ->where('pagination.per_page', 25)
-                    ->where('pagination.last_page', 3)
+                    ->where('pagination.per_page', 10)
+                    ->where('pagination.last_page', 6)
                     ->where('pagination.current_page', $page)
                 );
 
@@ -410,11 +412,10 @@ class OrderIntakeFlowTest extends TestCase
         $this->assertCount(51, array_unique($seenIds));
         $this->assertEqualsCanonicalizing($createdIds, $seenIds);
 
-        // Filter RS + pencarian + urutan + view=all dipertahankan pada tautan paginasi dan tidak menggandakan baris
+        // Filter RS + pencarian + urutan dipertahankan pada tautan paginasi dan tidak menggandakan baris
         $filteredPage1 = $this->actingAs($admin)
             ->get(route('order-intakes.index', [
                 'status' => 'needs_review',
-                'view' => 'all',
                 'customer_id' => $rsA->id,
                 'search' => 'PO-PAG-',
                 'sort' => 'delivery_date',
@@ -423,17 +424,17 @@ class OrderIntakeFlowTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $inertia) => $inertia
                 ->where('pagination.total', 30)
-                ->where('pagination.last_page', 2)
-                ->where('filters.view', 'all')
+                ->where('pagination.per_page', 10)
+                ->where('pagination.last_page', 3)
                 ->where('filters.customer_id', (string) $rsA->id)
                 ->where('filters.search', 'PO-PAG-')
                 ->where('filters.sort', 'delivery_date')
                 ->where('filters.dir', 'asc')
-                ->has('intakes', 25)
+                ->has('intakes', 10)
             );
 
         $nextUrl = (string) $filteredPage1->viewData('page')['props']['pagination']['next_page_url'];
-        $this->assertStringContainsString('view=all', $nextUrl);
+        $this->assertStringNotContainsString('view=all', $nextUrl);
         $this->assertStringContainsString('customer_id='.$rsA->id, $nextUrl);
         $this->assertStringContainsString('search=PO-PAG-', $nextUrl);
         $this->assertStringContainsString('sort=delivery_date', $nextUrl);
@@ -445,15 +446,116 @@ class OrderIntakeFlowTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $inertia) => $inertia
                 ->where('pagination.current_page', 2)
-                ->has('intakes', 5)
+                ->has('intakes', 10)
+            );
+
+        $page3Url = (string) $filteredPage2->viewData('page')['props']['pagination']['next_page_url'];
+        $filteredPage3 = $this->actingAs($admin)
+            ->get($page3Url)
+            ->assertOk()
+            ->assertInertia(fn (Assert $inertia) => $inertia
+                ->where('pagination.current_page', 3)
+                ->has('intakes', 10)
             );
 
         $filteredIds = array_merge(
             array_column($filteredPage1->viewData('page')['props']['intakes'], 'id'),
             array_column($filteredPage2->viewData('page')['props']['intakes'], 'id'),
+            array_column($filteredPage3->viewData('page')['props']['intakes'], 'id'),
         );
         $this->assertCount(30, $filteredIds);
         $this->assertCount(30, array_unique($filteredIds));
+    }
+
+    public function test_older_customer_draft_submitted_later_appears_first_in_admin_queue_and_notifies_admins(): void
+    {
+        Notification::fake();
+
+        $superAdmin = User::factory()->superAdmin()->create();
+        $admin = User::factory()->admin()->create();
+        $inactiveAdmin = User::factory()->admin()->inactive()->create();
+        $gudang = User::factory()->gudang()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Kirim Terakhir', 'nota_code' => 'RSKT', 'is_active' => true]);
+        $customerUser = User::factory()->customer($rs->id)->create();
+        $ayam = Ingredient::factory()->create(['name' => 'Ayam Dada', 'unit' => 'kg', 'is_active' => true]);
+        $this->publishTestPrices([$ayam->id => 42000]);
+
+        $this->travelTo(now()->subHours(5));
+        $draft = OrderIntake::query()->create([
+            'customer_id' => $rs->id,
+            'uploaded_by' => $customerUser->id,
+            'source_type' => 'text',
+            'external_po_number' => 'PO-DRAFT-LAMA',
+            'file_hash' => hash('sha256', 'draft-lama'),
+            'delivery_date' => now()->addDay()->toDateString(),
+            'status' => 'customer_draft',
+            'parsed_payload' => [
+                'po_number' => 'PO-010127-RSKT',
+                'items' => [['raw_name' => 'Ayam Dada', 'quantity' => 5, 'unit' => 'kg']],
+            ],
+        ]);
+
+        $this->travelTo(now()->addHours(3));
+        for ($i = 1; $i <= 12; $i++) {
+            $submittedAt = now()->subMinutes(12 - $i);
+            OrderIntake::query()->create([
+                'customer_id' => $rs->id,
+                'uploaded_by' => $admin->id,
+                'source_type' => 'text',
+                'external_po_number' => sprintf('PO-BARU-%02d', $i),
+                'file_hash' => hash('sha256', 'po-baru-'.$i),
+                'delivery_date' => now()->addDay()->toDateString(),
+                'status' => 'needs_review',
+                'submitted_at' => $submittedAt,
+                'parsed_payload' => ['items' => [['raw_name' => 'Ayam Dada', 'quantity' => 1, 'unit' => 'kg']]],
+            ]);
+        }
+
+        $this->travelTo(now()->addHours(2));
+        $deliveryDate = today()->addDay()->toDateString();
+        $this->actingAs($customerUser)
+            ->post(route('portal.intakes.submit', $draft), [
+                'delivery_date' => $deliveryDate,
+                'items' => [[
+                    'raw_name' => 'Ayam Dada',
+                    'ingredient_id' => $ayam->id,
+                    'unit' => 'kg',
+                    'quantity' => 5,
+                ]],
+            ])
+            ->assertRedirect(route('portal.intakes.review', $draft))
+            ->assertSessionHas('success');
+
+        $draft->refresh();
+        $this->assertNotNull($draft->submitted_at);
+        $this->assertSame('needs_review', $draft->status);
+
+        $this->actingAs($admin)
+            ->get(route('order-intakes.index', ['status' => 'needs_review']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $inertia) => $inertia
+                ->component('OrderIntakes/Index')
+                ->where('pagination.per_page', 10)
+                ->where('pagination.total', 13)
+                ->where('intakes.0.id', $draft->id)
+                ->where('intakes.0.external_po_number', 'PO-DRAFT-LAMA')
+            );
+
+        $expectedPath = route('order-intakes.review', $draft->id, false);
+        foreach ([$superAdmin, $admin] as $recipient) {
+            Notification::assertSentTo(
+                $recipient,
+                WorkflowHandoffNotification::class,
+                static fn (WorkflowHandoffNotification $notification): bool => ($notification->payload['url'] ?? null) === $expectedPath
+                    && str_contains((string) ($notification->payload['title'] ?? ''), 'Pesanan (PO) Masuk baru dari RS Kirim Terakhir')
+                    && str_contains((string) ($notification->payload['message'] ?? ''), 'PO-DRAFT-LAMA')
+                    && str_contains((string) ($notification->payload['message'] ?? ''), '1 baris')
+            );
+        }
+
+        Notification::assertNotSentTo($inactiveAdmin, WorkflowHandoffNotification::class);
+        Notification::assertNotSentTo($gudang, WorkflowHandoffNotification::class);
+        Notification::assertNotSentTo($customerUser, WorkflowHandoffNotification::class);
     }
 
     public function test_ambiguous_sawi_requires_manual_selection_and_supports_clarification_without_ai_auto_approval(): void
@@ -613,15 +715,15 @@ class OrderIntakeFlowTest extends TestCase
             'sort' => 'delivery_date',
             'dir' => 'asc',
             'page' => 2,
-            'view' => 'all',
         ];
         $expectedBack = route('order-intakes.index', $query, false);
 
-        // 1. Query valid dipropagasikan, parameter asing / URL eksternal dibuang
+        // 1. Query valid dipropagasikan, parameter asing / view lama / URL eksternal dibuang
         $this->actingAs($admin)
             ->get(route('order-intakes.review', [
                 'orderIntake' => $targetIntake,
                 ...$query,
+                'view' => 'all',
                 'return' => 'https://evil.example/phish',
                 'next' => '//evil.example/phish',
                 'foo' => 'bar',
@@ -744,19 +846,17 @@ class OrderIntakeFlowTest extends TestCase
                 ->component('OrderIntakes/Index')
                 ->where('filters.status', 'needs_review')
                 ->where('filters.overdue', true)
-                ->where('filters.view', 'all')
                 ->where('filters.sort', 'delivery_date')
                 ->where('filters.dir', 'asc')
                 ->where('pagination.total', 26)
-                ->where('pagination.per_page', 25)
-                ->where('pagination.last_page', 2)
-                ->has('intakes', 25)
+                ->where('pagination.per_page', 10)
+                ->where('pagination.last_page', 3)
+                ->has('intakes', 10)
                 ->where('intakes.0.id', $oldestOverdue->id)
             );
 
         $nextUrl = (string) $page1->viewData('page')['props']['pagination']['next_page_url'];
         $this->assertStringContainsString('overdue=1', $nextUrl);
-        $this->assertStringContainsString('view=all', $nextUrl);
         $this->assertStringContainsString('status=needs_review', $nextUrl);
 
         $page2 = $this->actingAs($admin)
@@ -764,21 +864,29 @@ class OrderIntakeFlowTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('filters.overdue', true)
-                ->where('filters.view', 'all')
                 ->where('pagination.current_page', 2)
-                ->has('intakes', 1)
+                ->has('intakes', 10)
+            );
+
+        $page3 = $this->actingAs($admin)
+            ->get((string) $page2->viewData('page')['props']['pagination']['next_page_url'])
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('filters.overdue', true)
+                ->where('pagination.current_page', 3)
+                ->has('intakes', 6)
             );
 
         $seenIds = array_merge(
             array_column($page1->viewData('page')['props']['intakes'], 'id'),
             array_column($page2->viewData('page')['props']['intakes'], 'id'),
+            array_column($page3->viewData('page')['props']['intakes'], 'id'),
         );
         $this->assertEqualsCanonicalizing($overdueIds, $seenIds);
 
         $expectedBack = route('order-intakes.index', [
             'status' => 'needs_review',
             'overdue' => 1,
-            'view' => 'all',
         ], false);
         $this->actingAs($admin)
             ->get(route('order-intakes.review', [

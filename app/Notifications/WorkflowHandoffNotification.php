@@ -8,7 +8,7 @@ class WorkflowHandoffNotification extends Notification
 {
     /**
      * @param  array{
-     *     kind: 'po_sent_to_warehouse'|'packing_completed',
+     *     kind: 'po_sent_to_warehouse'|'packing_completed'|'customer_po_submitted',
      *     title: string,
      *     message: string,
      *     url: string,
