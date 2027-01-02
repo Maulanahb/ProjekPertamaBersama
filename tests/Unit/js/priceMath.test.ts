@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+    caretIndexForSignificantCount,
     computeEstimatedMarginPct,
     computeMovingAverage7d,
+    countSignificantInputChars,
+    formatRupiahInputLive,
+    normalizeRupiahInputValue,
     parseIndonesianPrice,
     suggestPriceFromMargin,
     validateReferenceRange,
@@ -115,4 +119,73 @@ test('validateReferenceRange allows 366 inclusive days and rejects 367 days', ()
     assert.equal(tooLong.startError, null);
     assert.equal(tooLong.endError, null);
     assert.ok(tooLong.rangeError && tooLong.rangeError.includes('366 hari'));
+});
+
+test('formatRupiahInputLive and normalizeRupiahInputValue handle integers, server decimals, pastes, and empty vs zero', () => {
+    const cases: Array<[string, string, string]> = [
+        ['90000', '90.000', '90000'],
+        ['1250000', '1.250.000', '1250000'],
+        ['90000.00', '90.000', '90000'],
+        ['90000.5', '90.000,5', '90000.5'],
+        ['90.000,5', '90.000,5', '90000.5'],
+        ['90000,', '90.000,', '90000'],
+        ['90000,567', '90.000,56', '90000.56'],
+        ['Rp 42.500,00', '42.500', '42500'],
+        ['', '', ''],
+        ['0', '0', '0'],
+        ['00090000', '90.000', '90000'],
+        ['90.000,50', '90.000,50', '90000.5'],
+        ['0,5', '0,5', '0.5'],
+        [',5', '0,5', '0.5'],
+    ];
+
+    for (const [input, expectedDisplay, expectedNormalized] of cases) {
+        assert.equal(
+            formatRupiahInputLive(input),
+            expectedDisplay,
+            `formatRupiahInputLive(${JSON.stringify(input)})`,
+        );
+        assert.equal(
+            normalizeRupiahInputValue(input),
+            expectedNormalized,
+            `normalizeRupiahInputValue(${JSON.stringify(input)})`,
+        );
+        assert.equal(
+            normalizeRupiahInputValue(expectedDisplay),
+            expectedNormalized,
+            `normalizeRupiahInputValue(${JSON.stringify(expectedDisplay)})`,
+        );
+    }
+
+    assert.equal(formatRupiahInputLive('90000,0', { preserveDecimalZeros: true }), '90.000,0');
+    assert.equal(formatRupiahInputLive('90000,00', { preserveDecimalZeros: true }), '90.000,00');
+    assert.equal(normalizeRupiahInputValue('90.000,00'), '90000');
+});
+
+test('countSignificantInputChars and caretIndexForSignificantCount preserve caret across thousand separators', () => {
+    const endTyped = '90000';
+    const endFormatted = formatRupiahInputLive(endTyped);
+    assert.equal(endFormatted, '90.000');
+    const endCount = countSignificantInputChars(endTyped, endTyped.length);
+    assert.equal(endCount, 5);
+    assert.equal(caretIndexForSignificantCount(endFormatted, endCount), endFormatted.length);
+
+    // Insert '1' after '9' in "90.000" -> "910.000", caret stays right after '1'
+    const midEdited = '910.000';
+    const midFormatted = formatRupiahInputLive(midEdited);
+    assert.equal(midFormatted, '910.000');
+    const midCount = countSignificantInputChars(midEdited, 2);
+    assert.equal(midCount, 2);
+    assert.equal(caretIndexForSignificantCount(midFormatted, midCount), 2);
+
+    // Insert '1' after '9' in "90.000" where separator moves -> "910.000" vs "9.100.000"
+    const shifted = '91.00.000';
+    const shiftedFormatted = formatRupiahInputLive(shifted);
+    assert.equal(shiftedFormatted, '9.100.000');
+    // Caret was right after '1' (index 2 in "91.00.000") -> count 2 -> index 3 in "9.100.000" (after "9.1")
+    const shiftedCount = countSignificantInputChars(shifted, 2);
+    assert.equal(caretIndexForSignificantCount(shiftedFormatted, shiftedCount), 3);
+
+    assert.equal(caretIndexForSignificantCount('90.000', 0), 0);
+    assert.equal(caretIndexForSignificantCount('90.000', 99), 6);
 });

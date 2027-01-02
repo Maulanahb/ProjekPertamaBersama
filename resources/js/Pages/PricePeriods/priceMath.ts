@@ -280,3 +280,125 @@ export function parseIndonesianPrice(raw: string): { value: number | null; error
 
     return { value: Number(value.toFixed(2)), error: null };
 }
+
+export interface FormatRupiahInputOptions {
+    preserveDecimalZeros?: boolean;
+}
+
+function parseRupiahInputParts(raw: string): {
+    intDigits: string;
+    decDigits: string;
+    hasDecimalSeparator: boolean;
+} | null {
+    const cleaned = raw
+        .trim()
+        .replace(/^rp\.?\s*/i, '')
+        .replace(/[^\d.,]/g, '');
+    if (!cleaned || !/\d/.test(cleaned)) {
+        return null;
+    }
+
+    let rawInt = '';
+    let rawDec = '';
+    let hasDecimalSeparator = false;
+
+    if (cleaned.includes(',')) {
+        hasDecimalSeparator = true;
+        const commaIndex = cleaned.indexOf(',');
+        rawInt = cleaned.slice(0, commaIndex).replace(/\D/g, '');
+        rawDec = cleaned.slice(commaIndex + 1).replace(/\D/g, '').slice(0, 2);
+    } else if (cleaned.includes('.')) {
+        const isThousands = /^[1-9]\d{0,2}(?:\.\d{3})+$/.test(cleaned);
+        const isDotDecimal = !isThousands && /^\d+\.\d{1,2}$/.test(cleaned);
+        if (isDotDecimal) {
+            hasDecimalSeparator = true;
+            const dotIndex = cleaned.indexOf('.');
+            rawInt = cleaned.slice(0, dotIndex).replace(/\D/g, '');
+            rawDec = cleaned.slice(dotIndex + 1).replace(/\D/g, '').slice(0, 2);
+        } else {
+            rawInt = cleaned.replace(/\D/g, '');
+        }
+    } else {
+        rawInt = cleaned.replace(/\D/g, '');
+    }
+
+    const intDigits = rawInt.replace(/^0+(?=\d)/, '') || '0';
+    return { intDigits, decDigits: rawDec, hasDecimalSeparator };
+}
+
+/**
+ * Format ketikan atau nilai numerik harga menjadi tampilan Rupiah Indonesia dengan titik ribuan.
+ * Nol desimal penuh (mis. ".00" atau ",00") dipangkas kecuali preserveDecimalZeros aktif.
+ */
+export function formatRupiahInputLive(
+    raw: string,
+    options?: FormatRupiahInputOptions,
+): string {
+    const parts = parseRupiahInputParts(raw);
+    if (!parts) {
+        return '';
+    }
+
+    const grouped = parts.intDigits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    if (!parts.hasDecimalSeparator) {
+        return grouped;
+    }
+
+    if (parts.decDigits === '') {
+        return `${grouped},`;
+    }
+
+    if (!options?.preserveDecimalZeros && /^0+$/.test(parts.decDigits)) {
+        return grouped;
+    }
+
+    return `${grouped},${parts.decDigits}`;
+}
+
+/**
+ * Normalisasi tampilan harga berformat Indonesia menjadi string numerik bersih untuk payload Laravel.
+ */
+export function normalizeRupiahInputValue(displayOrRaw: string): string {
+    const parts = parseRupiahInputParts(displayOrRaw);
+    if (!parts) {
+        return '';
+    }
+
+    const trimmedDec = parts.decDigits.replace(/0+$/, '');
+    return trimmedDec ? `${parts.intDigits}.${trimmedDec}` : parts.intDigits;
+}
+
+/**
+ * Hitung karakter signifikan (digit dan koma desimal) sebelum endIndex untuk menjaga posisi kursor.
+ */
+export function countSignificantInputChars(text: string, endIndex: number): number {
+    const slice = text.slice(0, Math.max(0, endIndex));
+    let count = 0;
+    for (const ch of slice) {
+        if ((ch >= '0' && ch <= '9') || ch === ',') {
+            count += 1;
+        }
+    }
+    return count;
+}
+
+/**
+ * Cari indeks kursor pada string terformat setelah targetCount karakter signifikan.
+ */
+export function caretIndexForSignificantCount(formatted: string, targetCount: number): number {
+    if (targetCount <= 0) {
+        return 0;
+    }
+
+    let seen = 0;
+    for (let i = 0; i < formatted.length; i++) {
+        const ch = formatted[i];
+        if ((ch >= '0' && ch <= '9') || ch === ',') {
+            seen += 1;
+            if (seen === targetCount) {
+                return i + 1;
+            }
+        }
+    }
+    return formatted.length;
+}
