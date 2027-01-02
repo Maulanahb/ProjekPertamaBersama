@@ -21,22 +21,30 @@ const PURCHASE_TABS: ReadonlyArray<{ id: PurchasePriceTab; label: string }> = [
 
 export default function Index({
     catalog,
-    isOwner,
     today,
     initialTab = 'item',
     initialIngredientId = null,
+    isOwner,
     geminiEnabled = false,
 }: {
     catalog: CatalogItem[];
-    isOwner?: boolean;
     today?: string;
     initialTab?: PurchasePriceTab;
     initialIngredientId?: number | null;
+    isOwner?: boolean;
     geminiEnabled?: boolean;
 }) {
     const { props: pageProps, url: pageUrl } = usePage();
-    const { auth } = pageProps;
-    const todayIso = useMemo(() => getTodayJakartaIso(today), [today]);
+    const { app, auth } = pageProps;
+    const todayIso = useMemo(() => {
+        if (today && /^\d{4}-\d{2}-\d{2}$/.test(today)) {
+            return today;
+        }
+        if (app.operationalDateIso && /^\d{4}-\d{2}-\d{2}$/.test(app.operationalDateIso)) {
+            return app.operationalDateIso;
+        }
+        return getTodayJakartaIso();
+    }, [today, app.operationalDateIso]);
     const hasExplicitIngredientQuery = useMemo(() => {
         const qIndex = pageUrl.indexOf('?');
         if (qIndex === -1) return false;
@@ -142,7 +150,6 @@ export default function Index({
             </ErpLayout>
         );
     }
-
     return (
         <ErpLayout title="Harga Beli">
             <section className="space-y-4 text-ink">
@@ -272,7 +279,6 @@ export default function Index({
 
                 <div
                     role="tabpanel"
-                    id="panel-purchase-daily"
                     aria-labelledby="tab-purchase-daily"
                     hidden={activeTab !== 'daily'}
                 >

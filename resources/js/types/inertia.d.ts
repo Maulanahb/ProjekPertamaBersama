@@ -22,6 +22,10 @@ export interface AppMetadata {
     timezone: string;
     operationalDate: string;
     operationalDateShort: string;
+    operationalDateIso?: string;
+    operationalPeriod?: string;
+    operationalPeriodLabel?: string;
+    operationalPeriodFull?: string;
     dashboardRoute: string | null;
     logoUrl: string | null;
 }
@@ -30,15 +34,18 @@ export interface NavigationItem {
     label: string;
     icon: string;
     routeName: string | null;
+    badgeKey?: string | null;
     href: string | null;
     active: boolean;
     available: boolean;
     isInertia: boolean;
+    dividerBefore?: boolean;
 }
 
 export interface NavigationGroup {
     title: string;
     isDropdown: boolean;
+    defaultOpen: boolean;
     active: boolean;
     items: NavigationItem[];
 }
@@ -56,11 +63,38 @@ export interface FlashMessages {
     status: string | null;
 }
 
+export interface AdminFlowCounts {
+    po_masuk: number;
+    belanja: number;
+    pembelian_vendor?: number;
+    penerimaan?: number;
+    timbang: number;
+    nota: number;
+    invoice: number;
+}
+
+export interface NotificationItem {
+    id: string;
+    kind: string;
+    title: string;
+    message: string;
+    url: string;
+    read: boolean;
+    createdAt: string;
+}
+
+export interface NotificationsProp {
+    unreadCount: number;
+    items: NotificationItem[];
+}
+
 export interface FoodFlowSharedProps {
     auth: AuthProp;
     app: AppMetadata;
     navigation: NavigationProp;
+    adminFlowCounts?: AdminFlowCounts | null;
     navBadges?: Record<string, number>;
+    notifications?: NotificationsProp;
     flash: FlashMessages;
     migratedRoutes: string[];
     errors: Record<string, string>;

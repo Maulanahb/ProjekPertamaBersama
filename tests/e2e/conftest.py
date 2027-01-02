@@ -7,8 +7,8 @@ from playwright.sync_api import BrowserType, Page, expect
 expect.set_options(timeout=15000)
 
 ACCOUNTS = {
-    "super_admin": ("admin@ptmas.test", "/admin/dashboard"),
-    "admin": ("operasional@ptmas.test", "/admin/dashboard"),
+    "admin": ("admin@ptmas.test", "/admin/dashboard"),
+    "operasional": ("operasional@ptmas.test", "/admin/dashboard"),
     "gudang": ("gudang@ptmas.test", "/gudang/dashboard"),
     "customer": (os.getenv("E2E_CUSTOMER_EMAIL", "customer@rsmalang.test"), "/portal/dashboard"),
 }
@@ -50,13 +50,41 @@ def submit_login(page: Page):
     return submit
 
 
+@pytest.fixture(scope="session")
+def _role_session_cookies(browser, base_url: str, browser_context_args: dict):
+    """Cache sesi login per role agar tes E2E tidak memicu throttle login 5/menit."""
+    cache: dict[str, list[dict]] = {}
+
+    def get_cookies(role: str) -> list[dict]:
+        if role not in cache:
+            email, path = ACCOUNTS[role]
+            context = browser.new_context(**{**browser_context_args, "base_url": base_url})
+            try:
+                page = context.new_page()
+                page.goto("/login")
+                page.get_by_label("Email atau ID Pengguna", exact=True).fill(email)
+                page.get_by_label("Kata Sandi", exact=True).fill(os.getenv("E2E_PASSWORD", "password123"))
+                page.get_by_role("button", name="Masuk ke Sistem", exact=True).click()
+                expect(page).to_have_url(base_url.rstrip("/") + path, timeout=45000)
+                cache[role] = context.cookies()
+            finally:
+                context.close()
+        return cache[role]
+
+    return get_cookies
+
+
 @pytest.fixture
-def login_as(page: Page, base_url: str, submit_login):
-    def login(role: str) -> str:
+def login_as(page: Page, base_url: str, submit_login, _role_session_cookies):
+    def login(role: str, *, fresh: bool = False) -> str:
         email, path = ACCOUNTS[role]
-        submit_login(email, os.getenv("E2E_PASSWORD", "password123"))
         dashboard = base_url.rstrip("/") + path
-        expect(page).to_have_url(dashboard)
+        if fresh:
+            submit_login(email, os.getenv("E2E_PASSWORD", "password123"))
+        else:
+            page.context.add_cookies(_role_session_cookies(role))
+            page.goto(dashboard)
+        expect(page).to_have_url(dashboard, timeout=45000)
         return dashboard
 
     return login

@@ -2,9 +2,8 @@ import { Form, router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import FlashAlert from '@/Components/Feedback/FlashAlert';
 import { FormField, TextInput } from '@/Components/Forms/FormInputs';
-import AccountCustomerTabs from '@/Components/Navigation/AccountCustomerTabs';
+import AccountTabs from '@/Components/Navigation/AccountTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Pagination from '@/Components/Tables/Pagination';
 import RowActionButton from '@/Components/Tables/RowActionButton';
@@ -168,15 +167,14 @@ export default function Index(props: UsersIndexProps) {
 
     return (
         <ErpLayout title={title}>
-            <AccountCustomerTabs active="users" />
-            <PageHeader eyebrow="Akun & Rumah Sakit" title={title} subtitle="Kelola akun dan peran pengguna sistem."
+            <PageHeader eyebrow="Kelola Akun" title={title} subtitle="Kelola akun dan peran pengguna sistem."
                 actions={auth.permissions['admin.users.manage'] && (
                     <Button href={route('admin.users.create')} routeName="admin.users.create">
                         <Icon name="plus" className="h-4 w-4" /> Tambah Pengguna Baru
                     </Button>
                 )} />
             <div className="space-y-6">
-                <FlashAlert />
+                <AccountTabs current="admin.users.index" />
                 <GeneratedPassword {...props} />
                 <ErrorSummary errors={errors} />
                 <Card>
@@ -242,7 +240,7 @@ export default function Index(props: UsersIndexProps) {
                             </nav>
                         </div>
                         {resetFilter && <div className="xl:col-span-3">{resetFilter}</div>}
-                        <button type="submit" className="sr-only">Cari</button>
+                        <button type="submit" tabIndex={-1} className="sr-only">Cari</button>
                     </Form>
                 </Card>
                 <Card padding={false} className="overflow-hidden">

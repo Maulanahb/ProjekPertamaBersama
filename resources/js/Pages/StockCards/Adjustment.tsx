@@ -1,8 +1,7 @@
 import { useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import FlashAlert from '@/Components/Feedback/FlashAlert';
-import { DateInput, FormField, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
+import { DateInput, FormField, RequiredFieldsLegend, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
@@ -34,18 +33,9 @@ export default function Adjustment({ ingredients, selectedIngredientId, today }:
         dirty: isDirty,
         restore: (saved) => {
             setData({
-                ingredient_id:
-                    typeof saved.ingredient_id === 'string'
-                        ? saved.ingredient_id
-                        : String(selectedIngredientId ?? ''),
-                physical_count:
-                    typeof saved.physical_count === 'string'
-                        ? saved.physical_count
-                        : '',
-                adjustment_date:
-                    typeof saved.adjustment_date === 'string'
-                        ? saved.adjustment_date
-                        : today,
+                ingredient_id: typeof saved.ingredient_id === 'string' ? saved.ingredient_id : '',
+                physical_count: typeof saved.physical_count === 'string' ? saved.physical_count : '',
+                adjustment_date: typeof saved.adjustment_date === 'string' ? saved.adjustment_date : today,
                 notes: typeof saved.notes === 'string' ? saved.notes : '',
             });
         },
@@ -88,9 +78,8 @@ export default function Adjustment({ ingredients, selectedIngredientId, today }:
                 }
             />
             <div className="mx-auto max-w-4xl space-y-5">
-                <FlashAlert />
-                {notice}
                 <ErrorSummary errors={errors} />
+                {notice}
                 <Card>
                     <div className="mb-6 flex items-start gap-3 rounded-input bg-info-bg p-4 text-small text-info-text">
                         <Icon name="info" className="h-5 w-5 shrink-0" />
@@ -100,6 +89,7 @@ export default function Adjustment({ ingredients, selectedIngredientId, today }:
                         </p>
                     </div>
                     <form onSubmit={submit} className="space-y-6">
+                        <RequiredFieldsLegend />
                         <FormField
                             htmlFor="ingredient_id"
                             label="Pilih Bahan Baku"
@@ -108,6 +98,7 @@ export default function Adjustment({ ingredients, selectedIngredientId, today }:
                         >
                             <Combobox
                                 id="ingredient_id"
+                                required
                                 value={data.ingredient_id}
                                 onValueChange={(value) => setData('ingredient_id', value)}
                                 placeholder="Belum ada bahan baku aktif"

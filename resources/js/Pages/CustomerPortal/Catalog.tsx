@@ -106,7 +106,7 @@ export default function CustomerPortalCatalog({ customerName, period, priceSourc
                                     <p className="font-semibold text-ink">{item.name}</p>
                                     <p className="mt-0.5 text-muted">{`${item.category} · ${item.unit}`}</p>
                                 </div>
-                                <p className="shrink-0 text-sm font-semibold text-primary-dark tabular-nums">
+                                <p className="shrink-0 text-sm font-semibold text-mas-green-dark tabular-nums">
                                     {formatRupiah(item.contract_price)}
                                 </p>
                             </div>
@@ -138,7 +138,7 @@ export default function CustomerPortalCatalog({ customerName, period, priceSourc
                                         <td className="px-4 py-3 font-semibold text-ink">{item.name}</td>
                                         <td className="px-4 py-3 text-xs text-muted">{item.category}</td>
                                         <td className="px-4 py-3 text-xs text-ink">{item.unit}</td>
-                                        <td className="px-4 py-3 text-right font-semibold text-primary-dark tabular-nums">
+                                        <td className="px-4 py-3 text-right font-semibold text-mas-green-dark tabular-nums">
                                             {formatRupiah(item.contract_price)}
                                         </td>
                                     </tr>

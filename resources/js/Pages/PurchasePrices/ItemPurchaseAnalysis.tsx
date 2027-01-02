@@ -391,7 +391,7 @@ export default function ItemPurchaseAnalysis({
                             boxWidth: 8,
                             boxHeight: 8,
                             padding: 14,
-                            color: '#526074',
+                            color: '#5B666E',
                         },
                     },
                     tooltip: {
@@ -581,7 +581,7 @@ export default function ItemPurchaseAnalysis({
                                     type="button"
                                     aria-pressed={preset === key}
                                     onClick={() => handlePreset(key)}
-                                    className={`inline-flex min-h-8 items-center rounded-full px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                    className={`inline-flex min-h-8 items-center rounded-full px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary ${
                                         preset === key
                                             ? 'bg-primary text-white'
                                             : 'border border-outline bg-white text-ink hover:bg-surface-low'
@@ -674,7 +674,7 @@ export default function ItemPurchaseAnalysis({
                     <button
                         type="button"
                         onClick={() => setStatusBanner('')}
-                        className="font-semibold underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        className="font-semibold underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
                     >
                         Tutup
                     </button>

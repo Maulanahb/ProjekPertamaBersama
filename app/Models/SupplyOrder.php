@@ -13,6 +13,10 @@ class SupplyOrder extends Model
 {
     use SoftDeletes;
 
+    protected $hidden = [
+        'packing_draft',
+    ];
+
     protected $fillable = [
         'order_number',
         'nota_number',
@@ -29,6 +33,7 @@ class SupplyOrder extends Model
         'total_cost_amount',
         'notes',
         'billing_dispute_reason',
+        'packing_draft',
         'created_by',
         'confirmed_by',
         'confirmed_at',
@@ -43,6 +48,7 @@ class SupplyOrder extends Model
             'delivery_date' => 'date',
             'total_sell_amount' => 'decimal:2',
             'total_cost_amount' => 'decimal:2',
+            'packing_draft' => 'array',
             'confirmed_at' => 'datetime',
             'delivered_at' => 'datetime',
         ];
@@ -77,6 +83,9 @@ class SupplyOrder extends Model
             $mmyy = ($date ?? now())->format('my');
             $baseSuffix = "{$mmyy}-{$notaCode}";
 
+            $sanitizedCategory = self::sanitizeNotaCategory($notaCategory);
+            $fullSuffix = $sanitizedCategory !== '' ? "{$baseSuffix}-{$sanitizedCategory}" : $baseSuffix;
+
             $existing = self::withTrashed()
                 ->where('nota_number', 'like', "%{$baseSuffix}%")
                 ->pluck('nota_number');
@@ -90,15 +99,13 @@ class SupplyOrder extends Model
             }
 
             $next = $maxSeq + 1;
-            $candidate = sprintf('%02d%s', $next, $baseSuffix);
+            $candidate = sprintf('%02d%s', $next, $fullSuffix);
             while (self::withTrashed()->where('nota_number', $candidate)->exists()) {
                 $next++;
-                $candidate = sprintf('%02d%s', $next, $baseSuffix);
+                $candidate = sprintf('%02d%s', $next, $fullSuffix);
             }
 
-            return $notaCategory && in_array($notaCategory, $customer->nota_categories ?? [], true)
-                ? $candidate.'-'.$notaCategory
-                : $candidate;
+            return $candidate;
         }
 
         $prefix = 'NT-'.now()->format('Ymd').'-';
@@ -119,6 +126,23 @@ class SupplyOrder extends Model
         }
 
         return $candidate;
+    }
+
+    private static function sanitizeNotaCategory(?string $notaCategory): string
+    {
+        $clean = trim((string) ($notaCategory ?? ''));
+        if ($clean === '') {
+            return '';
+        }
+
+        $clean = (string) preg_replace('/[^A-Za-z0-9]+/', '-', $clean);
+        $clean = trim((string) preg_replace('/-+/', '-', $clean), '-');
+
+        if (strlen($clean) > 40) {
+            $clean = rtrim(substr($clean, 0, 40), '-');
+        }
+
+        return $clean;
     }
 
     public function recalculateTotals(): void

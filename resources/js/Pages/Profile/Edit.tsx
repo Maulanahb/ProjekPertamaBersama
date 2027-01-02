@@ -1,5 +1,4 @@
 import AppLink from '@/Components/Navigation/AppLink';
-import Icon from '@/Components/Ui/Icon';
 import ErpLayout from '@/Layouts/ErpLayout';
 import DeleteUserForm from '@/Pages/Profile/Partials/DeleteUserForm';
 import TwoFactorForm from '@/Pages/Profile/Partials/TwoFactorForm';
@@ -25,8 +24,8 @@ export default function Edit({
                             sistem PT MAS Supply.
                         </p>
                     </div>
-                    <div className="inline-flex items-center gap-2 self-start rounded-lg border border-blue-200/70 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 sm:self-auto">
-                        <span className="h-2 w-2 rounded-full bg-blue-600" />
+                    <div className="inline-flex items-center gap-2 self-start rounded-lg border border-border-subtle/70 bg-mas-green-soft/60 px-3 py-1.5 text-xs font-semibold text-mas-green sm:self-auto">
+                        <span className="h-2 w-2 rounded-full bg-mas-red" />
                         <span>Peran: {profileUser.roleLabel}</span>
                     </div>
                 </div>
@@ -57,41 +56,27 @@ export default function Edit({
                     </div>
                 )}
 
-                {/* Proteksi Database: Hanya Admin yang dapat menghapus akun */}
-                {profileUser.canDeleteAccount ? (
+                {profileUser.canViewUsers && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-white p-6 shadow-card">
+                        {!profileUser.canDeleteAccount && (
+                            <p className="text-sm text-muted">
+                                Akun ini tidak dapat dihapus selama Anda satu-satunya Super Admin aktif.
+                            </p>
+                        )}
+                        <AppLink
+                            href={route('admin.users.index')}
+                            routeName="admin.users.index"
+                            className="inline-flex min-h-[44px] items-center font-semibold text-primary hover:underline"
+                        >
+                            Kelola Staf
+                        </AppLink>
+                    </div>
+                )}
+
+                {profileUser.canDeleteAccount && (
                     <div className="rounded-xl border border-line bg-white p-6 shadow-card">
                         <div className="max-w-xl">
                             <DeleteUserForm />
-                        </div>
-                    </div>
-                ) : (
-                    <div className="flex items-start gap-3 rounded-xl border border-line/80 bg-slate-50 p-4 text-xs text-muted">
-                        <Icon
-                            name="info"
-                            className="mt-0.5 h-5 w-5 shrink-0 text-slate-400"
-                        />
-                        <div>
-                            <span className="font-bold text-slate-700">
-                                Keamanan Integritas Database:
-                            </span>{' '}
-                            Penonaktifan atau penghapusan akun staf operasional
-                            hanya dapat dilakukan oleh Administrator melalui
-                            menu{' '}
-                            {profileUser.canViewUsers ? (
-                                <AppLink
-                                    href={route('admin.users.index')}
-                                    routeName="admin.users.index"
-                                    className="font-semibold text-primary hover:underline"
-                                >
-                                    Kelola Staf
-                                </AppLink>
-                            ) : (
-                                <span className="font-semibold text-slate-700">
-                                    Kelola Staf
-                                </span>
-                            )}{' '}
-                            guna menjaga keutuhan riwayat transaksi pesanan RS,
-                            nota pengiriman, invoice, dan mutasi kartu stok.
                         </div>
                     </div>
                 )}

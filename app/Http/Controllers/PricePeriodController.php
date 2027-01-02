@@ -35,18 +35,9 @@ class PricePeriodController extends Controller
 {
     public const MAX_REFERENCE_RANGE_DAYS = 366;
 
-    private function isOwner(?User $user): bool
-    {
-        if (! $user instanceof User) {
-            return false;
-        }
-
-        return method_exists($user, 'isSuperAdmin') ? $user->isSuperAdmin() : $user->isAdmin();
-    }
-
     public function index(Request $request): RedirectResponse|\Inertia\Response
     {
-        $isOwner = $this->isOwner($request->user());
+        $isOwner = $request->user()->isSuperAdmin();
         if ($isOwner && $request->query('tab') === 'daily') {
             return redirect()->route('admin.purchase-prices.index', ['tab' => 'daily']);
         }
@@ -122,7 +113,7 @@ class PricePeriodController extends Controller
 
         return Inertia::render('PurchasePrices/Index', [
             'catalog' => $catalog,
-            'isOwner' => $this->isOwner($request->user()),
+            'isOwner' => $request->user()->isSuperAdmin(),
             'today' => now((string) config('app.timezone', 'Asia/Jakarta'))->toDateString(),
             'initialTab' => $initialTab,
             'initialIngredientId' => $initialIngredientId,
@@ -1061,7 +1052,7 @@ class PricePeriodController extends Controller
 
     public function save(Request $request): RedirectResponse
     {
-        $isOwner = $this->isOwner($request->user());
+        $isOwner = $request->user()->isSuperAdmin();
         $rules = [
             'id' => 'nullable|integer',
             'customer_id' => 'nullable|integer|exists:customers,id',

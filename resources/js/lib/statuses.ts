@@ -35,7 +35,7 @@ export const SOURCE_TYPE_LABELS: Record<string, string> = {
     excel: 'Excel',
     csv: 'CSV',
     portal: 'Portal RS',
-    api: 'API SIMRS',
+    api: 'API Eksternal',
     manual: 'Input Manual',
 };
 

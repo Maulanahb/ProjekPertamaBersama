@@ -58,32 +58,20 @@ class ReceiptAllocationTest extends TestCase
         $this->actingAs(User::factory()->gudang()->create())->get(route('material-receipts.show', $receipt))->assertInertia(fn ($p) => $p->where('purchaseReview', null));
     }
 
-    public function test_receipt_extraction_is_admin_only_and_never_writes_stock(): void
+    public function test_receipt_extraction_is_available_to_internal_staff_and_never_writes_stock(): void
     {
         config(['services.gemini.api_key' => 'test']);
         $file = UploadedFile::fake()->create('nota.pdf', 30, 'application/pdf');
         $url = '/material-receipts/interpret';
-        $this->actingAs(User::factory()->admin()->create())->postJson($url, ['document' => $file])->assertForbidden();
-        $this->actingAs(User::factory()->customer()->create())->postJson($url, ['document' => $file])->assertForbidden();
-        $draft = ['total' => 150000, 'items' => [['name' => 'Beras', 'bought' => 10, 'price' => 15000, 'written' => 150000, 'unit' => 'kg']]];
+        $this->actingAs(User::factory()->customer(Customer::factory()->create()->id)->create())->postJson($url, ['document' => $file])->assertForbidden();
+        $draft = ['items' => [['name' => 'Beras', 'bought' => 10, 'price' => 10000, 'written' => 100000, 'unit' => 'kg']]];
         Http::fakeSequence()
             ->push(['candidates' => [['content' => ['parts' => [['text' => json_encode($draft)]]]]]])
             ->push(['candidates' => [['content' => ['parts' => [['text' => json_encode($draft)]]]]]])
             ->push([], 503);
-        $this->actingAs(User::factory()->superAdmin()->create())->postJson($url, ['document' => $file])
-            ->assertOk()
-            ->assertJsonPath('total', 150000)
-            ->assertJsonPath('items.0.price', 15000);
-
-        $gudangRes = $this->actingAs(User::factory()->gudang()->create())->postJson($url, ['document' => $file])
-            ->assertOk()
-            ->assertJsonPath('items.0.name', 'Beras')
-            ->assertJsonPath('items.0.bought', 10);
-        $this->assertArrayNotHasKey('total', $gudangRes->json());
-        $this->assertArrayNotHasKey('price', $gudangRes->json('items.0'));
-        $this->assertArrayNotHasKey('written', $gudangRes->json('items.0'));
-
-        $this->actingAs(User::factory()->superAdmin()->create())->postJson($url, ['document' => $file])->assertUnprocessable();
+        $this->actingAs(User::factory()->gudang()->create())->postJson($url, ['document' => $file])->assertOk()->assertJsonPath('items.0.price', 10000)->assertJsonPath('items.0.written', 100000);
+        $this->actingAs(User::factory()->superAdmin()->create())->postJson($url, ['document' => $file])->assertOk()->assertJsonPath('items.0.price', 10000);
+        $this->postJson($url, ['document' => $file])->assertUnprocessable();
         $this->assertDatabaseCount('material_receipts', 0);
     }
 

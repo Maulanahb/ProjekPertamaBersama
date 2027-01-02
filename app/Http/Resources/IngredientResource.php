@@ -19,20 +19,28 @@ class IngredientResource extends JsonResource
     public function toArray(Request $request): array
     {
         $user = $request->user();
-        $canAccessWarehouse = $user?->canAccessWarehouse() ?? false;
-        $canViewBuyPrice = $user?->isSuperAdmin() ?? false;
+        $canAccessWarehouse = (bool) $user?->canAccessWarehouse();
+        $isSuperAdmin = (bool) $user?->isSuperAdmin();
 
-        return [
+        $data = [
             'id' => $this->id,
             'name' => $this->name,
             'category' => $this->category ?? 'Umum',
             'unit' => $this->unit,
-            'current_stock' => $this->when($canAccessWarehouse, fn (): float => (float) $this->current_stock),
-            'minimum_stock' => $this->when($canAccessWarehouse, fn (): float => (float) $this->minimum_stock),
-            'is_low_stock' => $this->when($canAccessWarehouse, fn (): bool => $this->current_stock <= $this->minimum_stock),
-            'price_per_unit' => $this->when($canViewBuyPrice, fn (): ?float => $this->price_per_unit ? (float) $this->price_per_unit : null),
             'notes' => $this->notes,
             'is_active' => (bool) $this->is_active,
         ];
+
+        if ($canAccessWarehouse) {
+            $data['current_stock'] = (float) $this->current_stock;
+            $data['minimum_stock'] = (float) $this->minimum_stock;
+            $data['is_low_stock'] = $this->current_stock <= $this->minimum_stock;
+        }
+
+        if ($isSuperAdmin) {
+            $data['price_per_unit'] = $this->price_per_unit ? (float) $this->price_per_unit : null;
+        }
+
+        return $data;
     }
 }

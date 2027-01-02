@@ -1,4 +1,6 @@
 import PendingIntakes, { type PortalIntakeRow } from './PendingIntakes';
+import ActionQueueCard from '@/Components/Dashboard/ActionQueueCard';
+import type { ActionQueueItem, SpendAnalytics } from '@/Components/Dashboard/types';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Icon from '@/Components/Ui/Icon';
@@ -23,6 +25,8 @@ interface Props {
         pending_intakes: number;
         unpaid_invoices_total: number;
     };
+    actionQueue?: ActionQueueItem[];
+    spendAnalytics?: SpendAnalytics | null;
     recentOrders: Array<{
         id: number;
         order_number: string;
@@ -41,7 +45,11 @@ interface Props {
     pendingIntakes: PortalIntakeRow[];
 }
 
-export default function CustomerPortalDashboard({ customer, stats, recentOrders, pendingIntakes = [] }: Props) {
+export default function CustomerPortalDashboard({ customer, stats, actionQueue = [], recentOrders, pendingIntakes = [] }: Props) {
+    const safeActionQueue = Array.isArray(actionQueue)
+        ? actionQueue.filter((item) => !item.id.startsWith('portal-pending-') && !item.id.startsWith('portal-draft-'))
+        : [];
+
     return (
         <ErpLayout title="Dashboard">
             <PageHeader
@@ -73,7 +81,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
             <dl className="mb-6 grid gap-3.5 sm:grid-cols-2">
                 <div className="bento-card p-4">
                     <dt className="truncate text-xs font-semibold uppercase tracking-wider text-muted">Pengiriman Selesai</dt>
-                    <dd className="mt-1.5 text-2xl font-bold text-primary-dark tabular-nums">{stats.delivered_orders}</dd>
+                    <dd className="mt-1.5 text-2xl font-bold text-mas-green-dark tabular-nums">{stats.delivered_orders}</dd>
                     <dd className="mt-0.5 text-xs text-muted">Nota pengiriman tersedia</dd>
                 </div>
                 <div className="bento-card p-4">
@@ -87,7 +95,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                             className="inline-flex min-h-7 items-center gap-1 text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
                         >
                             <span>Lihat Invoice</span>
-                            <Icon name="arrow" className="h-3 w-3" />
+                            <Icon name="arrow-right" className="h-3 w-3" />
                         </AppLink>
                     </dd>
                 </div>
@@ -103,7 +111,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                         routeName="portal.orders.index"
                         className="inline-flex min-h-11 items-center gap-2 rounded-full bg-blue-50 px-4 text-sm font-semibold text-blue-800 hover:bg-blue-100 focus-visible:ring-2 focus-visible:ring-primary"
                     >
-                        Lihat Semua Pesanan <Icon name="arrow" className="h-4 w-4" />
+                        Lihat Semua Pesanan <Icon name="arrow-right" className="h-4 w-4" />
                     </AppLink>
                 </div>
 
@@ -125,7 +133,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                                                 {index === 0 && <Badge variant="info">Terbaru</Badge>}
                                             </div>
                                             {order.nota_number && (
-                                                <p className="text-primary tabular-nums">{`Nota: ${order.nota_number}`}</p>
+                                                <p className="text-mas-green tabular-nums">{`Nota: ${order.nota_number}`}</p>
                                             )}
                                             {order.external_po_number && <p className="break-all text-muted">{order.external_po_number}</p>}
                                             <p className="mt-0.5 text-muted tabular-nums">
@@ -183,7 +191,7 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                                                     {index === 0 && <Badge variant="info">Terbaru</Badge>}
                                                 </div>
                                                 {order.nota_number && (
-                                                    <div className="text-xs text-primary tabular-nums">{`Nota: ${order.nota_number}`}</div>
+                                                    <div className="text-xs text-mas-green tabular-nums">{`Nota: ${order.nota_number}`}</div>
                                                 )}
                                             </td>
                                             <td className="px-4 py-3 text-xs text-muted tabular-nums">{order.external_po_number?.trim() || '-'}</td>
@@ -214,6 +222,11 @@ export default function CustomerPortalDashboard({ customer, stats, recentOrders,
                     </table>
                 </div>
             </div>
+            <ActionQueueCard
+                items={safeActionQueue}
+                title="Perlu Tindak Lanjut"
+                subtitle="Ringkasan invoice jatuh tempo rumah sakit Anda."
+            />
         </ErpLayout>
     );
 }

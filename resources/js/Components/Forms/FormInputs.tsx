@@ -1,20 +1,23 @@
 import { forwardRef, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
-    ChangeEvent,
     InputHTMLAttributes,
     ReactNode,
     TextareaHTMLAttributes,
 } from 'react';
-import Icon from '@/Components/Ui/Icon';
 import Combobox from '@/Components/Ui/Combobox';
-import { formatRupiahInput, parseRupiahInput } from '@/lib/units';
+import Icon from '@/Components/Ui/Icon';
+import {
+    applyRupiahInputChange,
+    formatRupiahInputLive,
+    normalizeRupiahInputValue,
+} from '@/Pages/PricePeriods/priceMath';
 import { cn } from '@/lib/utils';
 
 export const FORM_INPUT_CLASS =
-    'block w-full rounded-[20px] border border-line bg-white px-3.5 py-2 text-body text-ink placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary';
+    'block w-full rounded-input border border-line bg-white px-3 py-2 text-sm text-ink shadow-card transition-[border-color,box-shadow,background-color] duration-200 hover:border-sage-teal/50 placeholder:text-[#7C8791] focus:border-sage-teal focus:outline-none focus:ring-2 focus:ring-sage-teal/20';
 
 export const FORM_LABEL_CLASS =
-    'mb-1.5 block text-label uppercase text-muted';
+    'mb-1.5 block text-xs font-medium text-ink';
 
 export interface FormFieldProps {
     htmlFor: string;
@@ -35,7 +38,12 @@ export function FormField({
         <div>
             <label htmlFor={htmlFor} className={FORM_LABEL_CLASS}>
                 {label}{' '}
-                {required && <span className="text-danger-text">*</span>}
+                {required && (
+                    <>
+                        <span aria-hidden="true" className="text-danger-text">*</span>
+                        <span className="sr-only"> (wajib diisi)</span>
+                    </>
+                )}
             </label>
             {children}
             {error && (
@@ -71,176 +79,6 @@ export function TextareaInput({
     );
 }
 
-export interface RupiahInputProps
-    extends Omit<
-        InputHTMLAttributes<HTMLInputElement>,
-        'type' | 'value' | 'defaultValue' | 'onChange'
-    > {
-    value: string | number | null | undefined;
-    onValueChange: (canonicalValue: string, formattedValue: string) => void;
-    allowDecimal?: boolean;
-    allowNegative?: boolean;
-    maxDecimals?: number;
-}
-
-function countMeaningfulChars(text: string, allowDecimal: boolean, allowNegative: boolean): number {
-    let count = 0;
-    for (let i = 0; i < text.length; i++) {
-        const ch = text[i];
-        if (
-            (ch >= '0' && ch <= '9') ||
-            (allowDecimal && ch === ',') ||
-            (allowNegative && ch === '-' && i === 0)
-        ) {
-            count++;
-        }
-    }
-    return count;
-}
-
-function caretPosForMeaningfulCount(
-    formatted: string,
-    targetCount: number,
-    allowDecimal: boolean,
-    allowNegative: boolean,
-): number {
-    if (targetCount <= 0) {
-        return 0;
-    }
-    let seen = 0;
-    for (let i = 0; i < formatted.length; i++) {
-        const ch = formatted[i];
-        if (
-            (ch >= '0' && ch <= '9') ||
-            (allowDecimal && ch === ',') ||
-            (allowNegative && ch === '-' && i === 0)
-        ) {
-            seen++;
-            if (seen === targetCount) {
-                return i + 1;
-            }
-        }
-    }
-    return formatted.length;
-}
-
-export const RupiahInput = forwardRef<HTMLInputElement, RupiahInputProps>(
-    function RupiahInput(
-        {
-            value,
-            onValueChange,
-            allowDecimal = false,
-            allowNegative = false,
-            maxDecimals = 2,
-            name,
-            disabled,
-            className = '',
-            onBlur,
-            ...rest
-        },
-        forwardedRef,
-    ) {
-        const innerRef = useRef<HTMLInputElement | null>(null);
-        const pendingCaretRef = useRef<number | null>(null);
-        const options = { allowDecimal, allowNegative, maxDecimals };
-        const propFormatted = formatRupiahInput(value, options);
-        const [localDraft, setLocalDraft] = useState<string | null>(null);
-
-        const displayValue = localDraft ?? propFormatted;
-        const canonicalValue = parseRupiahInput(displayValue, options);
-
-        useEffect(() => {
-            if (localDraft === null) {
-                return;
-            }
-            const localCanonical = parseRupiahInput(localDraft, options);
-            const propCanonical = parseRupiahInput(value, options);
-            if (localCanonical !== propCanonical) {
-                setLocalDraft(null);
-            }
-        }, [value, localDraft, allowDecimal, allowNegative, maxDecimals]);
-
-        useLayoutEffect(() => {
-            if (pendingCaretRef.current !== null && innerRef.current) {
-                const pos = pendingCaretRef.current;
-                pendingCaretRef.current = null;
-                try {
-                    innerRef.current.setSelectionRange(pos, pos);
-                } catch {
-                    // Abaikan bila elemen tidak mendukung selectionRange
-                }
-            }
-        });
-
-        const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
-            const rawTyped = event.target.value;
-            const selStart = event.target.selectionStart ?? rawTyped.length;
-            const meaningfulBefore = countMeaningfulChars(
-                rawTyped.slice(0, selStart),
-                allowDecimal,
-                allowNegative,
-            );
-
-            const formatted = formatRupiahInput(rawTyped, options);
-            const canonical = parseRupiahInput(formatted, options);
-
-            pendingCaretRef.current = caretPosForMeaningfulCount(
-                formatted,
-                meaningfulBefore,
-                allowDecimal,
-                allowNegative,
-            );
-
-            // Pertahankan tanda koma atau minus sementara user sedang mengetik
-            if (formatted.endsWith(',') || formatted === '-') {
-                setLocalDraft(formatted);
-            } else {
-                setLocalDraft(null);
-            }
-
-            onValueChange(canonical, formatted);
-        };
-
-        return (
-            <>
-                <input
-                    {...rest}
-                    ref={(el) => {
-                        innerRef.current = el;
-                        if (typeof forwardedRef === 'function') {
-                            forwardedRef(el);
-                        } else if (forwardedRef) {
-                            forwardedRef.current = el;
-                        }
-                    }}
-                    type="text"
-                    inputMode={allowDecimal ? 'decimal' : 'numeric'}
-                    autoComplete="off"
-                    spellCheck={false}
-                    disabled={disabled}
-                    value={displayValue}
-                    onChange={handleChange}
-                    onBlur={(event) => {
-                        if (localDraft !== null) {
-                            setLocalDraft(null);
-                        }
-                        onBlur?.(event);
-                    }}
-                    className={cn(FORM_INPUT_CLASS, 'tabular-nums', className)}
-                />
-                {name && (
-                    <input
-                        type="hidden"
-                        name={name}
-                        value={canonicalValue}
-                        disabled={disabled}
-                    />
-                )}
-            </>
-        );
-    },
-);
-
 export interface MonthInputProps {
     id?: string;
     name?: string;
@@ -252,11 +90,12 @@ export interface MonthInputProps {
     clearable?: boolean;
     fallbackYear?: string;
     className?: string;
+    contextLabel?: string;
     'aria-label'?: string;
     'aria-labelledby'?: string;
 }
 
-export interface DateInputProps extends MonthInputProps {
+export interface DateInputProps extends Omit<MonthInputProps, 'contextLabel'> {
     onChange?: (isoDate: string) => void;
     min?: string;
     max?: string;
@@ -264,6 +103,7 @@ export interface DateInputProps extends MonthInputProps {
     autoFocus?: boolean;
     placeholder?: string;
     'aria-describedby'?: string;
+    'aria-invalid'?: boolean;
 }
 
 function useCalendarField<T extends HTMLInputElement | HTMLSelectElement>(
@@ -282,7 +122,6 @@ function useCalendarField<T extends HTMLInputElement | HTMLSelectElement>(
         if (!form) return;
         const reset = () => {
             ref.current?.setCustomValidity('');
-            // Reapply both selects even if the native reset did not change the stored month.
             setField({ draft: value ?? defaultValue });
         };
         form.addEventListener('reset', reset);
@@ -296,7 +135,7 @@ function displayDate(iso: string) {
     return iso.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1');
 }
 
-function parseDate(text: string, min?: string, max?: string) {
+export function parseDate(text: string, min?: string, max?: string) {
     if (!text) return { iso: '', error: '' };
     const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
     if (!match) return { iso: '', error: 'Lengkapi tanggal dengan format hh/bb/tttt.' };
@@ -355,12 +194,12 @@ export function DateInput({
                 inputMode="numeric"
                 placeholder={placeholder}
                 value={text}
-                // An empty pattern rejects non-empty invalid dates on Enter before blur.
                 pattern={error ? '' : undefined}
                 required={required}
+                aria-required={required || undefined}
                 disabled={disabled}
                 readOnly={readOnly}
-                className={cn(FORM_INPUT_CLASS, 'rounded-[20px] py-1.5 text-xs pr-9 [&:user-invalid]:border-danger-text', className)}
+                className={cn(FORM_INPUT_CLASS, 'rounded-input py-1.5 text-xs pr-9 [&:user-invalid]:border-danger-text aria-[invalid=true]:border-danger-text aria-[invalid=true]:focus:ring-danger-text/20', className)}
                 onChange={(event) => {
                     const raw = event.target.value;
                     update(raw.replace(/^(\d{2})\/?(\d{2})\/?(\d{1,4})$/, '$1/$2/$3')
@@ -373,7 +212,7 @@ export function DateInput({
             <button
                 type="button"
                 aria-label="Pilih tanggal dari kalender"
-                className="absolute right-1 top-1/2 inline-flex min-h-8 min-w-8 -translate-y-1/2 items-center justify-center rounded-md text-muted hover:text-primary focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                className="absolute right-1 top-1/2 inline-flex min-h-8 min-w-8 -translate-y-1/2 items-center justify-center rounded-md text-muted hover:text-secondary focus-visible:ring-2 focus-visible:ring-secondary/40 disabled:opacity-50"
                 disabled={disabled || readOnly}
                 onClick={openCalendar}
             >
@@ -394,7 +233,7 @@ const MONTHS = [
 ];
 
 export function MonthInput({
-    id, name, value, defaultValue = '', onChange, required, disabled, clearable = false, fallbackYear, className,
+    id, name, value, defaultValue = '', onChange, required, disabled, clearable = false, fallbackYear, className, contextLabel,
     'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledBy,
 }: MonthInputProps) {
     const [, draft, setDraft] = useCalendarField<HTMLInputElement>(value, defaultValue);
@@ -402,6 +241,10 @@ export function MonthInput({
     const center = Number(year || fallbackYear) || 2027;
     const first = Math.max(1, Math.min(2024, center - 3));
     const last = Math.min(9999, Math.max(2030, center + 3));
+    const yearContext = contextLabel?.trim() || ariaLabel?.trim();
+    const yearAriaLabel = yearContext
+        ? `Tahun ${yearContext}${required ? ' (wajib diisi)' : ''}`
+        : (required ? 'Tahun (wajib diisi)' : 'Tahun');
 
     const monthOptions = MONTHS.map((label, index) => {
         const val = String(index + 1).padStart(2, '0');
@@ -465,7 +308,7 @@ export function MonthInput({
                     emptyText="Tahun tidak ditemukan."
                     disabled={disabled}
                     required={required || !!month}
-                    aria-label={ariaLabel ? `Tahun ${ariaLabel}` : 'Tahun'}
+                    aria-label={yearAriaLabel}
                     className="h-9 rounded-[20px] py-1 text-xs leading-tight tabular-nums"
                 />
             </span>
@@ -473,3 +316,213 @@ export function MonthInput({
         </span>
     );
 }
+
+export interface RupiahInputProps
+    extends Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'defaultValue' | 'onChange' | 'type' | 'inputMode'> {
+    value: string | number | null | undefined;
+    onValueChange: (rawNumeric: string, formattedDisplay?: string) => void;
+    allowDecimal?: boolean;
+    allowNegative?: boolean;
+    maxDecimals?: number;
+}
+
+function normalizeSignedRupiah(raw: string | number | null | undefined, allowNegative: boolean): string {
+    const str = String(raw ?? '').trim();
+    if (!str) {
+        return '';
+    }
+    const isNeg = allowNegative && str.startsWith('-');
+    const body = normalizeRupiahInputValue(isNeg ? str.slice(1) : str);
+    if (!body) {
+        return isNeg ? '-' : '';
+    }
+    return isNeg ? `-${body}` : body;
+}
+
+function formatSignedRupiahLive(raw: string | number | null | undefined, allowNegative: boolean): string {
+    const str = String(raw ?? '').trim();
+    if (!str) {
+        return '';
+    }
+    const isNeg = allowNegative && str.startsWith('-');
+    const body = formatRupiahInputLive(isNeg ? str.slice(1) : str);
+    if (!body) {
+        return isNeg ? '-' : '';
+    }
+    return isNeg ? `-${body}` : body;
+}
+
+export const RupiahInput = forwardRef<HTMLInputElement, RupiahInputProps>(
+    function RupiahInput(
+        {
+            value,
+            onValueChange,
+            allowDecimal = true,
+            allowNegative = false,
+            name,
+            disabled,
+            onFocus,
+            onBlur,
+            onBeforeInput,
+            onPaste,
+            className = '',
+            autoComplete = 'off',
+            ...rest
+        },
+        ref,
+    ) {
+        const inputRef = useRef<HTMLInputElement | null>(null);
+        const focusedRef = useRef(false);
+        const pendingCaretRef = useRef<number | null>(null);
+        const preEditRangeRef = useRef<{ start: number; end: number } | null>(null);
+        const stringValue = value === null || value === undefined ? '' : String(value);
+        const lastEmittedRef = useRef(normalizeSignedRupiah(stringValue, allowNegative));
+        const [display, setDisplay] = useState(() => formatSignedRupiahLive(stringValue, allowNegative));
+
+        const capturePreEditRange = (el: HTMLInputElement) => {
+            if (el.selectionStart !== null && el.selectionEnd !== null) {
+                preEditRangeRef.current = { start: el.selectionStart, end: el.selectionEnd };
+            }
+        };
+
+        const assignRef = (node: HTMLInputElement | null) => {
+            inputRef.current = node;
+            if (typeof ref === 'function') {
+                ref(node);
+            } else if (ref) {
+                ref.current = node;
+            }
+        };
+
+        useLayoutEffect(() => {
+            const propNormalized = normalizeSignedRupiah(stringValue, allowNegative);
+            if (!focusedRef.current || propNormalized !== lastEmittedRef.current) {
+                lastEmittedRef.current = propNormalized;
+                const nextDisplay = formatSignedRupiahLive(stringValue, allowNegative);
+                setDisplay((prev) => (prev === nextDisplay ? prev : nextDisplay));
+            }
+        }, [stringValue, allowNegative]);
+
+        useLayoutEffect(() => {
+            if (
+                pendingCaretRef.current !== null &&
+                inputRef.current &&
+                document.activeElement === inputRef.current
+            ) {
+                const pos = Math.min(pendingCaretRef.current, inputRef.current.value.length);
+                inputRef.current.setSelectionRange(pos, pos);
+                pendingCaretRef.current = null;
+            }
+        }, [display]);
+
+        const hiddenValue = normalizeSignedRupiah(display, allowNegative);
+
+        return (
+            <>
+                <input
+                    {...rest}
+                    ref={assignRef}
+                    type="text"
+                    inputMode={allowDecimal ? 'decimal' : 'numeric'}
+                    autoComplete={autoComplete}
+                    autoCorrect="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    disabled={disabled}
+                    className={cn(FORM_INPUT_CLASS, 'tabular-nums', className)}
+                    value={display}
+                    onFocus={(event) => {
+                        focusedRef.current = true;
+                        onFocus?.(event);
+                    }}
+                    onBeforeInput={(event) => {
+                        capturePreEditRange(event.currentTarget);
+                        onBeforeInput?.(event);
+                    }}
+                    onPaste={(event) => {
+                        capturePreEditRange(event.currentTarget);
+                        onPaste?.(event);
+                    }}
+                    onChange={(event) => {
+                        const inputEl = event.currentTarget;
+                        const rawValue = inputEl.value;
+                        const selectionEnd = inputEl.selectionEnd ?? rawValue.length;
+                        const native = event.nativeEvent as InputEvent;
+                        const preEditRange = preEditRangeRef.current;
+                        preEditRangeRef.current = null;
+
+                        const isNegative = allowNegative && rawValue.trimStart().startsWith('-');
+                        const prevHadMinus = allowNegative && display.startsWith('-');
+                        const cleanPrev = prevHadMinus ? display.slice(1) : display;
+                        const cleanRaw = isNegative ? rawValue.replace(/^\s*-/, '') : rawValue;
+                        const minusShift = isNegative ? rawValue.indexOf('-') + 1 : 0;
+                        const adjustedSelectionEnd = Math.max(0, selectionEnd - minusShift);
+                        const adjustedPreRange =
+                            preEditRange && prevHadMinus
+                                ? {
+                                      start: Math.max(0, preEditRange.start - 1),
+                                      end: Math.max(0, preEditRange.end - 1),
+                                  }
+                                : preEditRange;
+
+                        const { display: coreFormatted, normalized: coreNormalized, caret: coreCaret } =
+                            applyRupiahInputChange(
+                                cleanPrev,
+                                cleanRaw,
+                                adjustedSelectionEnd,
+                                native?.inputType ?? '',
+                                typeof native?.data === 'string' ? native.data : null,
+                                adjustedPreRange,
+                            );
+
+                        const formatted = isNegative
+                            ? coreFormatted ? `-${coreFormatted}` : '-'
+                            : coreFormatted;
+                        const normalized = isNegative
+                            ? coreNormalized ? `-${coreNormalized}` : ''
+                            : coreNormalized;
+                        const caret = isNegative ? coreCaret + 1 : coreCaret;
+
+                        pendingCaretRef.current = caret;
+
+                        if (
+                            formatted === display &&
+                            inputRef.current &&
+                            document.activeElement === inputRef.current
+                        ) {
+                            const pos = Math.min(caret, formatted.length);
+                            inputRef.current.setSelectionRange(pos, pos);
+                            pendingCaretRef.current = null;
+                        }
+
+                        lastEmittedRef.current = normalized;
+                        setDisplay(formatted);
+                        onValueChange(normalized, formatted);
+                    }}
+                    onBlur={(event) => {
+                        focusedRef.current = false;
+                        pendingCaretRef.current = null;
+                        preEditRangeRef.current = null;
+                        const normalized = normalizeSignedRupiah(display, allowNegative);
+                        const finalNormalized = normalized === '-' ? '' : normalized;
+                        const formatted = formatSignedRupiahLive(finalNormalized, allowNegative);
+                        lastEmittedRef.current = finalNormalized;
+                        setDisplay(formatted);
+                        if (finalNormalized !== normalizeSignedRupiah(stringValue, allowNegative)) {
+                            onValueChange(finalNormalized, formatted);
+                        }
+                        onBlur?.(event);
+                    }}
+                />
+                {name && (
+                    <input
+                        type="hidden"
+                        name={name}
+                        value={hiddenValue === '-' ? '' : hiddenValue}
+                        disabled={disabled}
+                    />
+                )}
+            </>
+        );
+    },
+);

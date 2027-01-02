@@ -72,7 +72,7 @@ class AdminQueryPerformanceTest extends TestCase
 
     public function test_admin_dashboard_executes_minimal_sargable_queries(): void
     {
-        $admin = User::factory()->create(['role' => UserRole::SuperAdmin, 'status' => 'aktif']);
+        $admin = User::factory()->create(['role' => UserRole::Admin, 'status' => 'aktif']);
 
         DB::flushQueryLog();
         DB::enableQueryLog();
@@ -82,7 +82,8 @@ class AdminQueryPerformanceTest extends TestCase
         $queries = DB::getQueryLog();
         DB::disableQueryLog();
 
-        $this->assertLessThanOrEqual(15, count($queries), 'Dashboard Admin PT MAS harus berjalan dalam <= 15 query tanpa N+1.');
+        // Termasuk kueri tren snapshot harian & daftar PO aktif tanpa N+1.
+        $this->assertLessThanOrEqual(20, count($queries), 'Dashboard Admin PT MAS harus berjalan dalam <= 20 query tanpa N+1 (aktual: '.count($queries).').');
 
         foreach ($queries as $entry) {
             $sql = strtolower((string) ($entry['query'] ?? ''));
@@ -93,7 +94,7 @@ class AdminQueryPerformanceTest extends TestCase
 
     public function test_admin_dashboard_stays_within_query_budget_with_populated_transactions(): void
     {
-        $admin = User::factory()->create(['role' => UserRole::SuperAdmin, 'status' => 'aktif']);
+        $admin = User::factory()->create(['role' => UserRole::Admin, 'status' => 'aktif']);
         $supplier = Supplier::factory()->create(['is_active' => true]);
         $rs1 = Customer::factory()->create(['name' => 'RS Perf 1']);
         $rs2 = Customer::factory()->create(['name' => 'RS Perf 2']);
@@ -147,7 +148,8 @@ class AdminQueryPerformanceTest extends TestCase
         $queries = DB::getQueryLog();
         DB::disableQueryLog();
 
-        $this->assertLessThanOrEqual(15, count($queries), 'Dashboard Admin PT MAS dengan data transaksi harus berjalan dalam <= 15 query (aktual: '.count($queries).').');
+        // Termasuk kueri tren snapshot harian & daftar PO aktif tanpa N+1.
+        $this->assertLessThanOrEqual(20, count($queries), 'Dashboard Admin PT MAS dengan data transaksi harus berjalan dalam <= 20 query (aktual: '.count($queries).').');
     }
 
     public function test_runtime_performance_defaults_disable_inertia_devtools_and_trim_non_spa_ziggy_routes(): void

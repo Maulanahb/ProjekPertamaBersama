@@ -125,4 +125,14 @@ if [[ "$BRANCH" == "develop" && ! -f storage/app/hermina-pilot-v1.seeded ]]; the
   touch storage/app/hermina-pilot-v1.seeded
 fi
 
+if [[ "$BRANCH" == "develop" && ! -f storage/app/develop-demo-refresh-v1.seeded ]]; then
+  PTMAS_REFRESH_DEVELOP_DEMO=develop "$PHP_BIN" artisan db:seed --class=RefreshDevelopDemoSeeder --force --no-interaction
+  touch storage/app/develop-demo-refresh-v1.seeded
+fi
+
+if [[ "$BRANCH" == "develop" && ! -f storage/app/rs-january-2027.seeded ]]; then
+  PTMAS_JANUARY_PRICES=develop "$PHP_BIN" artisan db:seed --class=CarryDecemberHospitalPricesSeeder --force --no-interaction
+  touch storage/app/rs-january-2027.seeded
+fi
+
 echo "Deploy selesai: $BRANCH @ $(git rev-parse --short HEAD)"

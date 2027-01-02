@@ -121,7 +121,7 @@ export default function CustomerPortalOrdersIndex({
                                         <div className="min-w-0">
                                             <p className="font-semibold text-ink tabular-nums">{order.order_number}</p>
                                             {order.nota_number && (
-                                                <p className="text-primary tabular-nums">{`Nota: ${order.nota_number}`}</p>
+                                                <p className="text-mas-green tabular-nums">{`Nota: ${order.nota_number}`}</p>
                                             )}
                                             {order.external_po_number && <p className="break-all text-muted">{order.external_po_number}</p>}
                                             <p className="mt-0.5 text-muted tabular-nums">
@@ -191,7 +191,7 @@ export default function CustomerPortalOrdersIndex({
                                             <td className="px-4 py-3">
                                                 <div className="text-xs font-semibold text-ink tabular-nums">{order.order_number}</div>
                                                 {order.nota_number && (
-                                                    <div className="text-xs text-primary tabular-nums">{`Nota: ${order.nota_number}`}</div>
+                                                    <div className="text-xs text-mas-green tabular-nums">{`Nota: ${order.nota_number}`}</div>
                                                 )}
                                             </td>
                                             <td className="px-4 py-3 text-xs text-muted tabular-nums">{order.external_po_number?.trim() || '-'}</td>

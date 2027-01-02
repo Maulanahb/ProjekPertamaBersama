@@ -73,20 +73,28 @@ class UnitNormalizer
         'tray' => 'tray',
     ];
 
-    public static function normalize(?string $unit, string $default = 'pcs'): string
+    public static function normalize(?string $unit): string
     {
-        $clean = strtolower(trim((string) preg_replace('/\s+/u', ' ', (string) $unit)));
+        $normalizedSpaces = strtolower(trim((string) preg_replace('/\s+/u', ' ', str_replace("\u{00A0}", ' ', (string) $unit))));
+        if ($normalizedSpaces === '') {
+            return 'pcs';
+        }
 
-        return self::MAP[str_replace(' ', '', $clean)] ?? ($clean === '' ? $default : $clean);
+        $compact = str_replace(' ', '', $normalizedSpaces);
+        if (isset(self::MAP[$compact])) {
+            return self::MAP[$compact];
+        }
+
+        return $normalizedSpaces;
     }
 
     public static function isKnown(?string $unit): bool
     {
-        return isset(self::MAP[self::normalize($unit, '')]);
-    }
+        $normalizedSpaces = strtolower(trim((string) preg_replace('/\s+/u', ' ', str_replace("\u{00A0}", ' ', (string) $unit))));
+        if ($normalizedSpaces === '') {
+            return false;
+        }
 
-    public static function unitPattern(): string
-    {
-        return implode('|', array_keys(self::MAP));
+        return array_key_exists(str_replace(' ', '', $normalizedSpaces), self::MAP);
     }
 }

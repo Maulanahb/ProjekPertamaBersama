@@ -5,15 +5,15 @@ type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'danger';
 type ButtonSize = 'sm' | 'md';
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-    primary: 'bg-primary text-white hover:bg-primary-dark',
-    secondary: 'bg-primary-soft text-primary-dark hover:bg-primary-soft/80',
-    outline: 'bg-white/70 backdrop-blur-md text-ink border border-line hover:bg-surface-low',
-    danger: 'bg-danger-bg text-danger-text hover:bg-danger-text hover:text-white',
+    primary: 'bg-primary text-white shadow-card hover:bg-primary-dark',
+    secondary: 'border border-mas-green/25 bg-mas-green-soft/75 text-mas-green-dark hover:bg-mas-green-soft',
+    outline: 'border border-outline bg-white text-ink shadow-card hover:border-slate-300 hover:bg-surface-low',
+    danger: 'border border-danger-border bg-white text-danger-text hover:bg-danger-bg',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-    sm: 'min-h-8 px-3.5 py-1.5 text-xs',
-    md: 'min-h-9 px-4 py-2 text-sm',
+    sm: 'min-h-8 px-3 py-1.5 text-xs',
+    md: 'min-h-9 px-3.5 py-2 text-sm',
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -40,7 +40,7 @@ export default function Button({
     ...rest
 }: ButtonProps) {
     const classes = [
-        'inline-flex items-center justify-center gap-2 rounded-[20px] font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60',
+        'inline-flex items-center justify-center gap-2 rounded-btn font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/40 focus-visible:ring-offset-1 active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-60',
         SIZE_CLASSES[size],
         VARIANT_CLASSES[variant],
         loading ? 'cursor-wait opacity-75 pointer-events-none' : '',

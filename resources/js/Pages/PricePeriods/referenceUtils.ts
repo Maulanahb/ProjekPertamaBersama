@@ -11,28 +11,33 @@ import { dayIndexFromStart, isIsoDate } from './priceMath';
 export {
     MAX_REFERENCE_RANGE_DAYS,
     addDaysIso,
+    applyRupiahInputChange,
+    caretIndexForSignificantCount,
     computeEstimatedMarginPct,
     computeMovingAverage7d,
+    countSignificantInputChars,
     dayIndexFromStart,
     diffDaysInclusive,
+    formatRupiahInputLive,
     isIsoDate,
+    normalizeRupiahInputValue,
     parseIndonesianPrice,
     suggestPriceFromMargin,
     validateReferenceRange,
     validateTargetMarginInput,
     type DailyTrendMathInput,
+    type FormatRupiahInputOptions,
     type MovingAverage7dPoint,
     type MovingAverage7dSeries,
+    type RupiahInputChangeResult,
+    type RupiahInputSelectionRange,
 } from './priceMath';
 
 export const REFERENCE_ENDPOINT = '/admin/price-periods/purchase-reference';
 export const MARKET_NOTES_ENDPOINT = '/admin/price-periods/market-notes';
 export const MAX_REF_BATCH = 100;
 
-export function getTodayJakartaIso(today?: string): string {
-    if (today && isIsoDate(today)) {
-        return today;
-    }
+export function getTodayJakartaIso(): string {
     try {
         return new Intl.DateTimeFormat('en-CA', {
             timeZone: 'Asia/Jakarta',

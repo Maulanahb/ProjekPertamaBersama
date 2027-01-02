@@ -283,25 +283,6 @@ export function isKnownContractUnit(unit: string): boolean {
     return contractUnits.has(normalizeContractUnit(unit));
 }
 
-/** A single dot or comma is decimal. Only 1.250,5 or repeated groups like 1.000.000 imply thousands. */
-export function parseLocaleDecimal(raw: string | number | null | undefined): number {
-    if (typeof raw === 'number') {
-        return Number.isFinite(raw) ? raw : 0;
-    }
-    const clean = String(raw ?? '').trim().replace(/\s+/g, '');
-    if (!clean) {
-        return 0;
-    }
-    if (/^\d{1,3}(?:\.\d{3})+,\d+$/.test(clean) || /^\d{1,3}(?:\.\d{3}){2,}$/.test(clean)) {
-        const normalized = clean.replace(/\./g, '').replace(',', '.');
-        const parsed = Number(normalized);
-        return Number.isFinite(parsed) ? parsed : 0;
-    }
-    const normalized = clean.replace(',', '.');
-    const parsed = Number(normalized);
-    return Number.isFinite(parsed) ? parsed : 0;
-}
-
 export interface RupiahInputOptions {
     allowDecimal?: boolean;
     allowNegative?: boolean;
@@ -331,7 +312,6 @@ export function formatRupiahInput(
         stripped = stripped.slice(1);
     }
 
-    // Nilai desimal kanonik dari backend/paste Inggris (mis. "90000.5" atau "90000.50") -> ubah ke koma
     if (allowDecimal && !stripped.includes(',') && /^\d+\.\d{1,2}$/.test(stripped)) {
         stripped = stripped.replace('.', ',');
     }
@@ -359,25 +339,6 @@ export function formatRupiahInput(
 
     return hasComma ? `${prefix}${groupedInt},${decPart}` : `${prefix}${groupedInt}`;
 }
-
-/**
- * Konversi tampilan ber-pemisah ribuan ("90.000" / "90.000,5") ke string angka kanonik ("90000" / "90000.5").
- */
-export function parseRupiahInput(
-    raw: string | number | null | undefined,
-    options: RupiahInputOptions = {},
-): string {
-    const formatted = formatRupiahInput(raw, options);
-    if (formatted === '' || formatted === '-') {
-        return formatted === '-' ? '' : '';
-    }
-    const withoutDots = formatted.replace(/\./g, '');
-    if (withoutDots.endsWith(',')) {
-        return withoutDots.slice(0, -1);
-    }
-    return withoutDots.replace(',', '.');
-}
-
 export function daysOverdue(
     dateStr: string | null | undefined,
     todayStr?: string,
@@ -412,4 +373,92 @@ export function daysOverdue(
 
     const diffDays = Math.floor((todayUtc - targetUtc) / 86_400_000);
     return diffDays > 0 ? diffDays : 0;
+}
+
+const RESERVED_PURPOSE_CODES: Record<string, string> = {
+    PASIEN: 'P',
+    DOKTER: 'D',
+    KARYAWAN: 'K',
+};
+
+const RESERVED_SHORT_SET = new Set(['P', 'D', 'K']);
+
+/**
+ * Buat kode peruntukan singkat yang konsisten (P=Pasien, D=Dokter, K=Karyawan;
+ * teks bebas memakai inisial kata atau 3 huruf awal dengan penghindaran bentrok).
+ */
+export function formatPurposeCode(purpose: string | null | undefined): string {
+    const clean = (purpose ?? '').trim().toUpperCase();
+    if (!clean) {
+        return '';
+    }
+    if (clean in RESERVED_PURPOSE_CODES) {
+        return RESERVED_PURPOSE_CODES[clean];
+    }
+    const words = clean.match(/[A-Z0-9]+/g) ?? [];
+    if (words.length === 0) {
+        return '';
+    }
+    if (words.length > 1) {
+        const initials = words
+            .map((word) => word[0])
+            .join('')
+            .slice(0, 5);
+        return RESERVED_SHORT_SET.has(initials) ? `${initials}2` : initials;
+    }
+    const single = words[0] ?? '';
+    if (!single) {
+        return '';
+    }
+    if (single.length === 1 && RESERVED_SHORT_SET.has(single)) {
+        return `${single}2`;
+    }
+    return single.slice(0, 3);
+}
+
+/**
+ * Parse input desimal Indonesia ("2,5", "1,035") maupun standar ("2.5", "1.035") menjadi angka.
+ * Titik hanya dianggap pemisah ribuan bila disertai koma desimal ("1.250,5") atau >= 2 kelompok ribuan ("1.000.000").
+ */
+export function parseLocaleDecimal(raw: string | number | null | undefined): number {
+    if (typeof raw === 'number') {
+        return Number.isFinite(raw) ? raw : 0;
+    }
+    const clean = String(raw ?? '').trim().replace(/\s+/g, '');
+    if (!clean) {
+        return 0;
+    }
+    if (/^\d{1,3}(?:\.\d{3})+,\d+$/.test(clean) || /^\d{1,3}(?:\.\d{3}){2,}$/.test(clean)) {
+        const normalized = clean.replace(/\./g, '').replace(',', '.');
+        const parsed = Number(normalized);
+        return Number.isFinite(parsed) ? parsed : 0;
+    }
+    const normalized = clean.replace(',', '.');
+    const parsed = Number(normalized);
+    return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/**
+ * Parse input nominal Rupiah Indonesia ("25.000", "Rp 25.000", "25000", "25000,5") menjadi angka.
+ */
+export function parseRupiahInput(raw: string | number | null | undefined): number {
+    if (typeof raw === 'number') {
+        return Number.isFinite(raw) ? raw : 0;
+    }
+    const clean = String(raw ?? '')
+        .trim()
+        .replace(/^rp\.?\s*/i, '')
+        .replace(/\s+/g, '');
+    if (!clean) {
+        return 0;
+    }
+    if (/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(clean)) {
+        const parsed = Number(clean.replace(/\./g, '').replace(',', '.'));
+        return Number.isFinite(parsed) ? parsed : 0;
+    }
+    if (/^\d+(?:[.,]\d{1,2})?$/.test(clean)) {
+        const parsed = Number(clean.replace(',', '.'));
+        return Number.isFinite(parsed) ? parsed : 0;
+    }
+    return 0;
 }

@@ -1,5 +1,6 @@
 import { useForm } from '@inertiajs/react';
 import { type FormEvent, useMemo, useState } from 'react';
+import { RequiredFieldsLegend } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Icon from '@/Components/Ui/Icon';
 import GuestLayout from '@/Layouts/GuestLayout';
@@ -173,7 +174,7 @@ export default function AccountRequest({
             }
             intro={
                 <>
-                    <div className="mb-2 inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold uppercase text-blue-700">
+                    <div className="mb-2 inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold uppercase text-mas-green">
                         <span>Pengajuan Akun Internal</span>
                     </div>
                     <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
@@ -227,6 +228,7 @@ export default function AccountRequest({
             {notice}
 
             <form onSubmit={handleSubmit} noValidate className="space-y-4">
+                <RequiredFieldsLegend />
                 <div className="hidden" aria-hidden="true">
                     <label htmlFor="hp_website">Website</label>
                     <input
@@ -248,7 +250,13 @@ export default function AccountRequest({
                         htmlFor="name"
                         className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-600"
                     >
-                        Nama Lengkap
+                        Nama Lengkap{' '}
+                        <span
+                            aria-hidden="true"
+                            className="font-semibold text-danger-text"
+                        >
+                            *
+                        </span>
                     </label>
                     <div className="relative">
                         <Icon
@@ -294,7 +302,13 @@ export default function AccountRequest({
                         htmlFor="email"
                         className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-600"
                     >
-                        Alamat Email
+                        Alamat Email{' '}
+                        <span
+                            aria-hidden="true"
+                            className="font-semibold text-danger-text"
+                        >
+                            *
+                        </span>
                     </label>
                     <div className="relative">
                         <Icon
@@ -347,7 +361,13 @@ export default function AccountRequest({
                         htmlFor="requested_role"
                         className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-slate-600"
                     >
-                        Departemen / Peran
+                        Departemen / Peran{' '}
+                        <span
+                            aria-hidden="true"
+                            className="font-semibold text-danger-text"
+                        >
+                            *
+                        </span>
                     </label>
                     <select
                         id="requested_role"

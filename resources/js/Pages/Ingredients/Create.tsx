@@ -37,7 +37,7 @@ export default function Create({ commonCategories }: IngredientCreateProps) {
                 <AppLink
                     href={route('ingredients.index')}
                     routeName="ingredients.index"
-                    className="inline-flex items-center gap-2 rounded-input border border-line bg-white px-4 py-2.5 text-label uppercase text-ink transition hover:bg-primary/5"
+                    className="inline-flex min-h-8 items-center gap-2 rounded-input border border-outline bg-white px-4 py-2.5 text-label uppercase text-ink transition hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                 >
                     <Icon name="arrow-left" className="h-4 w-4" />
                     Kembali ke Daftar

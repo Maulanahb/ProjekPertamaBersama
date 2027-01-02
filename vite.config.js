@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import laravel from 'laravel-vite-plugin';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath, URL } from 'node:url';
 
 export default defineConfig({
@@ -14,6 +15,7 @@ export default defineConfig({
             refresh: true,
         }),
         react(),
+        tailwindcss(),
     ],
     resolve: {
         alias: {
@@ -22,29 +24,26 @@ export default defineConfig({
         },
     },
     build: {
-        rollupOptions: {
+        rolldownOptions: {
             output: {
-                manualChunks(id) {
-                    if (!id.includes('node_modules')) {
-                        return undefined;
-                    }
-                    if (id.includes('chart.js') || id.includes('@kurkle/color')) {
-                        return 'vendor-charts';
-                    }
-                    if (id.includes('@inertiajs')) {
-                        return 'vendor-inertia';
-                    }
-                    if (
-                        id.includes('/react/') ||
-                        id.includes('\\react\\') ||
-                        id.includes('/react-dom/') ||
-                        id.includes('\\react-dom\\') ||
-                        id.includes('/scheduler/') ||
-                        id.includes('\\scheduler\\')
-                    ) {
-                        return 'vendor-react';
-                    }
-                    return undefined;
+                codeSplitting: {
+                    groups: [
+                        {
+                            name: 'vendor-react',
+                            priority: 20,
+                            test: /node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
+                        },
+                        {
+                            name: 'vendor-charts',
+                            priority: 15,
+                            test: /node_modules[\\/](?:chart\.js|@kurkle[\\/]color)/,
+                        },
+                        {
+                            name: 'vendor-inertia',
+                            priority: 10,
+                            test: /node_modules[\\/]@inertiajs/,
+                        },
+                    ],
                 },
             },
         },

@@ -2,8 +2,8 @@ import { router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import FlashAlert from '@/Components/Feedback/FlashAlert';
 import AppLink from '@/Components/Navigation/AppLink';
+import ProcurementTabs from '@/Components/Navigation/ProcurementTabs';
 import FilterBar from '@/Components/Tables/FilterBar';
 import Pagination from '@/Components/Tables/Pagination';
 import RowActionButton from '@/Components/Tables/RowActionButton';
@@ -124,8 +124,9 @@ export default function Index({ suppliers, filters }: SuppliersIndexProps) {
                 }
             />
 
+            <ProcurementTabs current="suppliers.index" />
+
             <div className="space-y-6">
-                <FlashAlert />
                 <ErrorSummary errors={errors} />
 
                 <FilterBar

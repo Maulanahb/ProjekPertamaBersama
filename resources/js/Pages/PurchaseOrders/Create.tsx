@@ -2,15 +2,15 @@ import { useForm } from '@inertiajs/react';
 import { useMemo } from 'react';
 import type { FormEvent } from 'react';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import { DateInput, FORM_INPUT_CLASS, FormField, TextareaInput } from '@/Components/Forms/FormInputs';
+import { DateInput, FORM_INPUT_CLASS, FormField, RequiredFieldsLegend, TextareaInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
 import Combobox from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import ErpLayout from '@/Layouts/ErpLayout';
-import { formatRupiah } from '@/lib/units';
 import { useFormDraft } from '@/lib/useFormDraft';
+import { formatRupiah } from '@/lib/units';
 import type {
     PurchaseOrderCreateProps,
     PurchaseOrderItemDraft,
@@ -25,6 +25,7 @@ function stepForUnit(unit: string): number {
 export default function Create({
     vendors,
     ingredients,
+    selectedIngredientId,
     prefilledItems,
     suggestedOrderNumber,
     today,
@@ -48,8 +49,12 @@ export default function Create({
         items: initialItems,
     });
 
+    const draftKey = selectedIngredientId
+        ? `purchase-order:create:ingredient:${selectedIngredientId}`
+        : 'purchase-order:create';
+
     const { clearDraft, notice } = useFormDraft({
-        key: 'purchase-order:create',
+        key: draftKey,
         data,
         dirty: isDirty,
         restore: (saved) => {
@@ -61,7 +66,7 @@ export default function Create({
                 items:
                     Array.isArray(saved.items) && saved.items.length > 0
                         ? saved.items
-                        : initialItems,
+                        : [{ ingredient_id: '', quantity: '', unit: '', price: '' }],
             });
         },
     });
@@ -196,10 +201,11 @@ export default function Create({
             </div>
 
             <div className="space-y-6">
-                {notice}
                 <ErrorSummary errors={errors} />
+                {notice}
 
                 <form onSubmit={handleSubmit} className="space-y-6">
+                    <RequiredFieldsLegend />
 
                     <Card className="w-full sm:p-8">
                         <div className="border-b border-line pb-4">
@@ -229,6 +235,7 @@ export default function Create({
                             >
                                 <Combobox
                                     id="vendor_id"
+                                    aria-required
                                     value={data.vendor_id}
                                     options={vendorOptions}
                                     onValueChange={(val) =>
@@ -347,12 +354,14 @@ export default function Create({
                                                     className="mb-1.5 block text-label uppercase text-muted"
                                                 >
                                                     Bahan Baku{' '}
-                                                    <span className="text-danger-text">
+                                                    <span aria-hidden="true" className="text-danger-text">
                                                         *
                                                     </span>
+                                                    <span className="sr-only"> (wajib diisi)</span>
                                                 </label>
                                                 <Combobox
                                                     id={`po_ingredient_${index}`}
+                                                    aria-required
                                                     value={item.ingredient_id}
                                                     options={ingredientOptions}
                                                     onValueChange={(val) =>
@@ -390,9 +399,10 @@ export default function Create({
                                                     className="mb-1.5 block text-label uppercase text-muted"
                                                 >
                                                     Jumlah{' '}
-                                                    <span className="text-danger-text">
+                                                    <span aria-hidden="true" className="text-danger-text">
                                                         *
                                                     </span>
+                                                    <span className="sr-only"> (wajib diisi)</span>
                                                 </label>
                                                 <input
                                                     id={`po_qty_${index}`}
@@ -420,9 +430,10 @@ export default function Create({
                                                     className="mb-1.5 block text-label uppercase text-muted"
                                                 >
                                                     Harga / Satuan (Rp){' '}
-                                                    <span className="text-danger-text">
+                                                    <span aria-hidden="true" className="text-danger-text">
                                                         *
                                                     </span>
+                                                    <span className="sr-only"> (wajib diisi)</span>
                                                 </label>
                                                 <input
                                                     id={`po_price_${index}`}

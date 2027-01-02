@@ -168,6 +168,32 @@ class CustomerCrudTest extends TestCase
         $this->actingAs($this->customerUser)->post(route('customers.store'), $payload)->assertForbidden();
     }
 
+    public function test_blank_terms_use_the_default_on_create_and_preserve_existing_terms_on_edit(): void
+    {
+        $this->actingAs(User::factory()->superAdmin()->create());
+        $data = ['name' => 'RS Mulia', 'payment_term_days' => null];
+        $this->post(route('customers.store'), $data)->assertSessionHas('success');
+        $customer = Customer::where('name', $data['name'])->sole();
+        $this->assertSame(30, $customer->payment_term_days);
+
+        $customer->update(['payment_term_days' => 14]);
+        $this->put(route('customers.update', $customer), $data)->assertSessionHas('success');
+        $this->assertSame(14, $customer->refresh()->payment_term_days);
+        $this->assertTrue($customer->is_active);
+    }
+
+    public function test_super_admin_can_save_zero_and_fourteen_day_terms(): void
+    {
+        $owner = User::factory()->superAdmin()->create();
+        $customer = Customer::factory()->create(['payment_term_days' => 30]);
+        foreach ([0, 14] as $days) {
+            $this->actingAs($owner)->put(route('customers.update', $customer), [
+                'name' => $customer->name, 'payment_term_days' => $days, 'is_active' => true,
+            ])->assertSessionHas('success');
+            $this->assertSame($days, $customer->refresh()->payment_term_days);
+        }
+    }
+
     public function test_admin_can_update_customer(): void
     {
         $customer = Customer::factory()->create([

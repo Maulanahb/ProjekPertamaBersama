@@ -4,8 +4,8 @@ import type { FormEvent } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import {
-    FORM_INPUT_CLASS,
     FormField,
+    RequiredFieldsLegend,
     RupiahInput,
     TextareaInput,
     TextInput,
@@ -87,10 +87,8 @@ export default function IngredientForm({
     commonCategories,
 }: IngredientFormProps) {
     const { auth } = usePage().props;
-    const canViewStock = Boolean(auth.permissions['ingredients.stock.view']);
-    const canViewBuyPrice = Boolean(auth.permissions['ingredients.buy_price.view']);
-    const canManagePrices = Boolean(auth.permissions['ptmas.prices.manage']);
-    const canAdjustStock = Boolean(auth.permissions['stock-adjustments.create']);
+    const canViewStock = Boolean(auth.permissions['warehouse.access']);
+    const canManageBuyPrice = Boolean(auth.permissions['ptmas.margin.view']);
     const isEdit = mode === 'edit' && ingredient !== undefined;
     const initialUnit = ingredient?.unit ?? '';
     const initialGroup = detectUnitGroup(initialUnit);
@@ -106,22 +104,13 @@ export default function IngredientForm({
         name: ingredient?.name ?? '',
         category: ingredient?.category ?? '',
         unit: initialUnit,
-        minimum_stock: !canViewStock
-            ? ''
-            : isEdit
-                ? String(ingredient.minimum_stock ?? '0.00')
-                : '10.00',
-        current_stock: !canViewStock
-            ? ''
-            : isEdit
-                ? String(ingredient.current_stock ?? '0.00')
-                : '0.00',
+        minimum_stock: isEdit ? String(ingredient.minimum_stock ?? 0) : canViewStock ? '10.00' : '',
+        current_stock: isEdit ? String(ingredient.current_stock ?? 0) : canViewStock ? '0.00' : '',
         standard_price:
-            canViewBuyPrice && isEdit && (ingredient.standard_price ?? 0) > 0
+            isEdit && (ingredient.standard_price ?? 0) > 0
                 ? String(ingredient.standard_price)
                 : '',
         notes: ingredient?.notes ?? '',
-        is_active: isEdit ? ingredient.is_active : true,
     };
 
     const { data, setData, transform, post, put, processing, errors, isDirty } =
@@ -135,14 +124,13 @@ export default function IngredientForm({
             ...(canViewStock
                 ? {
                       minimum_stock: data.minimum_stock,
-                      ...(!isEdit ? { current_stock: data.current_stock } : {}),
+                      current_stock: data.current_stock,
                   }
                 : {}),
-            ...(canViewBuyPrice ? { standard_price: data.standard_price } : {}),
+            ...(canManageBuyPrice ? { standard_price: data.standard_price } : {}),
             notes: data.notes,
-            is_active: data.is_active,
         }),
-        [canViewStock, canViewBuyPrice, isEdit, data],
+        [canViewStock, canManageBuyPrice, data],
     );
 
     const { clearDraft, notice } = useFormDraft<Partial<typeof initialValues>>({
@@ -172,23 +160,17 @@ export default function IngredientForm({
                         ? saved.minimum_stock
                         : initialValues.minimum_stock,
                 current_stock:
-                    canViewStock &&
-                    !isEdit &&
-                    typeof saved.current_stock === 'string'
+                    canViewStock && typeof saved.current_stock === 'string'
                         ? saved.current_stock
                         : initialValues.current_stock,
                 standard_price:
-                    canViewBuyPrice && typeof saved.standard_price === 'string'
+                    canManageBuyPrice && typeof saved.standard_price === 'string'
                         ? saved.standard_price
                         : initialValues.standard_price,
                 notes:
                     typeof saved.notes === 'string'
                         ? saved.notes
                         : initialValues.notes,
-                is_active:
-                    typeof saved.is_active === 'boolean'
-                        ? saved.is_active
-                        : initialValues.is_active,
             });
         },
     });
@@ -204,25 +186,19 @@ export default function IngredientForm({
 
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        transform((formData) => {
-            const payload: Record<string, unknown> = {
-                name: formData.name,
-                category: formData.category,
-                unit: formData.unit,
-                notes: formData.notes,
-                is_active: formData.is_active,
-            };
-            if (canViewStock) {
-                payload.minimum_stock = formData.minimum_stock;
-                if (!isEdit) {
-                    payload.current_stock = formData.current_stock;
-                }
-            }
-            if (canViewBuyPrice) {
-                payload.standard_price = formData.standard_price;
-            }
-            return payload;
-        });
+        transform((formData) => ({
+            name: formData.name,
+            category: formData.category,
+            unit: formData.unit,
+            notes: formData.notes,
+            ...(canViewStock
+                ? {
+                      minimum_stock: formData.minimum_stock,
+                      ...(!isEdit ? { current_stock: formData.current_stock } : {}),
+                  }
+                : {}),
+            ...(canManageBuyPrice ? { standard_price: formData.standard_price } : {}),
+        }));
         if (isEdit) {
             put(route('ingredients.update', ingredient.id), {
                 preserveScroll: true,
@@ -259,6 +235,7 @@ export default function IngredientForm({
                 {notice}
 
                 <form onSubmit={handleSubmit} className="space-y-6">
+                    <RequiredFieldsLegend />
                     <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
                         <div className="md:col-span-2">
                             <FormField
@@ -311,7 +288,6 @@ export default function IngredientForm({
                                 <FormField
                                     htmlFor="unit_group"
                                     label="Kelompok Takaran / Satuan"
-                                    required
                                 >
                                     <Combobox
                                         id="unit_group"
@@ -344,6 +320,8 @@ export default function IngredientForm({
                                     {unitGroup !== 'lainnya' ? (
                                         <Combobox
                                             id="unit_select"
+                                            required
+                                            aria-required
                                             value={data.unit}
                                             options={
                                                 unitGroup
@@ -361,7 +339,6 @@ export default function IngredientForm({
                                                           }))
                                             }
                                             clearable
-                                            required
                                             onValueChange={(nextUnit) => {
                                                 setData('unit', nextUnit);
                                                 if (nextUnit && !unitGroup) {
@@ -377,6 +354,7 @@ export default function IngredientForm({
                                         <TextInput
                                             id="unit_select"
                                             type="text"
+                                            required
                                             value={customUnit}
                                             onChange={(e) => {
                                                 setCustomUnit(e.target.value);
@@ -438,7 +416,7 @@ export default function IngredientForm({
                                                 Saldo stok tidak dapat diubah langsung
                                                 di sini demi menjaga keutuhan jejak
                                                 audit.{' '}
-                                                {canAdjustStock ? (
+                                                {auth.user?.role === 'gudang' ? (
                                                     <>
                                                         Gunakan{' '}
                                                         <AppLink
@@ -494,31 +472,33 @@ export default function IngredientForm({
                             </>
                         )}
 
-                        {canViewBuyPrice && (
-                            <div>
-                                <FormField
-                                    htmlFor="standard_price"
-                                    label="Harga Beli Pasar / Modal (Rp)"
-                                    error={errors.standard_price}
-                                >
-                                    <RupiahInput
-                                        id="standard_price"
-                                        name="standard_price"
-                                        value={data.standard_price}
-                                        onValueChange={(raw) =>
-                                            setData('standard_price', raw)
-                                        }
-                                        placeholder="Contoh: 35.000"
-                                        className="text-right"
-                                    />
-                                    <p className="mt-1 text-small text-muted">
-                                        Harga beli internal PT MAS (terkunci dari Admin Operasional, Gudang &amp; Customer RS).
-                                    </p>
-                                </FormField>
-                            </div>
-                        )}
-                        {canManagePrices && (
-                            <p className="text-sm text-muted">Harga jual diatur per periode melalui menu Harga Jual.</p>
+                        {canManageBuyPrice ? (
+                            <>
+                                <div>
+                                    <FormField
+                                        htmlFor="standard_price"
+                                        label="Harga Beli Pasar / Modal (Rp)"
+                                        error={errors.standard_price}
+                                    >
+                                        <RupiahInput
+                                            id="standard_price"
+                                            name="standard_price"
+                                            value={data.standard_price}
+                                            onValueChange={(raw) =>
+                                                setData('standard_price', raw)
+                                            }
+                                            placeholder="Contoh: 35.000"
+                                            className="text-right"
+                                        />
+                                        <p className="mt-1 text-small text-muted">
+                                            Harga beli internal PT MAS (terkunci dari Admin Operasional, Gudang &amp; Customer RS).
+                                        </p>
+                                    </FormField>
+                                </div>
+                                <p className="text-sm text-muted">Harga jual diatur per periode melalui menu Harga Jual.</p>
+                            </>
+                        ) : (
+                            <p className="text-sm text-muted md:col-span-2">Harga jual diatur per periode melalui menu Harga Jual.</p>
                         )}
 
                         <div className="md:col-span-2">
@@ -538,27 +518,6 @@ export default function IngredientForm({
                                     placeholder="Keterangan spesifikasi bahan baku, standar mutu, atau penanganan penyimpanan..."
                                 />
                             </FormField>
-                        </div>
-
-                        <div className="flex items-center pt-2 md:col-span-2">
-                            <label
-                                htmlFor="is_active"
-                                className="inline-flex cursor-pointer items-center"
-                            >
-                                <input
-                                    id="is_active"
-                                    type="checkbox"
-                                    name="is_active"
-                                    checked={data.is_active}
-                                    onChange={(e) =>
-                                        setData('is_active', e.target.checked)
-                                    }
-                                    className="h-4 w-4 rounded border-muted/50 text-primary focus:ring-primary/20"
-                                />
-                                <span className="ms-2 text-body font-medium text-ink">
-                                    Bahan Baku Aktif Digunakan dalam Operasional
-                                </span>
-                            </label>
                         </div>
                     </div>
 

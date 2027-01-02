@@ -10,6 +10,7 @@ use App\Http\Requests\Admin\ApproveAccountRequest;
 use App\Models\AccountRequest;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -22,6 +23,8 @@ use Inertia\Response as InertiaResponse;
 
 class AccountRequestController extends Controller
 {
+    private const ALREADY_PROCESSED_MESSAGE = 'Pengajuan akun ini sudah pernah diproses sebelumnya.';
+
     /**
      * Tampilkan daftar permohonan pembuatan akun staf operasional.
      */
@@ -120,47 +123,84 @@ class AccountRequestController extends Controller
      */
     public function approve(ApproveAccountRequest $request, AccountRequest $accountRequest): RedirectResponse
     {
-        if (! $accountRequest->isPending()) {
-            return redirect()
-                ->route('admin.account-requests.index')
-                ->with('error', 'Pengajuan akun ini sudah pernah diproses sebelumnya.');
-        }
+        $validated = $request->validated();
+        $isGoogleOnly = ($validated['auth_mode'] ?? 'hybrid') === 'google_only';
+        $rawPassword = $isGoogleOnly ? Str::password(32) : (string) $validated['password'];
+        $defaultAdminNote = $isGoogleOnly
+            ? 'Akun staf diaktifkan dengan mode Google SSO oleh Admin.'
+            : 'Akun staf telah dibuat dan diaktifkan oleh Admin.';
+        $adminNotes = trim((string) ($validated['notes'] ?? ''));
+        $normalizedEmail = Str::lower(trim($accountRequest->email));
+        $applicantName = $accountRequest->name;
 
-        $normalizedEmail = Str::lower($accountRequest->email);
+        try {
+            $error = DB::transaction(function () use (
+                $accountRequest,
+                &$normalizedEmail,
+                &$applicantName,
+                $validated,
+                $request,
+                $rawPassword,
+                $adminNotes,
+                $defaultAdminNote
+            ): ?string {
+                $locked = AccountRequest::query()->lockForUpdate()->findOrFail($accountRequest->id);
 
-        if (User::where('email', $normalizedEmail)->exists()) {
+                if (! $locked->isPending()) {
+                    return self::ALREADY_PROCESSED_MESSAGE;
+                }
+
+                $normalizedEmail = Str::lower(trim($locked->email));
+                $applicantName = $locked->name;
+
+                $emailExists = User::withTrashed()
+                    ->whereRaw('LOWER(email) = ?', [$normalizedEmail])
+                    ->lockForUpdate()
+                    ->first(['id']) !== null;
+
+                if ($emailExists) {
+                    return "Email {$normalizedEmail} sudah terdaftar pada data pengguna sistem.";
+                }
+
+                $updated = AccountRequest::query()
+                    ->whereKey($locked->id)
+                    ->where('status', AccountRequestStatus::Diajukan->value)
+                    ->update([
+                        'status' => AccountRequestStatus::Disetujui->value,
+                        'processed_by' => $request->user()->id,
+                        'admin_notes' => $adminNotes !== '' ? $adminNotes : $defaultAdminNote,
+                        'processed_at' => now(),
+                    ]);
+
+                if ($updated === 0) {
+                    return self::ALREADY_PROCESSED_MESSAGE;
+                }
+
+                User::create([
+                    'name' => $locked->name,
+                    'email' => $normalizedEmail,
+                    'password' => Hash::make($rawPassword),
+                    'role' => $validated['role'],
+                    'status' => UserStatus::Aktif,
+                ]);
+
+                return null;
+            });
+        } catch (UniqueConstraintViolationException) {
             return redirect()
                 ->route('admin.account-requests.index')
                 ->with('error', "Email {$normalizedEmail} sudah terdaftar pada data pengguna sistem.");
         }
 
-        $validated = $request->validated();
-        $isGoogleOnly = ($validated['auth_mode'] ?? 'hybrid') === 'google_only';
-        $rawPassword = $isGoogleOnly ? Str::password(32) : $validated['password'];
-        $defaultAdminNote = $isGoogleOnly
-            ? 'Akun staf diaktifkan dengan mode Google SSO oleh Admin.'
-            : 'Akun staf telah dibuat dan diaktifkan oleh Admin.';
-
-        DB::transaction(function () use ($accountRequest, $normalizedEmail, $validated, $request, $rawPassword, $defaultAdminNote): void {
-            User::create([
-                'name' => $accountRequest->name,
-                'email' => $normalizedEmail,
-                'password' => Hash::make($rawPassword),
-                'role' => $validated['role'],
-                'status' => UserStatus::Aktif,
-            ]);
-
-            $accountRequest->update([
-                'status' => AccountRequestStatus::Disetujui,
-                'processed_by' => $request->user()->id,
-                'admin_notes' => $validated['notes'] ?: $defaultAdminNote,
-                'processed_at' => now(),
-            ]);
-        });
+        if ($error !== null) {
+            return redirect()
+                ->route('admin.account-requests.index')
+                ->with('error', $error);
+        }
 
         $successMessage = $isGoogleOnly
-            ? "Pengajuan akun Google SSO untuk {$accountRequest->name} ({$normalizedEmail}) berhasil disetujui. Staf dapat langsung masuk memakai tombol Masuk dengan Google."
-            : "Pengajuan akun untuk {$accountRequest->name} ({$normalizedEmail}) berhasil disetujui dan diaktifkan.";
+            ? "Pengajuan akun Google SSO untuk {$applicantName} ({$normalizedEmail}) berhasil disetujui. Staf dapat langsung masuk memakai tombol Masuk dengan Google."
+            : "Pengajuan akun untuk {$applicantName} ({$normalizedEmail}) berhasil disetujui dan diaktifkan.";
 
         return redirect()
             ->route('admin.account-requests.index')
@@ -172,25 +212,50 @@ class AccountRequestController extends Controller
      */
     public function reject(Request $request, AccountRequest $accountRequest): RedirectResponse
     {
-        if (! $accountRequest->isPending()) {
+        $validated = $request->validate(
+            [
+                'notes' => ['nullable', 'string', 'max:500'],
+            ],
+            [
+                'notes.string' => 'Alasan penolakan harus berupa teks.',
+                'notes.max' => 'Alasan penolakan tidak boleh lebih dari :max karakter.',
+            ],
+        );
+
+        $adminNotes = trim((string) ($validated['notes'] ?? ''));
+
+        $result = DB::transaction(function () use ($accountRequest, $request, $adminNotes): array {
+            $locked = AccountRequest::query()->lockForUpdate()->findOrFail($accountRequest->id);
+
+            if (! $locked->isPending()) {
+                return ['error' => self::ALREADY_PROCESSED_MESSAGE];
+            }
+
+            $updated = AccountRequest::query()
+                ->whereKey($locked->id)
+                ->where('status', AccountRequestStatus::Diajukan->value)
+                ->update([
+                    'status' => AccountRequestStatus::Ditolak->value,
+                    'processed_by' => $request->user()->id,
+                    'admin_notes' => $adminNotes !== '' ? $adminNotes : 'Pengajuan akun belum dapat disetujui oleh Admin.',
+                    'processed_at' => now(),
+                ]);
+
+            if ($updated === 0) {
+                return ['error' => self::ALREADY_PROCESSED_MESSAGE];
+            }
+
+            return ['email' => $locked->email];
+        });
+
+        if (isset($result['error'])) {
             return redirect()
                 ->route('admin.account-requests.index')
-                ->with('error', 'Pengajuan akun ini sudah pernah diproses sebelumnya.');
+                ->with('error', $result['error']);
         }
-
-        $request->validate([
-            'notes' => ['nullable', 'string', 'max:500'],
-        ]);
-
-        $accountRequest->update([
-            'status' => AccountRequestStatus::Ditolak,
-            'processed_by' => $request->user()->id,
-            'admin_notes' => $request->input('notes') ?: 'Pengajuan akun belum dapat disetujui oleh Admin.',
-            'processed_at' => now(),
-        ]);
 
         return redirect()
             ->route('admin.account-requests.index')
-            ->with('status', "Pengajuan akun untuk {$accountRequest->email} telah ditolak.");
+            ->with('status', "Pengajuan akun untuk {$result['email']} telah ditolak.");
     }
 }

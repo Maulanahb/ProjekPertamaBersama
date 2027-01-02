@@ -44,22 +44,57 @@ class OrderRevisionService
     public function view(SupplyOrder $order, bool $admin): array
     {
         $files = $admin ? DB::table('operational_evidence')->where('kind', 'revision')->whereIn('record_id', $this->history($order)->select('id'))->pluck('id', 'record_id') : [];
-        $history = $this->history($order)->latest('id')->get()->map(function (object $entry) use ($admin, $files): array {
+        $entries = $this->history($order)->latest('id')->get();
+        $actors = $admin ? DB::table('users')->whereIn('id', $entries->pluck('decided_by')->filter()->unique())->pluck('name', 'id') : [];
+        $history = $entries->map(function (object $entry) use ($admin, $files, $actors): array {
             $row = (array) $entry;
             $row['evidence_id'] = $files[$entry->id] ?? null;
             $row['changes'] = json_decode($entry->changes, true, 512, JSON_THROW_ON_ERROR);
-            if (! $admin) {
+            if ($admin) {
+                $row['decision_actor'] = $actors[$entry->decided_by] ?? null;
+            } else {
                 unset($row['requested_by'],$row['decided_by']);
             }
 
             return $row;
         });
         $editable = $this->editable($order);
+        $periodIds = $order->items->pluck('price_period_id')->filter()->unique()->values();
+        $periodMeta = null;
+        if ($periodIds->count() === 1) {
+            $periodRow = DB::table('price_periods')
+                ->where('id', $periodIds->first())
+                ->first(['id', 'customer_id', 'starts_on', 'ends_on']);
+            if ($periodRow) {
+                $periodMeta = [
+                    'id' => (int) $periodRow->id,
+                    'starts_on' => (string) $periodRow->starts_on,
+                    'ends_on' => (string) $periodRow->ends_on,
+                    'scope' => $periodRow->customer_id !== null ? 'customer' : 'global',
+                ];
+            }
+        } elseif ($periodIds->isEmpty()) {
+            try {
+                $quote = PricePeriodService::quote($order->order_date->toDateString(), (int) $order->customer_id);
+                $periodMeta = [
+                    'id' => $quote->id,
+                    'starts_on' => (string) $quote->startsOn,
+                    'ends_on' => (string) $quote->endsOn,
+                    'scope' => $quote->scope,
+                ];
+            } catch (ValidationException) {
+                $periodMeta = null;
+            }
+        }
 
         return [
             'admin' => $admin, 'editable' => $editable, 'history' => $history,
             'version' => 1 + $history->where('status', 'approved')->count(),
             'po' => $order->external_po_number ?: ($order->intake?->parsed_payload['po_number'] ?? $order->order_number),
+            'order_date' => $order->order_date->toDateString(),
+            'delivery_date' => $order->delivery_date->toDateString(),
+            'current_total' => round((float) $order->items->sum(static fn ($item): float => round((float) $item->quantity * (float) $item->unit_sell_price, 2)), 2),
+            'price_period' => $periodMeta,
             'catalog' => $editable ? array_values($this->catalog($order)) : [],
             'lines' => $order->items->map(fn ($item): array => ['id' => $item->id, 'name' => $item->raw_item_name, 'unit' => $item->unit, 'quantity' => (float) $item->quantity, 'price' => (float) $item->unit_sell_price])->values(),
         ];

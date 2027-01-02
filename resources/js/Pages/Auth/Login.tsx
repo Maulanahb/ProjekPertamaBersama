@@ -186,7 +186,7 @@ export default function Login({
                                             <AppLink
                                                 href={requestAccountUrl}
                                                 routeName="account-request.create"
-                                                className="inline-flex items-center gap-1 font-semibold text-primary hover:text-primary-dark hover:underline"
+                                                className="inline-flex items-center gap-1 font-semibold text-mas-green hover:text-primary-dark hover:underline"
                                             >
                                                 <span>
                                                     Ajukan Akun Staf untuk email
@@ -308,11 +308,11 @@ export default function Login({
                             autoComplete="email"
                             aria-invalid={emailInvalid ? true : undefined}
                             aria-describedby={emailDescribedBy}
-                            placeholder="nama@email.com"
+                            placeholder="nama@ptmas.co.id"
                             className={`h-11 w-full rounded-[10px] border bg-white pl-3.5 pr-11 text-sm text-ink placeholder:text-muted/80 transition-colors duration-150 focus:bg-white focus:outline-none focus:ring-2 ${
                                 emailInvalid
                                     ? 'border-danger-text focus:border-danger-text focus:ring-danger-text/20'
-                                    : 'border-line focus:border-secondary focus:ring-secondary/20'
+                                    : 'border-border-subtle focus:border-secondary focus:ring-secondary/20'
                             }`}
                         />
                         <Icon
@@ -358,7 +358,7 @@ export default function Login({
                             className={`h-11 w-full rounded-[10px] border bg-white pl-3.5 pr-11 text-sm text-ink placeholder:text-muted/80 transition-colors duration-150 focus:bg-white focus:outline-none focus:ring-2 ${
                                 passwordInvalid
                                     ? 'border-danger-text focus:border-danger-text focus:ring-danger-text/20'
-                                    : 'border-line focus:border-secondary focus:ring-secondary/20'
+                                    : 'border-border-subtle focus:border-secondary focus:ring-secondary/20'
                             }`}
                         />
                         <button
@@ -393,7 +393,7 @@ export default function Login({
                         <AppLink
                             href={route('password.request')}
                             routeName="password.request"
-                            className="inline-flex min-h-[44px] items-center text-xs font-medium text-muted hover:text-primary hover:underline"
+                            className="inline-flex min-h-[44px] items-center text-xs font-medium text-muted hover:text-mas-green hover:underline"
                         >
                             Lupa Kata Sandi?
                         </AppLink>

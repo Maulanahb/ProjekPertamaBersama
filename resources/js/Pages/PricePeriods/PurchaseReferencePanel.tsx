@@ -133,7 +133,7 @@ export function ReferenceTransactionsDialog({
                 pointHitRadius: 12,
                 pointBorderWidth: 1.5,
                 pointBackgroundColor: comparablePoints.map((pt) =>
-                    pt.isMultiPrice ? '#B45309' : '#3E68A8',
+                    pt.isMultiPrice ? '#B45309' : '#B91C1C',
                 ),
                 pointBorderColor: comparablePoints.map((pt) =>
                     pt.isMultiPrice ? '#78350F' : '#FFFFFF',
@@ -146,7 +146,7 @@ export function ReferenceTransactionsDialog({
                 label: 'Rata-rata tertimbang harian',
                 data: dailyPriceSeries(item.daily_trend, referenceStart) as Array<{ x: number; y: number }>,
                 spanGaps: false,
-                borderColor: '#6B7B8F',
+                borderColor: '#64748B',
                 borderWidth: 1.5,
                 borderDash: [4, 3],
                 pointRadius: 0,
@@ -167,7 +167,7 @@ export function ReferenceTransactionsDialog({
                 pointHoverRadius: 8,
                 pointHitRadius: 12,
                 pointBorderWidth: 1.5,
-                pointBackgroundColor: '#276C55',
+                pointBackgroundColor: '#15803D',
                 pointBorderColor: '#FFFFFF',
             });
         }
@@ -188,7 +188,7 @@ export function ReferenceTransactionsDialog({
                             boxWidth: 8,
                             boxHeight: 8,
                             padding: 12,
-                            color: '#526074',
+                            color: '#5B666E',
                         },
                     },
                     tooltip: {
@@ -556,13 +556,13 @@ export default function PurchaseReferencePanel({
                     {
                         label: 'Rata-rata Tertimbang',
                         data: chartItems.map((item) => item.weighted_avg_buy_price),
-                        backgroundColor: '#3E68A8',
+                        backgroundColor: '#B91C1C',
                         borderRadius: 6,
                     },
                     {
                         label: 'Maks',
                         data: chartItems.map((item) => item.max_buy_price),
-                        backgroundColor: '#276C55',
+                        backgroundColor: '#15803D',
                         borderRadius: 6,
                     },
                 ],
@@ -580,7 +580,7 @@ export default function PurchaseReferencePanel({
                             boxWidth: 8,
                             boxHeight: 8,
                             padding: 16,
-                            color: '#526074',
+                            color: '#5B666E',
                         },
                     },
                     tooltip: {

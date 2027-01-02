@@ -648,14 +648,14 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                 <Icon name="chevron-right" className="h-3.5 w-3.5 text-muted" />
                 <span
                     className={`inline-flex items-center gap-1.5 font-bold ${
-                        isEditable ? 'text-primary' : 'text-emerald-700'
+                        isEditable ? 'text-mas-green' : 'text-emerald-700'
                     }`}
                 >
                     <Icon name={isEditable ? 'pencil' : 'check'} className="h-4 w-4" />
                     2. Periksa rincian pesanan
                 </span>
                 <Icon name="chevron-right" className="h-3.5 w-3.5 text-muted" />
-                <span className={`inline-flex items-center gap-1.5 font-semibold ${!isEditable ? 'text-primary' : 'text-muted'}`}>
+                <span className={`inline-flex items-center gap-1.5 font-semibold ${!isEditable ? 'text-mas-green' : 'text-muted'}`}>
                     <Icon name="send" className="h-4 w-4" />
                     3. Diverifikasi Admin PT MAS
                 </span>
@@ -764,8 +764,8 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
             )}
 
             {intake.warnings.length > 0 && (
-                <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-emerald-200/80 bg-emerald-50/45 p-3.5 text-xs text-primary-dark">
-                    <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-emerald-200/80 bg-emerald-50/45 p-3.5 text-xs text-mas-green-dark">
+                    <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-mas-green" />
                     <div className="space-y-1">
                         {intake.warnings.map((w, idx) => (
                             <p key={idx}>{w}</p>
@@ -1026,7 +1026,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                         onChange={(e) => updateRow(idx, 'quantity', e.target.value)}
                                                         disabled={!isEditable}
                                                         required
-                                                        className="w-full min-w-[6rem] aria-[invalid=true]:border-amber-500 rounded border border-line bg-white px-2 py-1.5 text-right font-mono text-xs tabular-nums disabled:bg-slate-50"
+                                                        className="w-full min-w-[6rem] aria-invalid:border-amber-500 rounded border border-line bg-white px-2 py-1.5 text-right font-mono text-xs tabular-nums disabled:bg-slate-50"
                                                     />
                                                 </td>
                                                 <td className="px-3 py-2 align-top">
@@ -1039,10 +1039,10 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                         onChange={(e) => updateRow(idx, 'unit', e.target.value)}
                                                         disabled={!isEditable}
                                                         required
-                                                        className="w-full min-w-[6rem] aria-[invalid=true]:border-amber-500 rounded border border-line bg-white px-2 py-1.5 text-xs disabled:bg-slate-50"
+                                                        className="w-full min-w-[6rem] aria-invalid:border-amber-500 rounded border border-line bg-white px-2 py-1.5 text-xs disabled:bg-slate-50"
                                                     />
                                                     {isEditable && suggestedUnit && !row.unit.trim() && (
-                                                        <button type="button" className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 mt-1 text-xs font-semibold text-primary underline"
+                                                        <button type="button" className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 mt-1 text-xs font-semibold text-mas-green underline"
                                                             onClick={() => updateRow(idx, 'unit', suggestedUnit)}>
                                                             {`Gunakan ${suggestedUnit}`}
                                                         </button>

@@ -219,7 +219,7 @@ class MarginAnalyticsAndPurchaseReceiptTest extends TestCase
                 ->where('marketTrendAnalytics.0.current_buy_price', 38000)
                 ->where('marketTrendAnalytics.0.contract_price', 40000)
                 ->where('marketTrendAnalytics.0.price_source', 'market_note')
-                ->where('marketTrendAnalytics.0.price_source_label', 'Harga beli harian')
+                ->where('marketTrendAnalytics.0.price_source_label', 'Catatan pasar')
                 ->where('marketTrendAnalytics.0.spread_rp', 2000)
                 ->where('priceComparisonChart.buyPrices.0', 38000)
                 ->where('priceComparisonChart.sellPrices.0', 40000)
@@ -237,7 +237,7 @@ class MarginAnalyticsAndPurchaseReceiptTest extends TestCase
                 ->has('marketTrendAnalytics.0.history_points', 1)
             );
 
-        // 2. Jika ada nota penerimaan terkonfirmasi pada tanggal yang sama, nota menang atas catatan manual
+        // 2. Jika ada nota penerimaan terkonfirmasi lebih baru pada tanggal yang sama, nota menang atas catatan manual
         $receipt = MaterialReceipt::query()->create([
             'receipt_number' => 'RCV-SYNC-01',
             'purchase_date' => '2026-12-10',
@@ -245,7 +245,7 @@ class MarginAnalyticsAndPurchaseReceiptTest extends TestCase
             'status' => MaterialReceiptStatus::Confirmed,
             'created_by' => $owner->id,
             'confirmed_by' => $gudang->id,
-            'confirmed_at' => '2026-12-10 10:00:00',
+            'confirmed_at' => now()->addMinute(),
         ]);
         MaterialReceiptDetail::query()->create([
             'material_receipt_id' => $receipt->id,

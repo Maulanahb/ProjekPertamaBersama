@@ -43,7 +43,7 @@ export interface ReceiptDetail extends ReceiptHeader {
         ingredient_name: string;
         quantity: number;
         unit: string;
-        unit_price: number | null;
+        unit_price?: number | null;
         condition_label: string;
         accepted: boolean;
         notes: string | null;
@@ -59,12 +59,16 @@ interface PurchaseOrder {
 
 export interface ReceiptsIndexProps {
     receipts: Paginated<ReceiptSummary>;
+    pendingReceipts?: ReceiptSummary[];
     pendingPurchaseOrders: (PurchaseOrder & {
         order_date: string | null;
         total_ordered: number;
         total_accepted: number;
         total_remaining: number;
     })[];
+    flowContext?: Record<string, string | number>;
+    backUrl?: string | null;
+    backLabel?: string | null;
     statusCounts: Record<ReceiptTab, number>;
     filters: {
         status: ReceiptTab;
@@ -84,23 +88,30 @@ export type ReceiptItem = {
     damaged_quantity: number | string;
     damaged_condition: string;
     unit: string;
-    unit_price?: string;
+    unit_price: string;
     notes: string;
 };
 
 interface ReceiptOptions {
     purchaseOrders: (PurchaseOrder & { order_date?: string | null; vendor_id: number | null; items: ReceiptItem[] })[];
     suppliers: { id: number; name: string }[];
-    activeIngredients: { id: number; name: string; unit: string; standard_price?: string }[];
+    activeIngredients: { id: number; name: string; unit: string; standard_price: string }[];
     conditions: { value: string; label: string }[];
 }
 
 export interface ReceiptCreateProps extends ReceiptOptions {
+    shoppingItems: Pick<ReceiptItem, 'ingredient_id' | 'unit' | 'bought' | 'unit_price'>[];
     selectedPoId: number | null;
     today: string;
+    flowContext?: Record<string, string | number>;
+    backUrl?: string;
+    backLabel?: string;
 }
 
 export interface ReceiptEditProps extends ReceiptOptions {
+    flowContext?: Record<string, string | number>;
+    backUrl?: string;
+    backLabel?: string;
     receipt: Pick<ReceiptHeader, 'id' | 'receipt_number' | 'purchase_date' | 'receipt_date' | 'purchase_order_id'> & {
         supplier_id: number | null;
         shop?: string | null;
@@ -132,6 +143,8 @@ export interface StockTransaction {
 }
 
 export interface StockCardsIndexProps {
+    receiptContext?: { id: number; receipt_number: string; url: string } | null;
+    orderContext?: { id: number; order_number: string; url: string } | null;
     transactions: Paginated<StockTransaction>;
     ingredients: StockIngredient[];
     filters: {

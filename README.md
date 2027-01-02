@@ -23,7 +23,7 @@ Sistem ERP Distribusi Bahan Makanan & Frozen Food Rumah Sakit berbasis web untuk
 3. **Pengiriman.** Persetujuan Admin menghasilkan draf nota. Jadwal kirim menentukan kebutuhan belanja. Petugas memeriksa berat aktual sebelum menandai terkirim. Nota final memakai harga kontrak yang tersimpan.
 4. **Pengadaan dan stok.** Admin mencatat pembelian. Gudang memeriksa kondisi barang dan mengonfirmasi penerimaan fisik. Hanya jumlah layak yang menambah saldo.
 5. **Invoice dan analisis.** Rekap nota final yang layak per RS dan bulan realisasi. Admin memeriksa pelunasan, biaya operasional, omzet, estimasi HPP dan margin.
-6. **REST API v1.** Pesanan langsung melalui `POST /api/v1/supply-orders` memakai Sanctum dan `Idempotency-Key`. Pesanan menunggu konfirmasi Admin dalam status `pending`.
+6. **REST API v1.** Katalog bahan tersedia melalui Sanctum (`GET /api/v1/ingredients`) dengan kemampuan `ingredients:read`.
 
 ---
 
@@ -51,6 +51,8 @@ php artisan serve
 ```
 
 > Atur `GEMINI_API_KEY` untuk membaca foto, teks dan PDF. OrcaRouter dapat menjadi cadangan untuk teks dan gambar. Lihat [konfigurasi dan syarat pengalihan](docs/development/setup.md).
+
+Untuk instalasi lama, tetapkan `PTMAS_SUPER_ADMIN_EMAIL` ke email admin aktif milik pemilik sebelum migrasi. Tanpa nilai ini, migrasi hanya memilih pemilik jika tepat satu kandidat aktif memenuhi syarat.
 
 ### Akun Demo Lokal (`PtMasDemoSeeder`, Password: `password123`)
 

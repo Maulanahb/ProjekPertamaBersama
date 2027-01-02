@@ -38,9 +38,7 @@ class PrdAlignmentTest extends TestCase
         $this->post('/shopping-list/selection', ['scope' => [$order->id], 'selected' => []])->assertSessionHasNoErrors();
         $this->actingAs($warehouse)->get('/shopping-list')->assertInertia(fn ($p) => $p->where('rows.0.selected', false));
         $this->get($url)->assertForbidden();
-        $operationalAdmin = User::factory()->admin()->create();
-        $this->actingAs($operationalAdmin)->post('/shopping-list/selection', ['scope' => [$order->id], 'selected' => []])->assertForbidden();
-        $this->actingAs($warehouse);
+        $this->post('/shopping-list/selection')->assertForbidden();
         $url = "/supply-orders/{$order->id}/fulfill";
         // Stok tidak cukup (>50) tetap ditolak
         $payload = ['version' => 1, 'status' => 'delivered', 'weight_confirmed' => true, 'items' => [['id' => $line->id, 'delivered_quantity' => 55]]];

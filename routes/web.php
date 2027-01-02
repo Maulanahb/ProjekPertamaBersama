@@ -13,6 +13,7 @@ use App\Http\Controllers\LookupController;
 use App\Http\Controllers\MarginDashboardController;
 use App\Http\Controllers\MaterialReceiptController;
 use App\Http\Controllers\MonthlyInvoiceController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OrderIntakeController;
 use App\Http\Controllers\OrderRevisionController;
 use App\Http\Controllers\Owner\ReportController;
@@ -24,10 +25,13 @@ use App\Http\Controllers\ShoppingListController;
 use App\Http\Controllers\StockCardController;
 use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\SupplyOrderController;
+use App\Http\Controllers\TransactionHistoryController;
 use App\Services\PtMas\OperationalEvidence;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
+use Inertia\Response;
 
 // Halaman root langsung mengarahkan ke dashboard sesuai role bila login, atau halaman masuk PT MAS
 Route::get('/', function (Request $request): RedirectResponse {
@@ -37,6 +41,11 @@ Route::get('/', function (Request $request): RedirectResponse {
 
     return redirect()->route('login');
 })->name('welcome');
+
+// Halaman publik penjelasan alur kerja sistem PT. Manggala Areta Solusindo
+Route::get('/alur-kerja', function (): Response {
+    return Inertia::render('Auth/Workflow');
+})->name('workflow.index');
 
 // Redirect generic dashboard ke dashboard sesuai role
 Route::get('/dashboard', [DashboardController::class, 'index'])
@@ -55,9 +64,8 @@ Route::middleware(['auth', 'active', 'role:super_admin,admin'])->prefix('admin')
     Route::get('/price-periods/{id}/export', [PricePeriodController::class, 'export'])->whereNumber('id')->name('price-periods.export');
 });
 
-// 1b. Khusus Super Admin (Pemilik): Manajemen Akun, Publish Kontrak, Margin/Laba & Biaya Lain
+// 1b. Khusus Super Admin (Pemilik): Manajemen Akun, Publish Kontrak, Margin/Laba BI & Biaya Lain
 Route::middleware(['auth', 'active', 'role:super_admin'])->prefix('admin')->name('admin.')->group(function () {
-    // Manajemen Pengguna (4 Peran PT MAS: Super Admin, Admin Operasional, Gudang, Portal RS)
     Route::get('/users', [UserController::class, 'index'])->name('users.index');
     Route::get('/users/create', [UserController::class, 'create'])->name('users.create');
     Route::post('/users', [UserController::class, 'store'])->name('users.store');
@@ -69,12 +77,10 @@ Route::middleware(['auth', 'active', 'role:super_admin'])->prefix('admin')->name
     Route::put('/users/{user}/reset-password', [UserController::class, 'resetPassword'])->withTrashed()->name('users.reset-password');
     Route::patch('/users/{user}/unlink-google', [UserController::class, 'unlinkGoogle'])->withTrashed()->name('users.unlink-google');
 
-    // Permintaan Pemulihan Kata Sandi
     Route::get('/password-resets', [PasswordResetRequestController::class, 'index'])->name('password-resets.index');
     Route::put('/password-resets/{passwordReset}/approve', [PasswordResetRequestController::class, 'approve'])->name('password-resets.approve');
     Route::patch('/password-resets/{passwordReset}/reject', [PasswordResetRequestController::class, 'reject'])->name('password-resets.reject');
 
-    // Permintaan Pembuatan Akun Staf
     Route::get('/account-requests', [AdminAccountRequestController::class, 'index'])->name('account-requests.index');
     Route::put('/account-requests/{accountRequest}/approve', [AdminAccountRequestController::class, 'approve'])->name('account-requests.approve');
     Route::patch('/account-requests/{accountRequest}/reject', [AdminAccountRequestController::class, 'reject'])->name('account-requests.reject');
@@ -82,12 +88,13 @@ Route::middleware(['auth', 'active', 'role:super_admin'])->prefix('admin')->name
     Route::post('/price-periods/{id}/publish', [PricePeriodController::class, 'publish'])->whereNumber('id')->name('price-periods.publish');
 
     // Dashboard Margin & Profit Bersih Owner + Harga Beli Pasar & Beban Operasional
+    Route::get('/analytics', [DashboardController::class, 'admin'])->name('analytics');
+    Route::put('/analytics/targets', [MarginDashboardController::class, 'updateTargets'])->name('analytics.targets');
     Route::get('/margin', [MarginDashboardController::class, 'index'])->name('margin.index');
     Route::post('/market-prices', [MarginDashboardController::class, 'updateMarketPrice'])->name('market-prices.update');
     Route::post('/expenses', [MarginDashboardController::class, 'storeExpense'])->name('expenses.store');
     Route::delete('/expenses/{operationalExpense}', [MarginDashboardController::class, 'destroyExpense'])->name('expenses.destroy');
 
-    // Tanda Tangan Permanen Pemilik (Opt-In — Kosong Default Untuk Tinta Basah; Preset Privat Khusus Super Admin)
     Route::get('/owner-signature/preset', [OwnerSignatureController::class, 'preset'])->name('owner-signature.preset');
     Route::post('/owner-signature', [OwnerSignatureController::class, 'store'])->name('owner-signature.store');
     Route::delete('/owner-signature', [OwnerSignatureController::class, 'destroy'])->name('owner-signature.destroy');
@@ -107,12 +114,13 @@ Route::middleware(['auth', 'active', 'role:super_admin,gudang'])->prefix('gudang
     Route::get('/dashboard', [DashboardController::class, 'gudang'])->name('dashboard');
 });
 
-// Pencarian server-side ringan untuk dropdown katalog bahan baku (khusus internal)
+// Pencarian server-side ringan untuk dropdown katalog bahan baku & pesanan/nota (khusus internal)
 Route::middleware(['auth', 'active', 'role:super_admin,admin,gudang', 'throttle:60,1'])->prefix('lookup')->name('lookup.')->group(function () {
     Route::get('/ingredients', [LookupController::class, 'ingredients'])->name('ingredients');
+    Route::get('/orders', [LookupController::class, 'orders'])->name('orders');
 });
 
-// Pusat Cetak Laporan (Super Admin, Admin & Gudang)
+// Pusat Cetak Laporan (Super Admin, Admin & Gudang; laporan gudang/pengadaan terisolasi per role)
 Route::middleware(['auth', 'active', 'role:super_admin,admin,gudang'])->prefix('reports')->name('reports.')->group(function () {
     Route::get('/', [ReportController::class, 'index'])->name('index');
     Route::get('/supply-orders', [ReportController::class, 'supplyOrders'])->name('supply-orders');
@@ -129,7 +137,7 @@ Route::middleware(['auth', 'active', 'role:super_admin'])->prefix('reports')->na
     Route::get('/suppliers', [ReportController::class, 'suppliers'])->name('suppliers');
 });
 
-// Master Katalog Bahan Baku / SKU (Super Admin & Admin kelola; Gudang read-only stok & katalog)
+// Master Katalog Bahan Baku / SKU (Super Admin & Admin kelola; Gudang read-only stok & katalog tanpa harga)
 Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/ingredients', [IngredientController::class, 'index'])
         ->middleware('role:super_admin,admin,gudang')
@@ -197,7 +205,7 @@ Route::middleware(['auth', 'active', 'role:super_admin,admin'])->group(function 
     Route::delete('/customers/{customer}', [CustomerController::class, 'destroy'])->name('customers.destroy');
 });
 
-// Purchase Order Pengadaan ke Vendor / Pasar (khusus Super Admin agar harga beli tetap rahasia dari Gudang & Admin)
+// Purchase Order Pengadaan ke Vendor / Pasar (khusus Super Admin)
 Route::middleware(['auth', 'active', 'role:super_admin'])->group(function () {
     Route::get('/purchase-orders', [PurchaseOrderController::class, 'index'])->name('purchase-orders.index');
     Route::get('/purchase-orders/create', [PurchaseOrderController::class, 'create'])->name('purchase-orders.create');
@@ -206,20 +214,19 @@ Route::middleware(['auth', 'active', 'role:super_admin'])->group(function () {
     Route::patch('/purchase-orders/{purchaseOrder}/status', [PurchaseOrderController::class, 'updateStatus'])->name('purchase-orders.update-status');
 });
 
-// Penerimaan Bahan Baku dari Vendor & Konfirmasi Fisik Gudang (Super Admin & Gudang)
+// Penerimaan Bahan Baku dari Vendor & Konfirmasi Fisik Gudang (khusus Super Admin & Gudang)
 Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/material-receipts', [MaterialReceiptController::class, 'index'])
         ->middleware('role:super_admin,gudang')
         ->name('material-receipts.index');
-    Route::get('/material-receipts/create', [MaterialReceiptController::class, 'create'])
-        ->middleware('role:super_admin,gudang')
-        ->name('material-receipts.create');
-    Route::post('/material-receipts', [MaterialReceiptController::class, 'store'])
-        ->middleware('role:super_admin,gudang')
-        ->name('material-receipts.store');
-    Route::post('/material-receipts/interpret', [ReceiptAllocationController::class, 'interpret'])
-        ->middleware(['role:super_admin,gudang', 'throttle:10,1'])
-        ->name('material-receipts.interpret');
+    Route::middleware('role:super_admin,gudang')->group(function (): void {
+        Route::post('/material-receipts/vendors', [MaterialReceiptController::class, 'storeVendor'])->middleware('throttle:20,1')->name('material-receipts.vendors.store');
+        Route::post('/material-receipts/interpret', [ReceiptAllocationController::class, 'interpret'])->middleware('throttle:10,1')->name('material-receipts.interpret');
+        Route::get('/material-receipts/create', [MaterialReceiptController::class, 'create'])
+            ->name('material-receipts.create');
+        Route::post('/material-receipts', [MaterialReceiptController::class, 'store'])
+            ->name('material-receipts.store');
+    });
     Route::get('/material-receipts/{materialReceipt}', [MaterialReceiptController::class, 'show'])
         ->middleware('role:super_admin,gudang')
         ->name('material-receipts.show');
@@ -241,22 +248,18 @@ Route::middleware(['auth', 'active'])->group(function () {
 });
 
 // Kartu Mutasi Stok Bahan & Stock Opname Fisik (khusus Super Admin & Gudang)
-Route::middleware(['auth', 'active'])->group(function () {
-    Route::get('/stock-cards', [StockCardController::class, 'index'])
-        ->middleware('role:super_admin,gudang')
-        ->name('stock-cards.index');
-    Route::get('/stock-adjustments/create', [StockCardController::class, 'createAdjustment'])
-        ->middleware('role:gudang')
-        ->name('stock-adjustments.create');
-    Route::post('/stock-adjustments', [StockCardController::class, 'storeAdjustment'])
-        ->middleware('role:gudang')
-        ->name('stock-adjustments.store');
+Route::middleware(['auth', 'active', 'role:super_admin,gudang'])->group(function () {
+    Route::get('/stock-cards', [StockCardController::class, 'index'])->name('stock-cards.index');
+    Route::get('/stock-adjustments/create', [StockCardController::class, 'createAdjustment'])->name('stock-adjustments.create');
+    Route::post('/stock-adjustments', [StockCardController::class, 'storeAdjustment'])->name('stock-adjustments.store');
 });
 
 Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->middleware('throttle:step-up')->name('profile.destroy');
+    Route::post('/notifications/{id}/read', [NotificationController::class, 'markRead'])->whereUuid('id')->name('notifications.read');
+    Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead'])->name('notifications.read-all');
 });
 
 // Ekspor Data Excel/CSV & PDF (khusus internal Super Admin, Admin & Gudang)
@@ -275,7 +278,10 @@ Route::middleware(['auth', 'active', 'role:super_admin,admin'])->prefix('order-i
     Route::post('/', [OrderIntakeController::class, 'store'])->name('store');
     Route::post('/demo-preset', [OrderIntakeController::class, 'demoPreset'])->name('demo-preset');
     Route::get('/{orderIntake}/review', [OrderIntakeController::class, 'review'])->name('review');
-    Route::post('/{orderIntake}/ingredient', [OrderIntakeController::class, 'addIngredient'])->middleware('role:super_admin')->name('ingredient');
+    Route::post('/{orderIntake}/draft', [OrderIntakeController::class, 'saveDraft'])->name('draft');
+    Route::post('/{orderIntake}/ingredient', [OrderIntakeController::class, 'addIngredient'])
+        ->middleware('role:super_admin')
+        ->name('ingredient');
     Route::post('/{orderIntake}/gemini', [OrderIntakeController::class, 'fillWithGemini'])->middleware('throttle:10,1')->name('gemini');
     Route::post('/{orderIntake}/approve', [OrderIntakeController::class, 'approve'])->name('approve');
     Route::post('/{orderIntake}/reject', [OrderIntakeController::class, 'reject'])->name('reject');
@@ -294,15 +300,20 @@ Route::middleware(['auth', 'active', 'role:super_admin,admin'])->prefix('supply-
 });
 
 Route::middleware(['auth', 'active', 'role:super_admin,gudang'])->group(function (): void {
+    Route::get('/operational-evidence/{id}', [OperationalEvidence::class, 'download'])->whereNumber('id')->name('operational-evidence.download');
     Route::get('/shopping-list', [ShoppingListController::class, 'index'])->name('shopping-list.index');
     Route::post('/shopping-list/{supplyOrder}/reserve', [ShoppingListController::class, 'reserve'])->name('shopping-list.reserve');
-    Route::post('/shopping-list/selection', [ShoppingListController::class, 'selection'])->name('shopping-list.selection');
+    Route::post('/shopping-list/{supplyOrder}/complete-packing', [ShoppingListController::class, 'completePacking'])->name('shopping-list.complete-packing');
 });
 
 Route::middleware(['auth', 'active', 'role:super_admin'])->group(function (): void {
-    Route::get('/operational-evidence/{id}', [OperationalEvidence::class, 'download'])->whereNumber('id')->name('operational-evidence.download');
+    Route::post('/shopping-list/selection', [ShoppingListController::class, 'selection'])->name('shopping-list.selection');
     Route::post('/shopping-list/allocate', [ReceiptAllocationController::class, 'store'])->name('shopping-list.allocate');
 });
+
+Route::middleware(['auth', 'active', 'role:super_admin'])
+    ->get('/transaction-history', [TransactionHistoryController::class, 'index'])
+    ->name('transaction-history.index');
 
 Route::middleware(['auth', 'active', 'role:super_admin,admin'])->post('/supply-orders/{supplyOrder}/cancel', [SupplyOrderController::class, 'cancel'])->name('supply-orders.cancel');
 
@@ -310,7 +321,9 @@ Route::middleware(['auth', 'active', 'role:super_admin,admin,gudang'])->prefix('
 
     Route::get('/', [SupplyOrderController::class, 'index'])->name('index');
     Route::get('/{supplyOrder}', [SupplyOrderController::class, 'show'])->name('show');
-    Route::post('/{supplyOrder}/fulfill', [SupplyOrderController::class, 'fulfill'])->middleware('role:super_admin,gudang')->name('fulfill');
+    Route::post('/{supplyOrder}/fulfill', [SupplyOrderController::class, 'fulfill'])
+        ->middleware('role:super_admin,gudang')
+        ->name('fulfill');
 });
 
 Route::middleware(['auth', 'active', 'role:super_admin,admin'])->group(function () {
@@ -336,7 +349,13 @@ Route::middleware(['auth', 'active', 'role:super_admin,admin,gudang,customer'])
 Route::middleware(['auth', 'active', 'role:super_admin,admin'])->prefix('monthly-invoices')->name('monthly-invoices.')->group(function () {
     Route::get('/', [MonthlyInvoiceController::class, 'index'])->name('index');
     Route::post('/generate', [MonthlyInvoiceController::class, 'generate'])->name('generate');
+    Route::get('/export/invoice/pdf', [MonthlyInvoiceController::class, 'exportPeriodInvoicePdf'])->name('export.invoice-pdf');
+    Route::get('/export/invoice/print', [MonthlyInvoiceController::class, 'exportPeriodInvoicePrint'])->name('export.invoice-print');
+    Route::get('/export/invoice/xlsx', [MonthlyInvoiceController::class, 'exportPeriodInvoiceXlsx'])->name('export.invoice-xlsx');
+    Route::get('/export/po-recap/pdf', [MonthlyInvoiceController::class, 'exportPeriodPoRecapPdf'])->name('export.po-recap-pdf');
+    Route::get('/export/po-recap/xlsx', [MonthlyInvoiceController::class, 'exportPeriodPoRecapXlsx'])->name('export.po-recap-xlsx');
     Route::get('/{monthlyInvoice}', [MonthlyInvoiceController::class, 'show'])->name('show');
+    Route::get('/{monthlyInvoice}/xlsx', [MonthlyInvoiceController::class, 'xlsx'])->name('xlsx');
     Route::post('/{monthlyInvoice}/refresh-draft', [MonthlyInvoiceController::class, 'refreshDraft'])->name('refresh-draft');
     Route::delete('/{monthlyInvoice}/draft', [MonthlyInvoiceController::class, 'discardDraft'])->name('discard-draft');
     Route::post('/{monthlyInvoice}/issue', [MonthlyInvoiceController::class, 'issue'])->name('issue');
@@ -355,7 +374,7 @@ Route::middleware(['auth', 'active', 'role:super_admin,admin,customer'])
     ->name('monthly-invoices.pdf');
 
 Route::middleware(['auth', 'active', 'role:super_admin,admin,customer'])
-    ->get('/monthly-invoices/{monthlyInvoice}/print', [MonthlyInvoiceController::class, 'print'])
+    ->get('/monthly-invoices/{monthlyInvoice}/print', [MonthlyInvoiceController::class, 'printView'])
     ->name('monthly-invoices.print');
 
 // 4. Portal Web Customer Rumah Sakit (Isolasi ketat berbasis user.customer_id)
@@ -363,6 +382,7 @@ Route::middleware(['auth', 'active', 'role:customer'])->prefix('portal')->name('
     Route::get('/dashboard', [PortalController::class, 'dashboard'])->name('dashboard');
     Route::get('/catalog', [PortalController::class, 'catalog'])->name('catalog');
     Route::get('/orders', [PortalController::class, 'ordersIndex'])->name('orders.index');
+    Route::get('/orders/lookup', [PortalController::class, 'lookupOrders'])->middleware('throttle:60,1')->name('orders.lookup');
     Route::get('/orders/create', [PortalController::class, 'createOrder'])->name('orders.create');
     Route::get('/orders/intake-prices', [PortalController::class, 'intakePrices'])->name('orders.intake-prices');
     Route::post('/orders/intake', [PortalController::class, 'storeIntakeOrder'])->name('orders.store-intake');

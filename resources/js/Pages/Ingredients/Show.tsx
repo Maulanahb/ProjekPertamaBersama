@@ -1,5 +1,4 @@
 import { usePage } from '@inertiajs/react';
-import FlashAlert from '@/Components/Feedback/FlashAlert';
 import AppLink from '@/Components/Navigation/AppLink';
 import Card from '@/Components/Ui/Card';
 import Icon from '@/Components/Ui/Icon';
@@ -10,8 +9,8 @@ import type { IngredientShowProps } from '@/types/ingredient';
 export default function Show({ ingredient }: IngredientShowProps) {
     const { auth } = usePage().props;
     const canManage = Boolean(auth.permissions['ingredients.manage']);
-    const canViewStock = Boolean(auth.permissions['ingredients.stock.view']);
-    const canViewBuyPrice = Boolean(auth.permissions['ingredients.buy_price.view']);
+    const canViewStock = Boolean(auth.permissions['warehouse.access']);
+    const canViewBuyPrice = Boolean(auth.permissions['ptmas.margin.view']);
 
     return (
         <ErpLayout title={`Detail Bahan Baku: ${ingredient.name}`}>
@@ -57,7 +56,7 @@ export default function Show({ ingredient }: IngredientShowProps) {
                     <AppLink
                         href={route('ingredients.index')}
                         routeName="ingredients.index"
-                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-2 rounded-input border border-line bg-white px-4 py-2.5 text-label uppercase text-ink transition hover:bg-primary/5"
+                        className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-2 rounded-input border border-outline bg-white px-4 py-2.5 text-label uppercase text-ink transition hover:bg-primary/5"
                     >
                         <Icon name="arrow-left" className="h-4 w-4" />
                         Kembali ke Daftar
@@ -76,45 +75,43 @@ export default function Show({ ingredient }: IngredientShowProps) {
             </div>
 
             <div className="space-y-6">
-                <FlashAlert />
 
-                {canViewStock &&
-                    (ingredient.is_out_of_stock ? (
-                        <div
-                            className="rounded-input border border-danger-text/20 bg-danger-bg p-4 text-body text-danger-text"
-                            role="alert"
-                        >
-                            <p className="font-semibold">
-                                Peringatan: stok bahan baku habis
-                            </p>
-                            <p className="mt-1 text-small">
-                                Persediaan saat ini 0,00 {ingredient.unit},
-                                sementara batas stok minimum adalah{' '}
-                                {formatDecimal(ingredient.minimum_stock ?? 0, 2, 2)}{' '}
-                                {ingredient.unit}. Segera lakukan pengadaan atau
-                                pemesanan ke supplier.
-                            </p>
-                        </div>
-                    ) : ingredient.is_low_stock ? (
-                        <div
-                            className="rounded-input border border-amber-200 bg-amber-50 p-4 text-body text-amber-800"
-                            role="alert"
-                        >
-                            <p className="font-semibold">
-                                Peringatan: batas minimum stok
-                            </p>
-                            <p className="mt-1 text-small">
-                                Persediaan saat ini (
-                                {formatDecimal(ingredient.current_stock ?? 0, 2, 2)}{' '}
-                                {ingredient.unit}) berada di bawah atau menyentuh
-                                batas minimum (
-                                {formatDecimal(ingredient.minimum_stock ?? 0, 2, 2)}{' '}
-                                {ingredient.unit}). Dibutuhkan restock minimal{' '}
-                                {formatDecimal(ingredient.stock_deficit ?? 0, 2, 2)}{' '}
-                                {ingredient.unit}.
-                            </p>
-                        </div>
-                    ) : null)}
+                {canViewStock && ingredient.is_out_of_stock ? (
+                    <div
+                        className="rounded-input border border-danger-text/20 bg-danger-bg p-4 text-body text-danger-text"
+                        role="alert"
+                    >
+                        <p className="font-semibold">
+                            Peringatan: stok bahan baku habis
+                        </p>
+                        <p className="mt-1 text-small">
+                            Persediaan saat ini 0,00 {ingredient.unit},
+                            sementara batas stok minimum adalah{' '}
+                            {formatDecimal(ingredient.minimum_stock ?? 0, 2, 2)}{' '}
+                            {ingredient.unit}. Segera lakukan pengadaan atau
+                            pemesanan ke supplier.
+                        </p>
+                    </div>
+                ) : canViewStock && ingredient.is_low_stock ? (
+                    <div
+                        className="rounded-input border border-amber-200 bg-amber-50 p-4 text-body text-amber-800"
+                        role="alert"
+                    >
+                        <p className="font-semibold">
+                            Peringatan: batas minimum stok
+                        </p>
+                        <p className="mt-1 text-small">
+                            Persediaan saat ini (
+                            {formatDecimal(ingredient.current_stock ?? 0, 2, 2)}{' '}
+                            {ingredient.unit}) berada di bawah atau menyentuh
+                            batas minimum (
+                            {formatDecimal(ingredient.minimum_stock ?? 0, 2, 2)}{' '}
+                            {ingredient.unit}). Dibutuhkan restock minimal{' '}
+                            {formatDecimal(ingredient.stock_deficit ?? 0, 2, 2)}{' '}
+                            {ingredient.unit}.
+                        </p>
+                    </div>
+                ) : null}
 
                 <Card className="w-full sm:p-8">
                     <p className="text-small text-muted">

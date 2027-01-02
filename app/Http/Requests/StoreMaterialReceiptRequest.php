@@ -14,7 +14,7 @@ use Illuminate\Validation\Validator;
 class StoreMaterialReceiptRequest extends FormRequest
 {
     /**
-     * Hanya Admin yang dapat membuat draft penerimaan bahan.
+     * Staf pembelian yang dapat membuat draft penerimaan bahan.
      */
     public function authorize(): bool
     {
@@ -31,8 +31,9 @@ class StoreMaterialReceiptRequest extends FormRequest
     {
         return [
             'submission_id' => ['sometimes', 'string', 'size:32', 'alpha_num:ascii'],
+            'confirm_immediately' => ['sometimes', 'boolean'],
             'separate_purchase' => ['sometimes', 'boolean'],
-            'purchase_order_id' => ['nullable', 'integer', 'exists:purchase_orders,id'],
+            'purchase_order_id' => [Rule::prohibitedIf(! $this->user()->isSuperAdmin()), 'nullable', 'integer', 'exists:purchase_orders,id'],
             'supplier_id' => ['nullable', 'integer', 'exists:vendors,id'],
             'shop' => ['nullable', 'string', 'max:150'],
             'evidence' => 'nullable|file|mimes:jpg,jpeg,png,webp,pdf|max:8192',

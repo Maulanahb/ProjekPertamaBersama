@@ -19,7 +19,7 @@ class UpdateIngredientRequest extends FormRequest
         /** @var User|null $user */
         $user = $this->user();
 
-        return $user !== null && $user->isAdmin();
+        return $user !== null && ($user->isAdmin() || $user->isGudang());
     }
 
     /**
@@ -32,7 +32,9 @@ class UpdateIngredientRequest extends FormRequest
         /** @var Ingredient|string|int|null $ingredient */
         $ingredient = $this->route('ingredient');
         $ingredientId = $ingredient instanceof Ingredient ? $ingredient->id : $ingredient;
-        $requireMinimumStock = ! ($this->user() instanceof User && $this->user()->isOperationalAdminOnly());
+        /** @var User|null $user */
+        $user = $this->user();
+        $requiresMinimumStock = $user === null || $user->canAccessWarehouse();
 
         return [
             'name' => [
@@ -46,7 +48,7 @@ class UpdateIngredientRequest extends FormRequest
             ],
             'category' => ['nullable', 'string', 'max:100', new NoTestLabel],
             'unit' => ['required', 'string', 'max:50'],
-            'minimum_stock' => [$requireMinimumStock ? 'required' : 'nullable', 'numeric', 'min:0'],
+            'minimum_stock' => $requiresMinimumStock ? ['required', 'numeric', 'min:0'] : ['nullable', 'numeric', 'min:0'],
             'current_stock' => ['nullable', 'numeric', 'min:0'],
             'standard_price' => ['nullable', 'numeric', 'min:0'],
             'selling_price' => ['nullable', 'numeric', 'min:0'],

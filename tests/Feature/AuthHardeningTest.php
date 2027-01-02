@@ -114,12 +114,27 @@ class AuthHardeningTest extends TestCase
     {
         $admin = User::factory()->admin()->make();
         config(['app.url' => 'https://foodflow.test']);
-        foreach (['//foodflow.test/profile', 'https://other.test/profile', 'ftp://foodflow.test/profile', 'javascript:alert(1)', '/gudang/dashboard', '/\\other.test/profile'] as $url) {
+        foreach (['//foodflow.test/profile', 'https://other.test/profile', 'ftp://foodflow.test/profile', 'javascript:alert(1)', '/portal/dashboard', '/\\other.test/profile'] as $url) {
             $this->assertFalse($admin->canAccessIntendedPath($url), $url);
         }
         $this->assertTrue($admin->canAccessIntendedPath('https://FOODFLOW.test/admin/dashboard'));
         $this->assertTrue($admin->canAccessIntendedPath('http://'.request()->getHost().'/profile'));
         $this->assertTrue($admin->canAccessIntendedPath('/profile'));
+        foreach (['/gudang/dashboard', '/shopping-list', '/material-receipts/create', '/reports/inventory', '/admin/price-periods/purchase-reference'] as $blocked) {
+            $this->assertFalse($admin->canAccessIntendedPath($blocked), $blocked);
+        }
+        $superAdmin = User::factory()->superAdmin()->make();
+        $gudang = User::factory()->gudang()->make();
+        $this->assertTrue($superAdmin->canAccessIntendedPath('/gudang/dashboard'));
+        $this->assertTrue($gudang->canAccessIntendedPath('/gudang/dashboard'));
+        $this->assertTrue($superAdmin->canAccessIntendedPath('/admin/price-periods/purchase-reference'));
+        $this->assertTrue($superAdmin->canAccessIntendedPath('/admin/purchase-prices'));
+        $this->assertFalse($admin->canAccessIntendedPath('/admin/purchase-prices'));
+        $this->assertTrue($gudang->canAccessIntendedPath('/admin/purchase-prices'));
+        $this->assertTrue($gudang->canAccessIntendedPath('/admin/price-periods/purchase-reference'));
+        $this->assertFalse($gudang->canAccessIntendedPath('/admin/price-periods'));
+        $this->assertFalse($gudang->canAccessIntendedPath('/admin/margin'));
+        $this->assertFalse($admin->canAccessIntendedPath('/admin/price-periods/market-notes'));
     }
 
     private function createAdmin(): User
@@ -336,7 +351,7 @@ class AuthHardeningTest extends TestCase
         $this->assertStringContainsString('Lupa Kata Sandi?', (string) $loginSource);
         $this->assertStringContainsString('autoComplete="email"', (string) $loginSource);
         $this->assertStringContainsString('autoComplete="current-password"', (string) $loginSource);
-        $this->assertStringContainsString('placeholder="nama@email.com"', (string) $loginSource);
+        $this->assertStringContainsString('placeholder="nama@ptmas.co.id"', (string) $loginSource);
         $this->assertStringNotContainsString('admin@foodflow.test', (string) $loginSource);
         $this->assertStringContainsString('showEmailFieldError', (string) $loginSource);
 

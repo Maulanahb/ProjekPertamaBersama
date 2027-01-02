@@ -71,7 +71,7 @@ export default function ForgotPassword({ status }: ForgotPasswordPageProps) {
                     : 'Masukkan email terdaftar. Permintaan akan diteruskan ke Admin.'}
             </p>
 
-            <div className="mt-4 rounded-input border border-blue-200 bg-blue-50/70 p-3 text-xs text-blue-900">
+            <div className="mt-4 rounded-input border border-border-subtle bg-mas-green-soft/60/70 p-3 text-xs text-mas-green-dark">
                 Khusus akun <strong>Email &amp; Kata Sandi</strong>. Jika Anda
                 biasa masuk melalui <strong>Akun Google</strong>, Anda tidak
                 perlu mengajukan atur ulang kata sandi — silakan langsung masuk

@@ -22,7 +22,7 @@ export interface IngredientFilters {
     search: string;
     category: string;
     status: '' | 'active' | 'inactive';
-    stock_status?: '' | 'low_stock' | 'out_of_stock' | 'sufficient';
+    stock_status: '' | 'low_stock' | 'out_of_stock' | 'sufficient';
     sort?: string;
     dir?: 'asc' | 'desc';
 }

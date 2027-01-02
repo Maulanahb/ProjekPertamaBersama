@@ -1,6 +1,10 @@
 import { router, useForm, usePage } from '@inertiajs/react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { FormField, TextareaInput } from '@/Components/Forms/FormInputs';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+    FormField,
+    RequiredFieldsLegend,
+    TextareaInput,
+} from '@/Components/Forms/FormInputs';
 import {
     clearFormDraftKeys,
     useFormDraft,
@@ -8,12 +12,49 @@ import {
 } from '@/lib/useFormDraft';
 import type { GeneratedPasswordProps, PasswordReset, RequestsIndexProps } from '@/types/admin';
 import {
-    DraftActionDialog,
     getRequestDraftKeys,
+    getRequestHttpExceptionMessage,
+    PASSWORD_RESET_ALREADY_PROCESSED_MESSAGE,
     RejectDialog,
+    REQUEST_NETWORK_ERROR_MESSAGE,
+    RequestDialog,
     RequestList,
 } from '../AccountRequests/Index';
-import { PasswordFields } from '../Users/UserForm';
+import {
+    focusFirstInvalidField,
+    PasswordFields,
+    usePasswordValidation,
+} from '../Users/UserForm';
+
+type ResetMode = 'auto' | 'manual';
+
+const resetModes: Array<[ResetMode, string]> = [
+    ['auto', 'Otomatis Sistem'],
+    ['manual', 'Ketik Manual'],
+];
+
+interface ResetDraftData {
+    mode: ResetMode;
+    notes?: string;
+}
+
+function deriveResetDraftKey(action: string): string {
+    try {
+        const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
+        const pathname = new URL(action, origin).pathname;
+        const resetRequestMatch = pathname.match(/\/admin\/password-resets\/(\d+)\/approve$/);
+        if (resetRequestMatch) {
+            return `password-reset:approve:${resetRequestMatch[1]}`;
+        }
+        const userResetMatch = pathname.match(/\/admin\/users\/(\d+)\/reset-password$/);
+        if (userResetMatch) {
+            return `admin-user:reset-password:${userResetMatch[1]}`;
+        }
+        return `password-reset:action:${pathname.replace(/[^a-zA-Z0-9_-]+/g, '-')}`;
+    } catch {
+        return `password-reset:action:${action.replace(/[^a-zA-Z0-9_-]+/g, '-')}`;
+    }
+}
 
 export function GeneratedPassword({ generatedPassword, generatedPasswordUser }: GeneratedPasswordProps) {
     const { flash } = usePage();
@@ -63,30 +104,13 @@ export function GeneratedPassword({ generatedPassword, generatedPasswordUser }: 
     );
 }
 
-type ResetMode = 'auto' | 'manual';
-
-interface ResetDraftData {
-    mode: ResetMode;
-    notes?: string;
-}
-
-export function ResetDialog({
-    name,
-    action,
-    draftKey,
-    request = false,
-    requestId,
-    onClose,
-}: {
-    name: string;
-    action: string;
-    draftKey?: string;
-    request?: boolean;
-    requestId?: number;
-    onClose: () => void;
+export function ResetDialog({ name, action, draftKey, request = false, requestId, onClose }: {
+    name: string; action: string; draftKey?: string; request?: boolean; requestId?: number; onClose: () => void;
 }) {
     const { auth } = usePage().props;
-    const { data, setData, transform, put, processing, errors, reset } = useForm<{
+    const formRef = useRef<HTMLFormElement>(null);
+    const [transportError, setTransportError] = useState<string | null>(null);
+    const { data, setData, transform, put, processing, errors, reset, clearErrors } = useForm<{
         mode: ResetMode;
         password: string;
         password_confirmation: string;
@@ -96,6 +120,14 @@ export function ResetDialog({
         password: '',
         password_confirmation: '',
         notes: '',
+    });
+
+    const passwordValidation = usePasswordValidation({
+        password: data.password,
+        passwordConfirmation: data.password_confirmation,
+        suffix: ' Baru',
+        serverErrors: errors,
+        clearServerError: (field) => clearErrors(field),
     });
 
     const draftData = useMemo<ResetDraftData>(
@@ -108,8 +140,7 @@ export function ResetDialog({
         (data.password !== '' || data.password_confirmation !== '');
 
     const { clearDraft, notice } = useFormDraft<ResetDraftData>({
-        key: draftKey ?? (requestId != null ? `password-reset:approve:${requestId}` : 'password-reset:direct'),
-        enabled: Boolean(draftKey || requestId != null),
+        key: draftKey ?? deriveResetDraftKey(action),
         data: draftData,
         dirty: isSafeDirty,
         restore: (saved) => {
@@ -118,17 +149,55 @@ export function ResetDialog({
             }
             setData((current) => ({
                 ...current,
-                mode: saved.mode === 'manual' || saved.mode === 'auto' ? saved.mode : current.mode,
+                mode: saved.mode === 'auto' || saved.mode === 'manual' ? saved.mode : current.mode,
                 notes: request && typeof saved.notes === 'string' ? saved.notes : current.notes,
             }));
         },
-        onDiscard: () => reset(),
+        onDiscard: () => {
+            reset();
+            clearErrors();
+            setTransportError(null);
+            passwordValidation.resetPasswordErrors();
+        },
     });
 
     useUnsavedChanges(hasPasswordInput && !isSafeDirty);
 
+    const clearResetRequestDrafts = () => {
+        clearDraft();
+        if (request && requestId != null) {
+            clearFormDraftKeys(
+                getRequestDraftKeys('password-reset', requestId),
+                auth.user?.id,
+                auth.user?.role,
+            );
+        }
+    };
+
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
+        if (processing) {
+            return;
+        }
+        setTransportError(null);
+        if (data.mode === 'manual') {
+            const passwordErrors = passwordValidation.validate();
+            if (Object.keys(passwordErrors).length > 0) {
+                focusFirstInvalidField(
+                    formRef.current,
+                    ['password', 'password_confirmation'],
+                    passwordErrors,
+                );
+                return;
+            }
+        }
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            setTransportError(REQUEST_NETWORK_ERROR_MESSAGE);
+            formRef.current
+                ?.querySelector<HTMLElement>('[data-transport-error]')
+                ?.focus();
+            return;
+        }
         transform((values) => {
             const payload: Record<string, string> = {
                 mode: values.mode,
@@ -146,63 +215,156 @@ export function ResetDialog({
             preserveScroll: true,
             onSuccess: (page) => {
                 const flash = (page.props as { flash?: { error?: string } }).flash;
-                if (flash?.error) return;
-                clearDraft();
-                if (request && requestId != null) {
-                    clearFormDraftKeys(
-                        getRequestDraftKeys('password-reset', requestId),
-                        auth.user?.id,
-                        auth.user?.role,
-                    );
+                if (!flash?.error) {
+                    clearResetRequestDrafts();
+                    passwordValidation.resetPasswordErrors();
+                    reset();
                 }
-                reset();
                 onClose();
+            },
+            onError: (serverErrors) => {
+                if (
+                    request &&
+                    requestId != null &&
+                    serverErrors.status?.trim() ===
+                        PASSWORD_RESET_ALREADY_PROCESSED_MESSAGE
+                ) {
+                    clearResetRequestDrafts();
+                    passwordValidation.resetPasswordErrors();
+                    reset();
+                    onClose();
+                    return;
+                }
+                focusFirstInvalidField(
+                    formRef.current,
+                    ['password', 'password_confirmation', 'notes'],
+                    serverErrors,
+                );
+            },
+            onHttpException: (response) => {
+                setTransportError(getRequestHttpExceptionMessage(response?.status));
+                return false;
+            },
+            onNetworkError: () => {
+                setTransportError(REQUEST_NETWORK_ERROR_MESSAGE);
+                return false;
             },
         });
     };
 
     return (
-        <DraftActionDialog variant={request ? 'request' : 'reset'} title={request ? 'Buat Kata Sandi Baru' : 'Atur Ulang Kata Sandi Pengguna'}
-            noValidate onClose={onClose} processing={processing} errors={errors} notice={notice} onSubmit={handleSubmit}
-            confirm={request ? 'Konfirmasi & Aktifkan Kata Sandi' : 'Simpan Kata Sandi Baru'}>
+        <RequestDialog
+            variant={request ? 'request' : 'reset'}
+            title={request ? 'Buat Kata Sandi Baru' : 'Atur Ulang Kata Sandi Pengguna'}
+            confirm={request ? 'Konfirmasi & Aktifkan Kata Sandi' : 'Simpan Kata Sandi Baru'}
+            noValidate
+            formRef={formRef}
+            processing={processing}
+            errors={errors}
+            transportError={transportError}
+            notice={notice}
+            onClose={onClose}
+            onSubmit={handleSubmit}
+        >
             <p className="mb-4 mt-1 text-small text-muted">
                 Masukkan kata sandi baru untuk <strong className="text-ink">{name}</strong>.
             </p>
             <div className="grid grid-cols-2 gap-2 rounded-input bg-primary/5 p-1">
-                {Object.entries({ auto: 'Otomatis Sistem', manual: 'Ketik Manual' }).map(([value, label]) => (
-                    <button type="button" key={value} onClick={() => setData('mode', value as ResetMode)} aria-pressed={data.mode === value}
+                {resetModes.map(([value, label]) => (
+                    <button
+                        type="button"
+                        key={value}
+                        onClick={() => {
+                            setData('mode', value);
+                            if (transportError) {
+                                setTransportError(null);
+                            }
+                            if (value === 'auto') {
+                                passwordValidation.resetPasswordErrors();
+                                clearErrors('password', 'password_confirmation');
+                            }
+                        }}
+                        aria-pressed={data.mode === value}
                         className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${data.mode === value
-                            ? 'bg-white text-primary shadow-sm' : 'text-muted hover:text-ink'}`}>
+                            ? 'bg-white text-primary shadow-sm' : 'text-muted hover:text-ink'}`}
+                    >
                         {label}
                     </button>
                 ))}
             </div>
-            <input type="hidden" name="mode" value={data.mode} />
             {data.mode === 'auto' ? (
                 <div className="space-y-1 rounded-input border border-blue-200 bg-blue-50/70 p-3.5 text-xs text-blue-900">
                     <div className="font-semibold">Kata Sandi Sementara Dibuat Otomatis oleh Sistem</div>
-                    <p className="text-blue-800/90">{request
+                    <p className="text-mas-green-dark/90">{request
                         ? 'Admin tidak perlu mengetik kata sandi manual. Sistem akan membuat kata sandi kuat 12 karakter (huruf besar, huruf kecil, dan angka) dan menampilkannya satu kali setelah disetujui.'
                         : 'Sistem akan membuat kata sandi kuat 12 karakter dan menampilkannya satu kali setelah disimpan.'}</p>
                 </div>
             ) : (
-                <PasswordFields
-                    suffix=" Baru"
-                    directReset={!request}
-                    password={data.password}
-                    passwordConfirmation={data.password_confirmation}
-                    onPasswordChange={(value) => setData('password', value)}
-                    onPasswordConfirmationChange={(value) => setData('password_confirmation', value)}
-                />
+                <>
+                    <RequiredFieldsLegend />
+                    <PasswordFields
+                        suffix=" Baru"
+                        directReset={!request}
+                        errors={passwordValidation.errors}
+                        password={data.password}
+                        passwordConfirmation={data.password_confirmation}
+                        announcement={passwordValidation.announcement}
+                        onPasswordChange={(value) => {
+                            if (transportError) {
+                                setTransportError(null);
+                            }
+                            passwordValidation.onPasswordChange(value, (next) =>
+                                setData('password', next),
+                            );
+                        }}
+                        onPasswordConfirmationChange={(value) => {
+                            if (transportError) {
+                                setTransportError(null);
+                            }
+                            passwordValidation.onPasswordConfirmationChange(
+                                value,
+                                (next) => setData('password_confirmation', next),
+                            );
+                        }}
+                        onPasswordBlur={passwordValidation.onPasswordBlur}
+                        onPasswordConfirmationBlur={
+                            passwordValidation.onPasswordConfirmationBlur
+                        }
+                    />
+                </>
             )}
             {request && (
                 <FormField htmlFor="approve_notes" label="Catatan Admin (Opsional)">
-                    <TextareaInput name="notes" id="approve_notes" rows={2} value={data.notes}
-                        onChange={(event) => setData('notes', event.target.value)}
-                        placeholder="Contoh: Kata sandi sementara telah dikirimkan via WA/Email" />
+                    <TextareaInput
+                        name="notes"
+                        id="approve_notes"
+                        rows={2}
+                        value={data.notes}
+                        aria-invalid={Boolean(errors.notes)}
+                        aria-describedby={errors.notes ? 'approve_notes-error' : undefined}
+                        className="[&[aria-invalid=true]]:border-danger-text [&[aria-invalid=true]]:focus:border-danger-text [&[aria-invalid=true]]:focus:ring-danger-text/20"
+                        onChange={(event) => {
+                            setData('notes', event.target.value);
+                            if (transportError) {
+                                setTransportError(null);
+                            }
+                            if (errors.notes) {
+                                clearErrors('notes');
+                            }
+                        }}
+                        placeholder="Contoh: Kata sandi sementara telah dikirimkan via WA/Email"
+                    />
+                    {errors.notes && (
+                        <p
+                            id="approve_notes-error"
+                            className="mt-1 text-small text-danger-text"
+                        >
+                            {errors.notes}
+                        </p>
+                    )}
                 </FormField>
             )}
-        </DraftActionDialog>
+        </RequestDialog>
     );
 }
 
@@ -223,6 +385,7 @@ export default function Index(props: RequestsIndexProps<PasswordReset> & Generat
         )}>
             {dialog && (dialog.approve ? (
                 <ResetDialog
+                    key={`approve-${dialog.item.id}`}
                     request
                     requestId={dialog.item.id}
                     draftKey={`password-reset:approve:${dialog.item.id}`}
@@ -230,7 +393,7 @@ export default function Index(props: RequestsIndexProps<PasswordReset> & Generat
                     action={route('admin.password-resets.approve', dialog.item.id)}
                     onClose={close}
                 />
-            ) : <RejectDialog item={dialog.item} onClose={close} />)}
+            ) : <RejectDialog key={`reject-${dialog.item.id}`} item={dialog.item} onClose={close} />)}
         </RequestList>
     );
 }

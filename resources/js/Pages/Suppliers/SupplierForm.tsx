@@ -1,8 +1,8 @@
 import { useForm } from '@inertiajs/react';
-import { type FormEvent, useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import { FormField, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
+import { FormField, RequiredFieldsLegend, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
@@ -81,15 +81,17 @@ export default function SupplierForm({ supplier }: { supplier?: Supplier }) {
                     <h1 className="mt-2 text-2xl font-semibold text-ink">{supplier ? title : 'Tambah Vendor Baru'}</h1>
                 </div>
                 <AppLink href={backUrl} routeName={backRoute}
-                    className="inline-flex items-center gap-2 rounded-input border border-line bg-white px-4 py-2.5 text-label uppercase text-ink transition hover:bg-primary/5">
+                    className="inline-flex items-center gap-2 rounded-input border border-outline bg-white px-4 py-2.5 text-label uppercase text-ink transition hover:bg-primary/5">
                     <Icon name="arrow-left" className="h-4 w-4" />
                     {`Kembali ke ${supplier ? 'Detail' : 'Daftar'}`}
                 </AppLink>
             </div>
 
+            {notice}
+
             <Card className="w-full sm:p-8">
-                {notice}
                 <form onSubmit={handleSubmit} noValidate className="space-y-6">
+                    <RequiredFieldsLegend />
                     {Object.keys(errors).length > 0 && (
                         <div className="space-y-2">
                             <p className="font-semibold text-danger-text">Terdapat kesalahan pada formulir:</p>

@@ -166,9 +166,9 @@ export default function TwoFactorForm({ twoFactor }: TwoFactorFormProps) {
                     </button>
                 </div>
             ) : twoFactor.pending ? (
-                <div className="space-y-4 rounded-xl border border-blue-200 bg-blue-50/50 p-4">
+                <div className="space-y-4 rounded-xl border border-border-subtle bg-mas-green-soft/60/50 p-4">
                     <div className="space-y-1">
-                        <div className="text-xs font-bold uppercase tracking-wide text-blue-900">
+                        <div className="text-xs font-bold uppercase tracking-wide text-mas-green-dark">
                             Langkah Pengaturan Authenticator
                         </div>
                         <ol className="list-decimal space-y-1 pl-4 text-xs text-slate-700">
@@ -214,7 +214,7 @@ export default function TwoFactorForm({ twoFactor }: TwoFactorFormProps) {
                                 {twoFactor.provisioningUri && (
                                     <a
                                         href={twoFactor.provisioningUri}
-                                        className="inline-flex items-center rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                                        className="inline-flex items-center rounded-lg border border-border-subtle bg-white px-3 py-2 text-xs font-semibold text-mas-green hover:bg-mas-green-soft/60"
                                     >
                                         Buka di Aplikasi Authenticator
                                     </a>

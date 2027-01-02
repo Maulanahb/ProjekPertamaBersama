@@ -177,7 +177,7 @@ class MaterialReceipt extends Model
      */
     public function scopeConfirmed(Builder $query): Builder
     {
-        return $query->whereIn('status', MaterialReceiptStatus::confirmedValues());
+        return $query->whereIn('material_receipts.status', MaterialReceiptStatus::confirmedValues());
     }
 
     /**

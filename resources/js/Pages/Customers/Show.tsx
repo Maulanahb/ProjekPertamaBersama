@@ -1,6 +1,5 @@
 import { usePage } from '@inertiajs/react';
 import { useState } from 'react';
-import FlashAlert from '@/Components/Feedback/FlashAlert';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
@@ -109,7 +108,6 @@ export default function Show({ customer, activePricePeriod = null, contractPrice
             </div>
 
             <div className="space-y-6">
-                <FlashAlert />
 
                 <Card className="w-full">
                     <p className="text-small text-muted">
@@ -204,7 +202,7 @@ export default function Show({ customer, activePricePeriod = null, contractPrice
                                 )}
                             </div>
                             <p className="mt-1 text-xs text-muted">
-                                Harga jual kontrak khusus untuk rumah sakit ini (otomatis dipakai saat Intake PO &amp; Nota).
+                                Harga jual kontrak khusus untuk rumah sakit ini (otomatis dipakai saat Pesanan (PO) Masuk &amp; Nota).
                             </p>
                         </div>
 
@@ -213,14 +211,14 @@ export default function Show({ customer, activePricePeriod = null, contractPrice
                                 <>
                                     <a
                                         href={`/admin/price-periods/${activePricePeriod.id}/export?format=xlsx`}
-                                        className="inline-flex min-h-8 items-center gap-1.5 rounded-[20px] border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                        className="inline-flex min-h-8 items-center gap-1.5 rounded-[20px] border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F7FAF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                     >
                                         <Icon name="table" className="h-3.5 w-3.5 text-success-text" />
                                         <span>Unduh Excel</span>
                                     </a>
                                     <a
                                         href={`/admin/price-periods/${activePricePeriod.id}/pdf`}
-                                        className="inline-flex min-h-8 items-center gap-1.5 rounded-[20px] border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                        className="inline-flex min-h-8 items-center gap-1.5 rounded-[20px] border border-line bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F7FAF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                     >
                                         <Icon name="file" className="h-3.5 w-3.5 text-primary" />
                                         <span>Unduh PDF</span>
@@ -269,7 +267,7 @@ export default function Show({ customer, activePricePeriod = null, contractPrice
                                 className="max-h-96 overflow-auto rounded-xl border border-line"
                             >
                                 <table className="w-full min-w-[520px] text-left text-sm tabular-nums">
-                                    <thead className="sticky top-0 border-b border-line bg-[#F8FAFC] text-xs font-semibold uppercase tracking-wider text-muted">
+                                    <thead className="sticky top-0 border-b border-line bg-[#F7FAF8] text-xs font-semibold uppercase tracking-wider text-muted">
                                         <tr>
                                             <th scope="col" className="px-4 py-2.5">Bahan Makanan</th>
                                             <th scope="col" className="px-3 py-2.5">Satuan</th>
@@ -285,7 +283,7 @@ export default function Show({ customer, activePricePeriod = null, contractPrice
                                             </tr>
                                         ) : (
                                             filteredPrices.map((row) => (
-                                                <tr key={row.ingredient_id} className="hover:bg-[#F8FAFC]">
+                                                <tr key={row.ingredient_id} className="hover:bg-[#F7FAF8]">
                                                     <td className="px-4 py-2 font-medium text-ink">
                                                         <span className="mr-1.5 text-xs text-muted">#{row.ingredient_id}</span>
                                                         {row.name}

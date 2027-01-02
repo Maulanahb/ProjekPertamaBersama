@@ -208,11 +208,11 @@ export default function CustomerCreateOrder({ poNumber, today, draftIntakes = []
                     aria-labelledby="draft-po-heading"
                     className="mb-5 rounded-card border border-emerald-200/90 bg-emerald-50/35 p-4 shadow-card"
                 >
-                    <div className="mb-1.5 flex items-center gap-2 text-xs font-semibold text-primary-dark">
-                        <Icon name="pencil" className="h-4 w-4 text-primary" />
+                    <div className="mb-1.5 flex items-center gap-2 text-xs font-semibold text-mas-green-dark">
+                        <Icon name="pencil" className="h-4 w-4 text-mas-green" />
                         <h2 id="draft-po-heading">{`Draf PO Belum Dikirim (${draftIntakes.length})`}</h2>
                     </div>
-                    <p className="mb-3 text-xs text-primary-dark/80">
+                    <p className="mb-3 text-xs text-mas-green-dark/80">
                         Hasil bacaan PO yang belum dikonfirmasi tersimpan otomatis. Lanjutkan pemeriksaan agar PO masuk ke antrean Admin PT MAS.
                     </p>
                     <div className="grid gap-2">
@@ -233,7 +233,7 @@ export default function CustomerCreateOrder({ poNumber, today, draftIntakes = []
                                     </span>
                                 </div>
                                 {index === 0 && <span className="hidden text-xs font-semibold text-emerald-800 sm:inline">Terbaru</span>}
-                                <span className="shrink-0 font-semibold text-primary-dark">Lanjutkan Draf</span>
+                                <span className="shrink-0 font-semibold text-mas-green-dark">Lanjutkan Draf</span>
                             </AppLink>
                         ))}
                     </div>

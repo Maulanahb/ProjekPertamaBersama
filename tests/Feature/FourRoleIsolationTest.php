@@ -267,7 +267,7 @@ class FourRoleIsolationTest extends TestCase
             'items' => [
                 ['ingredient_id' => $ingredient->id, 'unit' => 'kg', 'good_quantity' => 5, 'damaged_quantity' => 0],
             ],
-        ])->assertForbidden();
+        ])->assertSessionHasErrors('purchase_order_id');
 
         // Gudang dilarang akses modul RS & Owner
         foreach ([

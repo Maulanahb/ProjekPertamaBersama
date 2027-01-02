@@ -55,8 +55,6 @@ type Period = {
     ends_on: string;
     reference_start?: string | null;
     reference_end?: string | null;
-    reference_start_date?: string | null;
-    reference_end_date?: string | null;
     published_at: string | null;
     prices: Record<number, PriceEntry>;
 };
@@ -82,22 +80,22 @@ function formatSignedPercent(diff: number, prev: number): string {
 
 type PeriodLifecycleStatus = {
     key: 'draft' | 'scheduled' | 'active' | 'ended';
-    label: 'Draf' | 'Terjadwal' | 'Aktif' | 'Berakhir';
+    label: 'Draf' | 'Akan Berlaku' | 'Berlaku Sekarang' | 'Sudah Berakhir';
     variant: 'warning' | 'info' | 'success' | 'neutral';
     textClass: string;
 };
 
 function getPeriodLifecycleStatus(period: Period, todayIso: string): PeriodLifecycleStatus {
     if (!period.published_at) {
-        return { key: 'draft', label: 'Draf', variant: 'warning', textClass: 'text-warning-text' };
+        return { key: 'draft', label: 'Draf', variant: 'warning', textClass: 'text-amber-700' };
     }
     if (period.starts_on > todayIso) {
-        return { key: 'scheduled', label: 'Terjadwal', variant: 'info', textClass: 'text-info-text' };
+        return { key: 'scheduled', label: 'Akan Berlaku', variant: 'info', textClass: 'text-info-text' };
     }
     if (period.ends_on < todayIso) {
-        return { key: 'ended', label: 'Berakhir', variant: 'neutral', textClass: 'text-muted' };
+        return { key: 'ended', label: 'Sudah Berakhir', variant: 'neutral', textClass: 'text-slate-600' };
     }
-    return { key: 'active', label: 'Aktif', variant: 'success', textClass: 'text-success-text' };
+    return { key: 'active', label: 'Berlaku Sekarang', variant: 'success', textClass: 'text-emerald-700' };
 }
 
 function pickDisplayPublishedPeriod(list: Period[], todayIso: string): Period | null {
@@ -227,16 +225,12 @@ export default function Index({
     periods,
     customers = [],
     selectedCustomerId = null,
-    isOwner,
-    referenceRange,
     today,
 }: {
     catalog: Item[];
     periods: Period[];
     customers?: CustomerOption[];
     selectedCustomerId?: number | string | null;
-    isOwner?: boolean;
-    referenceRange?: { start: string; end: string } | null;
     today?: string;
 }) {
     const [selectedCustomerFilter, setSelectedCustomerFilter] = useState<string>(() =>
@@ -258,6 +252,7 @@ export default function Index({
         const initial = resolveCustomerFilter(selectedCustomerId, customers);
         return !initial || initial === 'global' ? 'all' : initial;
     });
+    const [draftCustomerLocked, setDraftCustomerLocked] = useState(false);
     const [initialFormSnapshot, setInitialFormSnapshot] = useState('');
     const form = useForm<Draft>({
         id: null,
@@ -269,10 +264,19 @@ export default function Index({
         prices: {},
     });
     const { props: pageProps, url: pageUrl } = usePage();
-    const { errors, auth } = pageProps;
-    const canPublish = Boolean(isOwner ?? auth.permissions['ptmas.prices.publish']);
-    const canViewPurchaseReference = Boolean(isOwner ?? auth.permissions['ptmas.margin.view']);
-    const todayIso = useMemo(() => getTodayJakartaIso(today), [today]);
+    const { errors, auth, app } = pageProps;
+    const canPublish = Boolean(auth.permissions['ptmas.prices.publish']);
+    const canViewPurchaseReference =
+        auth.user?.role === 'super_admin' && Boolean(auth.permissions['ptmas.margin.view']);
+    const todayIso = useMemo(() => {
+        if (today && /^\d{4}-\d{2}-\d{2}$/.test(today)) {
+            return today;
+        }
+        if (app.operationalDateIso && /^\d{4}-\d{2}-\d{2}$/.test(app.operationalDateIso)) {
+            return app.operationalDateIso;
+        }
+        return getTodayJakartaIso();
+    }, [today, app.operationalDateIso]);
 
     const [inlineRefById, setInlineRefById] = useState<Record<number, PreviousMonthPurchaseReferenceItem>>({});
     const [inlineRefMeta, setInlineRefMeta] = useState<{
@@ -445,9 +449,16 @@ export default function Index({
                   ? customers
                   : customers.filter((c) => String(c.id) === selectedCustomerFilter);
 
+        const isSingleCustomerSelected =
+            selectedCustomerFilter !== '' && selectedCustomerFilter !== 'global';
+
         for (const c of filteredCustomers) {
             const list = byCustomer.get(c.id) ?? [];
-            if (list.length === 0 && (selectedMonthFilter !== '' || selectedYearFilter !== '')) {
+            if (
+                !isSingleCustomerSelected &&
+                list.length === 0 &&
+                (selectedMonthFilter !== '' || selectedYearFilter !== '')
+            ) {
                 continue;
             }
             const customerPeriods = periods.filter((p) => p.customer_id === c.id);
@@ -574,11 +585,17 @@ export default function Index({
         return { prices, baseline, label };
     }
 
+    function closeDraft() {
+        setDraftCustomerLocked(false);
+        setBase({});
+    }
+
     function openDraft(
         period?: Period,
         edit = false,
         customerIdOverride?: string,
         refOverride?: { start: string; end: string; focusIngredientId?: number; promptScope?: string },
+        lockCustomer = false,
     ) {
         const { prices, baseline, label } = buildDraftBaseline(period, edit);
 
@@ -591,23 +608,30 @@ export default function Index({
                     ? selectedCustomerFilter
                     : '';
 
-        const savedRefStart = canViewPurchaseReference && edit
-            ? period?.reference_start_date ?? period?.reference_start ?? ''
-            : '';
-        const savedRefEnd = canViewPurchaseReference && edit
-            ? period?.reference_end_date ?? period?.reference_end ?? ''
-            : '';
-        const initialRange = canViewPurchaseReference ? refOverride ?? (!edit ? referenceRange : null) : null;
+        const savedRefStart = canViewPurchaseReference && edit && period?.reference_start ? period.reference_start : '';
+        const savedRefEnd = canViewPurchaseReference && edit && period?.reference_end ? period.reference_end : '';
+        const hasManualOverride = Boolean(canViewPurchaseReference && refOverride);
         const hasSavedCustomRef = Boolean(savedRefStart && savedRefEnd);
         const nextStartsOn = edit && period ? period.starts_on : '';
+
+        const nextRefStart = hasManualOverride
+            ? (refOverride?.start ?? '')
+            : hasSavedCustomRef
+              ? savedRefStart
+              : '';
+        const nextRefEnd = hasManualOverride
+            ? (refOverride?.end ?? '')
+            : hasSavedCustomRef
+              ? savedRefEnd
+              : '';
 
         const nextDraft: Draft = {
             id: edit && period ? period.id : null,
             customer_id: defaultCustomerId,
             starts_on: nextStartsOn,
             ends_on: edit && period ? period.ends_on : '',
-            reference_start: initialRange?.start ?? (hasSavedCustomRef ? savedRefStart : ''),
-            reference_end: initialRange?.end ?? (hasSavedCustomRef ? savedRefEnd : ''),
+            reference_start: nextRefStart,
+            reference_end: nextRefEnd,
             prices,
         };
 
@@ -615,6 +639,7 @@ export default function Index({
             setCreateScope(defaultCustomerId || 'all');
         }
 
+        setDraftCustomerLocked(Boolean(lockCustomer && defaultCustomerId));
         setInlineRefById({});
         setInlineRefMeta(null);
         setInlineRefError('');
@@ -689,6 +714,11 @@ export default function Index({
             };
             setPendingRange(null);
             setUndoStacks({});
+            setDraftCustomerLocked(
+                createScope !== 'all' &&
+                    createScope !== 'global' &&
+                    restoredDraft.customer_id === createScope,
+            );
             setBase(baseline);
             setBaseLabel(label);
             setInitialFormSnapshot(JSON.stringify(baselineDraft));
@@ -750,10 +780,10 @@ export default function Index({
         onDiscard: () => {
             const target = periods.find((p) => p.id === form.data.id);
             if (!target) {
-                setBase({});
+                closeDraft();
                 return;
             }
-            openDraft(target, true);
+            openDraft(target, true, undefined, undefined, target.customer_id !== null);
         },
     });
 
@@ -1154,7 +1184,7 @@ export default function Index({
     }, [publishTarget, periods, catalog]);
 
     const confirmPublish = () => {
-        if (!canPublish || !publishTarget || publishing) {
+        if (!publishTarget || publishing) {
             return;
         }
         const publishedId = publishTarget.id;
@@ -1168,7 +1198,7 @@ export default function Index({
                     const flash = (page.props as { flash?: { error?: string } }).flash;
                     if (!flash?.error && form.data.id === publishedId) {
                         editDraft.clearDraft();
-                        setBase({});
+                        closeDraft();
                     }
                 },
                 onFinish: () => {
@@ -1180,11 +1210,11 @@ export default function Index({
     };
 
     return (
-        <ErpLayout title="Periode harga jual">
+        <ErpLayout title="Harga kontrak per rumah sakit">
             <section className="space-y-4 text-ink">
                 <PageHeader
-                    title="Harga Jual per Rumah Sakit"
-                    subtitle="Kelola kontrak khusus per rumah sakit atau harga umum. Pembuatan periode harga baru dilakukan langsung dari masing-masing rumah sakit di bawah."
+                    title="Harga Kontrak per Rumah Sakit"
+                    subtitle="Kelola kontrak harga jual khusus per rumah sakit atau harga umum. Pembuatan periode harga baru dilakukan langsung dari kartu masing-masing rumah sakit di bawah; harga PO mengacu pada tanggal pesanan asli."
                 />
 
                 {queryRangeAlert && (
@@ -1222,7 +1252,7 @@ export default function Index({
                     <form
                         ref={draftSectionRef}
                         aria-labelledby="draft-period-heading"
-                        className="space-y-4 rounded-card border-2 border-primary bg-white p-5 shadow-sm ring-2 ring-primary/10"
+                        className="space-y-4 rounded-[20px] border-2 border-primary bg-white p-5 shadow-sm ring-2 ring-primary/10"
                         onSubmit={(e) => {
                             e.preventDefault();
                             if (canViewPurchaseReference && hasUnappliedRefRange) {
@@ -1256,15 +1286,16 @@ export default function Index({
                                 return;
                             }
                             const editingPeriod = form.data.id !== null;
-                            form.transform(({ reference_start, reference_end, ...data }) => {
+                            form.transform((data) => {
                                 if (!canViewPurchaseReference) {
-                                    return data;
+                                    const { reference_start: _rs, reference_end: _re, ...rest } = data;
+                                    return rest as Draft;
                                 }
                                 return {
                                     ...data,
-                                    reference_start: reference_start || null,
-                                    reference_end: reference_end || null,
-                                };
+                                    reference_start: data.reference_start ? data.reference_start : null,
+                                    reference_end: data.reference_end ? data.reference_end : null,
+                                } as unknown as Draft;
                             });
                             form.post('/admin/price-periods', {
                                 onSuccess: (page) => {
@@ -1276,7 +1307,7 @@ export default function Index({
                                             createDraft.clearDraft();
                                         }
                                         setUndoStacks({});
-                                        setBase({});
+                                        closeDraft();
                                     }
                                 },
                             });
@@ -1307,7 +1338,7 @@ export default function Index({
                                         tabIndex={-1}
                                         className="text-base font-bold text-ink focus:outline-none"
                                     >
-                                        {form.data.id ? 'Edit Draf Periode Harga' : 'Buat Draf Periode Harga Baru'}
+                                        {form.data.id ? 'Edit Draf Periode Kontrak' : 'Buat Draf Periode Kontrak Baru'}
                                     </h2>
                                     <Badge variant={form.data.customer_id ? 'info' : 'neutral'}>
                                         {form.data.customer_id
@@ -1333,7 +1364,7 @@ export default function Index({
                                 {draftStats.zero > 0 && (
                                     <Badge variant="warning">{`${draftStats.zero} bernilai Rp0`}</Badge>
                                 )}
-                                <Button type="button" variant="outline" size="sm" onClick={() => setBase({})}>
+                                <Button type="button" variant="outline" size="sm" onClick={closeDraft}>
                                     Tutup Form
                                 </Button>
                             </div>
@@ -1341,30 +1372,50 @@ export default function Index({
 
                         <RequiredFieldsLegend />
 
-                        {/* Grup 1: Masa Berlaku Kontrak RS */}
+                        {/* Grup 1: Periode Kontrak & Masa Berlaku Harga */}
                         <fieldset className="space-y-2 rounded-xl border border-line bg-white p-3.5">
                             <legend className="px-1.5 text-xs font-bold text-ink">
-                                Berlaku untuk RS (masa berlaku kontrak)
+                                Periode Kontrak &amp; Masa Berlaku Harga
                             </legend>
                             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                                 <div>
-                                    <label htmlFor="draft-customer" className="mb-1 block text-xs font-semibold text-ink">
-                                        Sumber Harga (RS / Umum)
-                                    </label>
-                                    <Combobox
-                                        id="draft-customer"
-                                        value={form.data.customer_id}
-                                        options={draftCustomerOptions}
-                                        clearable
-                                        onValueChange={(val) => form.setData('customer_id', val)}
-                                        placeholder="Harga Umum (Semua RS) atau cari RS..."
-                                        emptyText="Rumah sakit tidak ditemukan."
-                                        className="py-1.5 text-xs"
-                                    />
+                                    {draftCustomerLocked && form.data.customer_id ? (
+                                        <>
+                                            <span className="mb-1 block text-xs font-semibold text-ink">
+                                                Rumah Sakit Kontrak
+                                            </span>
+                                            <div
+                                                id="draft-customer-locked"
+                                                className="flex min-h-[38px] items-center gap-2 rounded-input border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-ink"
+                                            >
+                                                <Icon name="lock" className="h-3.5 w-3.5 shrink-0 text-primary" />
+                                                <span className="truncate font-semibold">{activeDraftCustomerLabel}</span>
+                                            </div>
+                                            <p className="mt-1 text-[11px] text-muted">
+                                                Terkunci pada rumah sakit asal kartu.
+                                            </p>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <label htmlFor="draft-customer" className="mb-1 block text-xs font-semibold text-ink">
+                                                Sumber Harga (RS / Umum)
+                                            </label>
+                                            <Combobox
+                                                id="draft-customer"
+                                                value={form.data.customer_id}
+                                                options={draftCustomerOptions}
+                                                clearable
+                                                onValueChange={(val) => form.setData('customer_id', val)}
+                                                placeholder="Harga Umum (Semua RS) atau cari RS..."
+                                                emptyText="Rumah sakit tidak ditemukan."
+                                                className="py-1.5 text-xs"
+                                            />
+                                        </>
+                                    )}
                                 </div>
                                 <div>
                                     <label htmlFor="starts_on" className="mb-1 block text-xs font-semibold text-ink">
-                                        Mulai Berlaku{' '}
+                                        Harga Berlaku Mulai{' '}
                                         <span aria-hidden="true" className="text-danger-text">*</span>
                                         <span className="sr-only"> (wajib diisi)</span>
                                     </label>
@@ -1377,7 +1428,7 @@ export default function Index({
                                 </div>
                                 <div>
                                     <label htmlFor="ends_on" className="mb-1 block text-xs font-semibold text-ink">
-                                        Sampai Dengan{' '}
+                                        Harga Berlaku Sampai{' '}
                                         <span aria-hidden="true" className="text-danger-text">*</span>
                                         <span className="sr-only"> (wajib diisi)</span>
                                     </label>
@@ -1415,7 +1466,7 @@ export default function Index({
                                     className="space-y-3 rounded-xl border border-line bg-surface-low/60 p-3.5"
                                 >
                                     <legend className="flex flex-wrap items-center gap-2 px-1.5 text-xs font-bold text-ink">
-                                        <span>Acuan pembelian</span>
+                                        <span>Rentang Referensi Harga Beli</span>
                                         <Badge variant="info">Khusus pemilik</Badge>
                                     </legend>
 
@@ -1534,7 +1585,7 @@ export default function Index({
                                             ) : startsOn ? (
                                                 <span>Bulan acuan belum dimulai. Pilih tanggal pembelian yang sudah lewat.</span>
                                             ) : (
-                                                <span>Isi Mulai Berlaku atau rentang acuan.</span>
+                                                <span>Isi Harga Berlaku Mulai atau rentang referensi.</span>
                                             )}
                                         </div>
                                     </div>
@@ -1697,9 +1748,9 @@ export default function Index({
                                             const latestManualNote =
                                                 refItem ? groupMarketNotes(refItem.market_notes)[0] ?? null : null;
                                             const rowBg = isZero
-                                                ? 'bg-warning-bg/70'
+                                                ? 'bg-amber-50/70'
                                                 : isEmpty
-                                                  ? 'bg-canvas/60'
+                                                  ? 'bg-slate-50/60'
                                                   : 'bg-white';
 
                                             return (
@@ -1713,7 +1764,7 @@ export default function Index({
                                                                 {canViewPurchaseReference && refItem && inlineRefMeta && (refItem.transactions.length > 0 || (refItem.market_notes?.length ?? 0) > 0) ? (
                                                                     <Dialog>
                                                                         <DialogTrigger asChild>
-                                                                            <button type="button" className="text-left font-semibold text-primary underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-primary">
+                                                                            <button type="button" className="text-left font-semibold text-primary underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-secondary">
                                                                                 {`${x.name} (${x.unit})`}
                                                                                 <span className="sr-only">, lihat riwayat pembelian</span>
                                                                             </button>
@@ -1741,7 +1792,7 @@ export default function Index({
                                                                                 cur === x.id ? null : x.id,
                                                                             )
                                                                         }
-                                                                        className="font-semibold text-secondary underline underline-offset-2 hover:text-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                                        className="font-semibold text-secondary underline underline-offset-2 hover:text-mas-green-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
                                                                     >
                                                                         {isSimOpen ? 'Tutup simulasi' : 'Simulasi margin'}
                                                                     </button>
@@ -1749,7 +1800,7 @@ export default function Index({
                                                                         <button
                                                                             type="button"
                                                                             onClick={() => undoSuggestedPrice(x.id)}
-                                                                            className="font-semibold text-warning-text underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                                            className="font-semibold text-warning-text underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
                                                                         >
                                                                             Urungkan
                                                                         </button>
@@ -1803,7 +1854,7 @@ export default function Index({
                                                                         type="button"
                                                                         disabled={inlineRefLoading}
                                                                         onClick={() => setRefReload((n) => n + 1)}
-                                                                        className="inline-flex min-h-7 items-center gap-1 rounded-md border border-outline bg-white px-2 py-0.5 text-[11px] font-medium text-muted hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                                                                        className="inline-flex min-h-7 items-center gap-1 rounded-md border border-outline bg-white px-2 py-0.5 text-[11px] font-medium text-muted hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary disabled:opacity-50"
                                                                     >
                                                                         <Icon name="bar" className="h-3 w-3" />
                                                                         <span>Cek acuan</span>
@@ -1826,11 +1877,11 @@ export default function Index({
                                                                 aria-label={`Harga ${x.name} ${x.unit}`}
                                                                 allowDecimal
                                                                 placeholder="Kosong"
-                                                                className={`h-8 w-32 px-2.5 py-1 text-right text-xs ${
-                                                                    isZero ? 'border-warning-text bg-warning-bg/70' : ''
+                                                                className={`h-8 w-32 px-2.5 py-1 text-right text-xs tabular-nums ${
+                                                                    isZero ? 'border-amber-500 bg-amber-50/70' : ''
                                                                 }`}
                                                                 value={value}
-                                                                onValueChange={(raw) => {
+                                                                onValueChange={(nextValue) => {
                                                                     if ((undoStacks[x.id]?.length ?? 0) > 0) {
                                                                         setUndoStacks((prev) => {
                                                                             const next = { ...prev };
@@ -1840,12 +1891,12 @@ export default function Index({
                                                                     }
                                                                     form.setData('prices', {
                                                                         ...form.data.prices,
-                                                                        [x.id]: raw,
+                                                                        [x.id]: nextValue,
                                                                     });
                                                                 }}
                                                             />
                                                             {isZero && (
-                                                                <p className="mt-1 text-[11px] text-warning-text">
+                                                                <p className="mt-1 text-[11px] text-amber-800">
                                                                     Tersimpan Rp0 · kosongkan bila dikecualikan
                                                                 </p>
                                                             )}
@@ -1998,11 +2049,11 @@ export default function Index({
                                     <strong>{draftStats.priced}</strong>
                                     {` / ${catalog.length} barang terisi`}
                                 </span>
-                                <span className={draftStats.missing > 0 ? 'font-semibold text-warning-text' : 'text-muted'}>
+                                <span className={draftStats.missing > 0 ? 'font-semibold text-amber-800' : 'text-muted'}>
                                     {`${draftStats.missing} belum ada harga`}
                                 </span>
                                 {draftStats.zero > 0 && (
-                                    <span className="font-semibold text-warning-text">
+                                    <span className="font-semibold text-amber-800">
                                         {`${draftStats.zero} bernilai Rp0`}
                                     </span>
                                 )}
@@ -2011,7 +2062,7 @@ export default function Index({
                                 <Button type="submit" loading={form.processing} loadingText="Menyimpan...">
                                     Simpan Draf
                                 </Button>
-                                <Button type="button" variant="outline" onClick={() => setBase({})}>
+                                <Button type="button" variant="outline" onClick={closeDraft}>
                                     Batal
                                 </Button>
                             </div>
@@ -2029,7 +2080,7 @@ export default function Index({
 
                         {canViewPurchaseReference && (
                             <details className="rounded-xl border border-line bg-surface-low/50 p-3">
-                                <summary className="cursor-pointer text-xs font-bold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                                <summary className="cursor-pointer text-xs font-bold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary">
                                     Bandingkan Grafik Multi-SKU Acuan Pembelian (Khusus Pemilik)
                                 </summary>
                                 <div className="mt-3">
@@ -2047,7 +2098,7 @@ export default function Index({
                 )}
 
                 {/* Filter Dropdown Ringkas: Rumah Sakit, Bulan Periode, Tahun Kontrak */}
-                <div className="space-y-3 rounded-card border border-line bg-white p-4">
+                <div className="space-y-3 rounded-[20px] border border-line bg-white p-4">
                     <div className="grid gap-3 sm:grid-cols-3">
                         <div>
                             <label htmlFor="filter-rs" className="mb-1 block text-xs font-semibold text-muted">
@@ -2146,8 +2197,8 @@ export default function Index({
                 </div>
 
                 {groupedHospitalPeriods.length === 0 && (
-                    <div className="rounded-card border border-dashed border-line bg-white px-6 py-10 text-center text-sm text-muted">
-                        Belum ada periode harga yang cocok dengan filter ini. Atur ulang filter atau pilih rumah sakit untuk membuat periode baru.
+                    <div className="rounded-[20px] border border-dashed border-line bg-white px-6 py-10 text-center text-sm text-muted">
+                        Belum ada periode kontrak yang cocok dengan filter ini. Atur ulang filter atau pilih rumah sakit lalu klik tombol buat periode pada kartu rumah sakit.
                     </div>
                 )}
 
@@ -2163,16 +2214,16 @@ export default function Index({
                             <details
                                 key={group.key}
                                 open={shouldOpenDefault}
-                                className="group overflow-hidden rounded-card border border-line bg-white transition-colors open:border-primary/30"
+                                className="group overflow-hidden rounded-[20px] border border-line bg-white transition-colors open:border-primary/30"
                             >
-                                <summary className="flex cursor-pointer list-none flex-col gap-3 px-5 py-4 hover:bg-canvas sm:flex-row sm:items-center sm:justify-between [&::-webkit-details-marker]:hidden">
+                                <summary className="flex cursor-pointer list-none flex-col gap-3 px-5 py-4 hover:bg-[#F8FAFC] sm:flex-row sm:items-center sm:justify-between [&::-webkit-details-marker]:hidden">
                                     <div className="flex min-w-0 items-start gap-3">
-                                        <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line bg-surface-low text-muted transition-transform duration-150 group-open:rotate-90 group-open:border-primary/30 group-open:bg-primary/10 group-open:text-primary">
+                                        <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line bg-[#F1F3F8] text-muted transition-transform duration-150 group-open:rotate-90 group-open:border-primary/30 group-open:bg-primary/10 group-open:text-primary">
                                             <Icon name="chevron-right" className="h-4 w-4" />
                                         </span>
                                         <div className="min-w-0">
                                             <div className="flex flex-wrap items-center gap-2">
-                                                <h2 className="truncate text-sm font-bold text-ink">{group.title}</h2>
+                                                <span className="truncate text-sm font-bold text-ink">{group.title}</span>
                                                 {group.notaCode && <Badge variant="info">{group.notaCode}</Badge>}
                                                 <Badge variant="neutral">{`${group.periods.length} periode`}</Badge>
                                             </div>
@@ -2181,11 +2232,11 @@ export default function Index({
                                                     const groupStatus = getPeriodLifecycleStatus(group.displayPublished, todayIso);
                                                     return (
                                                         <span className={`font-medium ${groupStatus.textClass}`}>
-                                                            {`${groupStatus.label}: ${formatCompactDate(group.displayPublished.starts_on)} — ${formatCompactDate(group.displayPublished.ends_on)}`}
+                                                            {`${groupStatus.label}: ${formatCompactDate(group.displayPublished.starts_on)} – ${formatCompactDate(group.displayPublished.ends_on)}`}
                                                         </span>
                                                     );
                                                 })() : group.customerId !== null && displayPublishedGlobal ? (
-                                                    <span className="text-warning-text">Mengacu Harga Umum (belum ada kontrak khusus)</span>
+                                                    <span className="text-amber-700">Mengacu Harga Umum (belum ada kontrak khusus)</span>
                                                 ) : (
                                                     <span>Belum ada periode terbit</span>
                                                 )}
@@ -2203,25 +2254,38 @@ export default function Index({
                                             variant="outline"
                                             size="sm"
                                             onClick={() => {
+                                                const isHospitalCard = group.customerId !== null;
+                                                const targetCustomerId =
+                                                    isHospitalCard ? String(group.customerId) : '';
                                                 if (group.latestPublished) {
-                                                    openDraft(group.latestPublished);
-                                                } else {
-                                                    const targetCustomerId =
-                                                        group.customerId !== null ? String(group.customerId) : '';
-                                                    setSelectedCustomerFilter(
-                                                        group.customerId !== null ? String(group.customerId) : 'global',
+                                                    openDraft(
+                                                        group.latestPublished,
+                                                        false,
+                                                        targetCustomerId,
+                                                        undefined,
+                                                        isHospitalCard,
                                                     );
-                                                    openDraft(undefined, false, targetCustomerId);
+                                                } else {
+                                                    setSelectedCustomerFilter(
+                                                        isHospitalCard ? targetCustomerId : 'global',
+                                                    );
+                                                    openDraft(
+                                                        undefined,
+                                                        false,
+                                                        targetCustomerId,
+                                                        undefined,
+                                                        isHospitalCard,
+                                                    );
                                                 }
                                             }}
                                         >
                                             <Icon name="plus" className="h-3.5 w-3.5" />
-                                            <span>{group.latestPublished ? 'Buat Bulan Baru' : 'Buat Periode'}</span>
+                                            <span>{group.latestPublished ? 'Buat Periode Baru' : 'Buat Periode Kontrak'}</span>
                                         </Button>
                                     </div>
                                 </summary>
 
-                                <div className="divide-y divide-line border-t border-line bg-canvas">
+                                <div className="divide-y divide-line border-t border-line bg-[#FAFBFC]">
                                     {group.periods.length === 0 ? (
                                         <p className="px-5 py-4 text-xs text-muted">
                                             Belum ada periode kontrak tercatat untuk rumah sakit ini pada filter yang dipilih.
@@ -2274,7 +2338,7 @@ export default function Index({
                                                         <div className="min-w-0 flex-1">
                                                             <div className="flex flex-wrap items-center gap-1.5">
                                                                 <strong className="whitespace-nowrap text-sm font-bold text-ink">
-                                                                    {`${formatCompactDate(period.starts_on)} — ${formatCompactDate(period.ends_on)}`}
+                                                                    {`Masa berlaku harga: ${formatCompactDate(period.starts_on)} – ${formatCompactDate(period.ends_on)}`}
                                                                 </strong>
                                                                 <Badge
                                                                     variant={periodStatus.variant}
@@ -2325,7 +2389,7 @@ export default function Index({
                                                             )}
                                                         </div>
 
-                                                        <div className="flex flex-wrap items-center gap-1.5 lg:max-w-[65%] lg:justify-end">
+                                                        <div className="flex flex-wrap items-center gap-1.5 lg:shrink-0 lg:justify-end">
                                                             <Button
                                                                 variant="outline"
                                                                 size="sm"
@@ -2352,7 +2416,7 @@ export default function Index({
                                                             </Button>
 
                                                             <a
-                                                                className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-btn border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                                                className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                                                 href={`/admin/price-periods/${period.id}/export?format=xlsx`}
                                                             >
                                                                 <Icon name="table" className="h-3.5 w-3.5 text-success-text" />
@@ -2371,7 +2435,7 @@ export default function Index({
                                                                         Salin Periode
                                                                     </Button>
                                                                     <a
-                                                                        className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-btn border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                                                        className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                                                         href={`/admin/price-periods/${period.id}/pdf`}
                                                                     >
                                                                         <Icon name="file" className="h-3.5 w-3.5 text-primary" />
@@ -2384,12 +2448,20 @@ export default function Index({
                                                                         variant="outline"
                                                                         size="sm"
                                                                         className="shrink-0 whitespace-nowrap"
-                                                                        onClick={() => openDraft(period, true)}
+                                                                        onClick={() =>
+                                                                            openDraft(
+                                                                                period,
+                                                                                true,
+                                                                                undefined,
+                                                                                undefined,
+                                                                                period.customer_id !== null,
+                                                                            )
+                                                                        }
                                                                     >
                                                                         <Icon name="pencil" className="h-3.5 w-3.5" />
                                                                         <span>Edit Draf</span>
                                                                     </Button>
-                                                                    {canPublish ? (
+                                                                    {canPublish && (
                                                                         <Button
                                                                             variant="primary"
                                                                             size="sm"
@@ -2398,10 +2470,6 @@ export default function Index({
                                                                         >
                                                                             Terbitkan
                                                                         </Button>
-                                                                    ) : (
-                                                                        <span className="text-xs font-medium text-muted">
-                                                                            Menunggu penerbitan oleh Pemilik
-                                                                        </span>
                                                                     )}
                                                                     <Button
                                                                         variant="outline"
@@ -2417,119 +2485,119 @@ export default function Index({
                                                     </div>
 
                                                     {isViewing && (
-                                                        <div id={`prices-${period.id}`} className="border-t border-line bg-canvas p-4">
+                                                        <div id={`prices-${period.id}`} className="border-t border-line bg-[#F8FAFC] p-4">
                                                             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                                                                 <div className="relative min-w-[200px] max-w-sm flex-1">
                                                                     <Icon
-                                                                        name="search"
-                                                                        className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
-                                                                    />
-                                                                    <input
-                                                                        type="search"
-                                                                        aria-label="Cari barang pada periode ini"
-                                                                        placeholder="Cari nama barang atau #kode..."
-                                                                        value={viewSearch}
-                                                                        onChange={(e) => setViewSearch(e.target.value)}
-                                                                        className={`${FORM_INPUT_CLASS} h-9 w-full rounded-full bg-white pl-9 pr-3 text-xs`}
-                                                                    />
-                                                                </div>
+                                                name="search"
+                                                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+                                            />
+                                            <input
+                                                type="search"
+                                                aria-label="Cari barang pada periode ini"
+                                                placeholder="Cari nama barang atau #kode..."
+                                                value={viewSearch}
+                                                onChange={(e) => setViewSearch(e.target.value)}
+                                                className={`${FORM_INPUT_CLASS} h-9 w-full rounded-full bg-white pl-9 pr-3 text-xs`}
+                                            />
+                                        </div>
 
-                                                                {prevPeriod && (
-                                                                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-ink">
-                                                                        <input
-                                                                            type="checkbox"
-                                                                            className="rounded border-outline text-primary focus:ring-primary"
-                                                                            checked={viewOnlyChanged}
-                                                                            onChange={(e) => setViewOnlyChanged(e.target.checked)}
-                                                                        />
-                                                                        <span>{`Tampilkan hanya yang berubah (${diffSummary.changed})`}</span>
-                                                                    </label>
-                                                                )}
-                                                            </div>
+                                        {prevPeriod && (
+                                            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-ink">
+                                                <input
+                                                    type="checkbox"
+                                                    className="rounded border-outline text-primary focus:ring-primary"
+                                                    checked={viewOnlyChanged}
+                                                    onChange={(e) => setViewOnlyChanged(e.target.checked)}
+                                                />
+                                                <span>{`Tampilkan hanya yang berubah (${diffSummary.changed})`}</span>
+                                            </label>
+                                        )}
+                                    </div>
 
-                                                            <div
-                                                                tabIndex={0}
-                                                                role="region"
-                                                                aria-label="Daftar harga periode"
-                                                                className="max-h-96 overflow-auto rounded-xl border border-line bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                                                            >
-                                                                <table className="w-full min-w-[620px] text-left text-sm tabular-nums">
-                                                                    <thead className="sticky top-0 border-b border-line bg-surface-low text-xs font-semibold uppercase tracking-wider text-muted">
-                                                                        <tr>
-                                                                            <th scope="col" className="px-4 py-2.5">
-                                                                                Barang
-                                                                            </th>
-                                                                            <th scope="col" className="px-3 py-2.5">
-                                                                                Satuan
-                                                                            </th>
-                                                                            {prevPeriod && (
-                                                                                <th scope="col" className="px-3 py-2.5 text-right">
-                                                                                    Periode Lalu
-                                                                                </th>
-                                                                            )}
-                                                                            <th scope="col" className="px-3 py-2.5 text-right">
-                                                                                Harga Periode Ini
-                                                                            </th>
-                                                                            {prevPeriod && (
-                                                                                <th scope="col" className="px-4 py-2.5 text-right">
-                                                                                    Selisih
-                                                                                </th>
-                                                                            )}
-                                                                        </tr>
-                                                                    </thead>
-                                                                    <tbody className="divide-y divide-line">
-                                                                        {viewRows.length === 0 ? (
-                                                                            <tr>
-                                                                                <td
-                                                                                    colSpan={prevPeriod ? 5 : 3}
-                                                                                    className="px-4 py-6 text-center text-xs text-muted"
-                                                                                >
-                                                                                    Tidak ada barang yang cocok dengan filter ini.
-                                                                                </td>
-                                                                            </tr>
-                                                                        ) : (
-                                                                            viewRows.map(({ id, item, prevPrice }) => (
-                                                                                <tr key={id} className="hover:bg-surface-low">
-                                                                                    <td className="px-4 py-2.5 font-medium text-ink">
-                                                                                        <span className="mr-1.5 text-xs text-muted">#{id}</span>
-                                                                                        {item.name}
-                                                                                    </td>
-                                                                                    <td className="px-3 py-2.5 text-xs text-muted">{item.unit}</td>
-                                                                                    {prevPeriod && (
-                                                                                        <td className="px-3 py-2.5 text-right text-muted">
-                                                                                            {prevPrice !== null ? formatRupiah(prevPrice) : '—'}
-                                                                                        </td>
-                                                                                    )}
-                                                                                    <td className="px-3 py-2.5 text-right font-semibold text-ink">
-                                                                                        {formatRupiah(item.price)}
-                                                                                    </td>
-                                                                                    {prevPeriod && (
-                                                                                        <td className="px-4 py-2.5 text-right">
-                                                                                            <DiffCell current={item.price} prev={prevPrice} />
-                                                                                        </td>
-                                                                                    )}
-                                                                                </tr>
-                                                                            ))
-                                                                        )}
-                                                                    </tbody>
-                                                                </table>
-                                                            </div>
-                                                        </div>
+                                    <div
+                                        tabIndex={0}
+                                        role="region"
+                                        aria-label="Daftar harga periode"
+                                        className="max-h-96 overflow-auto rounded-xl border border-line bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                    >
+                                        <table className="w-full min-w-[620px] text-left text-sm tabular-nums">
+                                            <thead className="sticky top-0 border-b border-line bg-[#F7FAF8] text-xs font-semibold uppercase tracking-wider text-muted">
+                                                <tr>
+                                                    <th scope="col" className="px-4 py-2.5">
+                                                        Barang
+                                                    </th>
+                                                    <th scope="col" className="px-3 py-2.5">
+                                                        Satuan
+                                                    </th>
+                                                    {prevPeriod && (
+                                                        <th scope="col" className="px-3 py-2.5 text-right">
+                                                            Periode Lalu
+                                                        </th>
                                                     )}
-                                                </article>
-                                            );
-                                        })
-                                    )}
+                                                    <th scope="col" className="px-3 py-2.5 text-right">
+                                                        Harga Periode Ini
+                                                    </th>
+                                                    {prevPeriod && (
+                                                        <th scope="col" className="px-4 py-2.5 text-right">
+                                                            Selisih
+                                                        </th>
+                                                    )}
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-line">
+                                                {viewRows.length === 0 ? (
+                                                    <tr>
+                                                        <td
+                                                            colSpan={prevPeriod ? 5 : 3}
+                                                            className="px-4 py-6 text-center text-xs text-muted"
+                                                        >
+                                                            Tidak ada barang yang cocok dengan filter ini.
+                                                        </td>
+                                                    </tr>
+                                                ) : (
+                                                    viewRows.map(({ id, item, prevPrice }) => (
+                                                        <tr key={id} className="hover:bg-[#F7FAF8]">
+                                                            <td className="px-4 py-2.5 font-medium text-ink">
+                                                                <span className="mr-1.5 text-xs text-muted">#{id}</span>
+                                                                {item.name}
+                                                            </td>
+                                                            <td className="px-3 py-2.5 text-xs text-muted">{item.unit}</td>
+                                                            {prevPeriod && (
+                                                                <td className="px-3 py-2.5 text-right text-muted">
+                                                                    {prevPrice !== null ? formatRupiah(prevPrice) : '—'}
+                                                                </td>
+                                                            )}
+                                                            <td className="px-3 py-2.5 text-right font-semibold text-ink">
+                                                                {formatRupiah(item.price)}
+                                                            </td>
+                                                            {prevPeriod && (
+                                                                <td className="px-4 py-2.5 text-right">
+                                                                    <DiffCell current={item.price} prev={prevPrice} />
+                                                                </td>
+                                                            )}
+                                                        </tr>
+                                                    ))
+                                                )}
+                                            </tbody>
+                                        </table>
+                                    </div>
                                 </div>
-                            </details>
-                        );
-                    })}
-                </div>
+                            )}
+                                                        </article>
+                                                    );
+                                                })
+                                            )}
+                                        </div>
+                                    </details>
+                                );
+                            })}
+                        </div>
             </section>
 
             {/* Dialog Konfirmasi Rentang Acuan Masuk Saat Draf Kotor */}
             <Dialog
-                open={canViewPurchaseReference && pendingIncomingRef !== null}
+                open={pendingIncomingRef !== null}
                 onOpenChange={(open) => {
                     if (!open) {
                         setPendingIncomingRef(null);
@@ -2595,7 +2663,7 @@ export default function Index({
 
             {/* Dialog Ringkasan Sebelum Terbit */}
             <Dialog
-                open={canPublish && publishSummary !== null}
+                open={publishSummary !== null}
                 onOpenChange={(open) => {
                     if (!open && !publishing) {
                         setPublishTargetId(null);
@@ -2607,10 +2675,10 @@ export default function Index({
                         <>
                             <DialogTitle>Ringkasan Sebelum Terbit</DialogTitle>
                             <DialogDescription className="mt-1">
-                                Periksa cakupan, masa berlaku, perubahan harga, dan barang tanpa harga sebelum mengunci periode ini.
+                                Periksa sumber kontrak, masa berlaku harga, perubahan harga, dan barang tanpa harga sebelum mengunci periode ini.
                             </DialogDescription>
 
-                            <dl className="mt-4 grid gap-3 rounded-xl border border-line bg-surface-low p-4 text-xs sm:grid-cols-2">
+                            <dl className="mt-4 grid gap-3 rounded-xl border border-line bg-[#F7FAF8] p-4 text-xs sm:grid-cols-2">
                                 <div>
                                     <dt className="text-muted">Sumber Harga</dt>
                                     <dd className="mt-1">
@@ -2624,9 +2692,9 @@ export default function Index({
                                     </dd>
                                 </div>
                                 <div>
-                                    <dt className="text-muted">Masa Berlaku</dt>
+                                    <dt className="text-muted">Masa Berlaku Harga</dt>
                                     <dd className="mt-1 font-semibold text-ink tabular-nums">
-                                        {`${formatCompactDate(publishSummary.period.starts_on)} — ${formatCompactDate(publishSummary.period.ends_on)}`}
+                                        {`${formatCompactDate(publishSummary.period.starts_on)} – ${formatCompactDate(publishSummary.period.ends_on)}`}
                                     </dd>
                                 </div>
                                 <div>
@@ -2637,7 +2705,7 @@ export default function Index({
                                 </div>
                                 <div>
                                     <dt className="text-muted">Barang Tanpa Harga</dt>
-                                    <dd className="mt-1 font-semibold tabular-nums text-warning-text">
+                                    <dd className="mt-1 font-semibold tabular-nums text-amber-800">
                                         {publishSummary.missingItems.length > 0
                                             ? `${publishSummary.missingItems.length} barang dikecualikan`
                                             : '0 barang (lengkap)'}
@@ -2677,7 +2745,7 @@ export default function Index({
                                 >
                                     <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0" />
                                     <span>
-                                        {`Periode ini bentrok dengan periode terbit ${formatCompactDate(publishSummary.overlap.starts_on)} — ${formatCompactDate(publishSummary.overlap.ends_on)} pada cakupan yang sama. Edit tanggal draf terlebih dahulu.`}
+                                        {`Periode ini bentrok dengan periode terbit ${formatCompactDate(publishSummary.overlap.starts_on)} – ${formatCompactDate(publishSummary.overlap.ends_on)} pada cakupan yang sama. Edit tanggal draf terlebih dahulu.`}
                                     </span>
                                 </div>
                             )}

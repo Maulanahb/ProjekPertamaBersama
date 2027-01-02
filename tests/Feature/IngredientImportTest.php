@@ -88,6 +88,36 @@ class IngredientImportTest extends TestCase
         $this->assertDatabaseHas('ingredients', ['name' => 'Wortel Lokal']);
     }
 
+    public function test_operational_admin_import_ignores_stock_and_buy_price_columns(): void
+    {
+        $operationalAdmin = User::factory()->create([
+            'role' => UserRole::Admin,
+            'status' => UserStatus::Aktif,
+        ]);
+
+        $csvContent = "name,category,unit,minimum_stock,current_stock,price_per_unit\n".
+            "Garam Meja,Bumbu,kg,25,100,19000\n";
+        $file = UploadedFile::fake()->createWithContent('sku_only.csv', $csvContent);
+
+        $this->actingAs($operationalAdmin)
+            ->post(route('ingredients.import'), ['csv' => $file])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('ingredients', [
+            'name' => 'Garam Meja',
+            'minimum_stock' => 0,
+            'current_stock' => 0,
+            'standard_price' => 0,
+        ]);
+
+        $template = $this->actingAs($operationalAdmin)->get(route('ingredients.import.template'));
+        $template->assertOk();
+        $templateBody = $template->streamedContent();
+        $this->assertStringNotContainsString('minimum_stock', $templateBody);
+        $this->assertStringNotContainsString('price_per_unit', $templateBody);
+    }
+
     public function test_non_authorized_roles_cannot_import_ingredients(): void
     {
         $csvContent = "name,category,unit\nBahan Terlarang,Umum,kg\n";

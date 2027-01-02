@@ -132,11 +132,23 @@ php artisan migrate --seed --seeder=PtMasDemoSeeder --no-interaction
 | Customer (RS) | `customer@rsmalang.test` | Portal RSUD Dr. Saiful Anwar Malang |
 | Customer (RS) | `customer@rspasuruan.test` | Portal RSUD Bangil Pasuruan |
 
-Untuk database lokal yang sudah memiliki Admin aktif, jalankan `php artisan migrate` lalu `php artisan db:seed --class=HerminaPilotSeeder`. Jangan jalankan ulang seeder umum pada database bersama karena sandi dan stok demo lama bisa berubah.
+Untuk database lokal yang sudah memiliki Admin aktif, isi `PTMAS_SUPER_ADMIN_EMAIL` dengan email pemilik sebelum menjalankan migrasi. Jika terdapat beberapa admin aktif, migrasi tidak memilih salah satunya tanpa email yang cocok. Jalankan `php artisan migrate` lalu `php artisan db:seed --class=HerminaPilotSeeder`. Jangan jalankan ulang seeder umum pada database bersama karena sandi dan stok demo lama bisa berubah.
 
 Deploy cabang `develop` menjalankan `HerminaPilotSeeder` sekali setelah tahap pemeriksaan kesehatan (penanda `storage/app/hermina-pilot-v1.seeded`). Seeder ini menolak berjalan di luar `local`, `testing`, atau `staging` (tidak dijalankan di `main`/produksi). Empat pesanan selesai memakai kontrak RS masing-masing. Jika RS belum punya periode, seeder menambahkan satu bahan contoh per RS untuk Desember 2026. Stok berkurang sesuai realisasi. Pesanan yang sudah ada dilewati berdasarkan referensi DEMO-HERMINA. Admin dapat mengatur sandi akun baru di Kelola Akun.
 
+Untuk melengkapi data demo lintas 4 peran (PO tinjau, Belanja & Packing, Nota, Invoice lintas status, Dashboard Pemilik, Gudang, Portal RS, serta riwayat Harga Beli & acuan Harga Jual) secara non-destruktif dan idempoten di lingkungan `local`, `testing`, atau `staging` (terblokir di `production`), jalankan `php artisan db:seed --class=PtMasDemoSupplementSeeder`. Pada deploy `develop` pertama pasca rilis pembersihan transaksi latihan (penanda `storage/app/develop-demo-refresh-v1.seeded`), [`deploy/scripts/deploy.sh`](../../deploy/scripts/deploy.sh) menjalankan `RefreshDevelopDemoSeeder` dengan `PTMAS_REFRESH_DEVELOP_DEMO=develop` (terblokir di `production`, non-`pgsql`, maupun nama DB non-`dev`/`develop`/`staging`): mencadangkan tabel transaksi terkompresi ke disk privat `storage/app/private/demo-backups/`, mengganti transaksi latihan lama sambil mempertahankan seluruh akun, master bahan/RS, periode harga lama, serta PO/nota/invoice/penerimaan yang berasal dari Excel/CSV RS, melengkapi periode harga terbit bulan berjalan dan satu bulan sebelumnya, lalu menjalankan `PtMasDemoSupplementSeeder`.
+
 > Catatan keamanan: `PtMasDemoSeeder` otomatis menolak berjalan saat `APP_ENV=production` kecuali `PTMAS_ALLOW_DEMO_SEED=true` ditetapkan secara eksplisit.
+
+Jalankan `php artisan ptmas:seed-dummy-admin` untuk membuat Admin Operasional lokal (`admin.ops@ptmas.test`). Atur `PTMAS_DUMMY_ADMIN_PASSWORD` atau gunakan sandi acak yang ditampilkan sekali saat akun dibuat.
+
+Untuk menyiapkan atau menyinkronkan akun login Portal RS bagi 4 RS Hermina aktif (`customer@htkp.test`, `customer@hkpn.test`, `customer@hpsn.test`, `customer@hbbd.test`) tanpa menyentuh transaksi atau RS non-Hermina, jalankan `php artisan db:seed --class=HerminaCustomerLoginSeeder` (tetapkan `PTMAS_DUMMY_CUSTOMER_PASSWORD` minimal 12 karakter bila ingin memakai sandi tertentu; bila dikosongkan, sistem membuat sandi acak 20 karakter terpisah per akun secara internal tanpa mencetak plaintext sandi ke terminal/log; ditolak otomatis di luar `local`/`testing`/`staging`).
+
+Untuk menyiapkan akun dummy Super Admin (`Pak Iwan`, default `pakiwan@ptmas.test`) secara idempoten di lingkungan lokal/dev/staging tanpa menjalankan seeder demo penuh, jalankan `php artisan ptmas:seed-dummy-super-admin` (opsional set `PTMAS_DUMMY_OWNER_PASSWORD` atau `--password=...`, atau biarkan sistem membuat sandi acak 20 karakter sekali tampil; ditolak otomatis saat `APP_ENV=production`). Nama, email, dan sandi akun ini dapat diganti kapan saja melalui `/profile`.
+
+Untuk menguji menu khusus pemilik **Harga Beli** (`/admin/purchase-prices`: grafik tren + MA 7 hari per bahan, tab Belanja harian, koreksi catatan pasar, dan acuan kontrak di **Harga Jual**) di lingkungan lokal saja setelah `PtMasDemoSeeder`, jalankan `php artisan db:seed --class=PurchasePriceLocalSeeder` (idempoten lintas hari, ditolak otomatis di luar `local`/`testing`, tidak mengubah stok maupun harga master bahan).
+
+> Peringatan: `PurchasePriceLocalSeeder` membuat **17 nota pembelian terkonfirmasi contoh** (`RC-LOCAL-PP-*`) dan **6 catatan pasar manual** (`[Seed Lokal]`), sehingga data contoh ini akan ikut tampil pada Riwayat Pembelian dan laporan pembelian lokal. Setelah selesai menguji, bersihkan dengan `php artisan ptmas:clean-local-purchase-prices` (hanya menghapus data `RC-LOCAL-PP-*` dan `[Seed Lokal]%` yang tidak dirujuk koreksi nyata pengguna; ditolak di luar `local`/`testing`).
 
 ---
 

@@ -12,7 +12,7 @@ export default function Card({
     ...rest
 }: CardProps) {
     const classes = [
-        'rounded-card border border-line bg-white shadow-card',
+        'rounded-card border border-line bg-surface-bright shadow-card',
         padding ? 'p-6' : '',
         className,
     ]

@@ -83,6 +83,10 @@ class MonthlyInvoiceService
      *     receivable_total: float,
      *     overdue_count: int,
      *     overdue_total: float,
+     *     awaiting_verification_count: int,
+     *     awaiting_verification_total: float,
+     *     payment_mismatch_count: int,
+     *     payment_mismatch_total: float,
      *     paid_count: int,
      *     paid_total: float
      * }
@@ -97,14 +101,18 @@ class MonthlyInvoiceService
 
         $row = MonthlyInvoice::query()
             ->selectRaw(
-                'SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS draft_count,
+                "SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS draft_count,
                 COALESCE(SUM(CASE WHEN status = ? THEN total_amount ELSE 0 END), 0) AS draft_total,
                 SUM(CASE WHEN status IN (?, ?) THEN 1 ELSE 0 END) AS receivable_count,
                 COALESCE(SUM(CASE WHEN status IN (?, ?) THEN total_amount ELSE 0 END), 0) AS receivable_total,
                 SUM(CASE WHEN status IN (?, ?) AND due_date < ? THEN 1 ELSE 0 END) AS overdue_count,
                 COALESCE(SUM(CASE WHEN status IN (?, ?) AND due_date < ? THEN total_amount ELSE 0 END), 0) AS overdue_total,
+                SUM(CASE WHEN status IN (?, ?) AND payment_proof_path IS NOT NULL AND payment_proof_path != '' THEN 1 ELSE 0 END) AS awaiting_verification_count,
+                COALESCE(SUM(CASE WHEN status IN (?, ?) AND payment_proof_path IS NOT NULL AND payment_proof_path != '' THEN total_amount ELSE 0 END), 0) AS awaiting_verification_total,
+                SUM(CASE WHEN status IN (?, ?) AND payment_check_note IS NOT NULL AND payment_check_note != '' THEN 1 ELSE 0 END) AS payment_mismatch_count,
+                COALESCE(SUM(CASE WHEN status IN (?, ?) AND payment_check_note IS NOT NULL AND payment_check_note != '' THEN total_amount ELSE 0 END), 0) AS payment_mismatch_total,
                 SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS paid_count,
-                COALESCE(SUM(CASE WHEN status = ? THEN COALESCE(paid_amount, total_amount) ELSE 0 END), 0) AS paid_total',
+                COALESCE(SUM(CASE WHEN status = ? THEN COALESCE(paid_amount, total_amount) ELSE 0 END), 0) AS paid_total",
                 [
                     $draft,
                     $draft,
@@ -112,6 +120,10 @@ class MonthlyInvoiceService
                     $issued, $sent,
                     $issued, $sent, $today,
                     $issued, $sent, $today,
+                    $issued, $sent,
+                    $issued, $sent,
+                    $issued, $sent,
+                    $issued, $sent,
                     $paid,
                     $paid,
                 ],
@@ -125,6 +137,10 @@ class MonthlyInvoiceService
             'receivable_total' => round((float) ($row?->receivable_total ?? 0), 2),
             'overdue_count' => (int) ($row?->overdue_count ?? 0),
             'overdue_total' => round((float) ($row?->overdue_total ?? 0), 2),
+            'awaiting_verification_count' => (int) ($row?->awaiting_verification_count ?? 0),
+            'awaiting_verification_total' => round((float) ($row?->awaiting_verification_total ?? 0), 2),
+            'payment_mismatch_count' => (int) ($row?->payment_mismatch_count ?? 0),
+            'payment_mismatch_total' => round((float) ($row?->payment_mismatch_total ?? 0), 2),
             'paid_count' => (int) ($row?->paid_count ?? 0),
             'paid_total' => round((float) ($row?->paid_total ?? 0), 2),
         ];
@@ -228,6 +244,7 @@ class MonthlyInvoiceService
                 'id' => $order->id,
                 'order_number' => $order->order_number,
                 'nota_number' => $order->nota_number,
+                'nota_category' => $order->nota_category,
                 'external_po_number' => $order->external_po_number,
                 'intake_id' => $order->intake_id,
                 'order_date' => $order->order_date->toDateString(),
@@ -329,7 +346,7 @@ class MonthlyInvoiceService
 
             foreach ($eligibleOrders as $order) {
                 if (empty($order->nota_number)) {
-                    $order->update(['nota_number' => SupplyOrder::generateNotaNumber()]);
+                    $order->update(['nota_number' => SupplyOrder::generateNotaNumber($customer, $order->nota_category, $order->order_date)]);
                 }
             }
 
@@ -429,7 +446,7 @@ class MonthlyInvoiceService
                 abort(404);
             }
 
-            Customer::query()->lockForUpdate()->findOrFail($customerId);
+            $customer = Customer::query()->lockForUpdate()->findOrFail($customerId);
             $locked = MonthlyInvoice::query()->lockForUpdate()->findOrFail($monthlyInvoice->id);
             if (! $locked->isDraft()) {
                 throw ValidationException::withMessages(['invoice' => 'Hanya invoice berstatus Draf yang dapat direkap ulang.']);
@@ -474,7 +491,7 @@ class MonthlyInvoiceService
 
             foreach ($newEligible as $order) {
                 if (empty($order->nota_number)) {
-                    $order->update(['nota_number' => SupplyOrder::generateNotaNumber()]);
+                    $order->update(['nota_number' => SupplyOrder::generateNotaNumber($customer, $order->nota_category, $order->order_date)]);
                 }
             }
 
@@ -664,7 +681,7 @@ class MonthlyInvoiceService
 
             foreach ($orders as $order) {
                 if (empty($order->nota_number)) {
-                    $order->update(['nota_number' => SupplyOrder::generateNotaNumber()]);
+                    $order->update(['nota_number' => SupplyOrder::generateNotaNumber($customer, $order->nota_category, $order->order_date)]);
                 }
             }
 

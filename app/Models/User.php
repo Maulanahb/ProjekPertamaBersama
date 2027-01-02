@@ -306,9 +306,9 @@ class User extends Authenticatable
             str_starts_with($path, '/admin/users')
             || str_starts_with($path, '/admin/margin')
             || str_starts_with($path, '/admin/expenses')
-            || str_starts_with($path, '/admin/market-prices')
             || str_starts_with($path, '/admin/account-requests')
             || str_starts_with($path, '/admin/password-resets')
+            || str_starts_with($path, '/transaction-history')
             || str_starts_with($path, '/purchase-orders')
             || str_starts_with($path, '/reports/purchase-orders')
             || str_starts_with($path, '/reports/suppliers')
@@ -321,15 +321,12 @@ class User extends Authenticatable
             return $this->isAdmin();
         }
 
-        if (str_starts_with($path, '/stock-adjustments')) {
-            return $this->isGudang();
-        }
-
         if (
             str_starts_with($path, '/gudang')
             || str_starts_with($path, '/shopping-list')
             || str_starts_with($path, '/material-receipts')
             || str_starts_with($path, '/stock-cards')
+            || str_starts_with($path, '/stock-adjustments')
             || str_starts_with($path, '/suppliers')
             || str_starts_with($path, '/reports/inventory')
             || str_starts_with($path, '/reports/stock-cards')

@@ -111,7 +111,7 @@ class StockCardController extends Controller
             ->values();
 
         $supplyOrderIds = $transactions->getCollection()
-            ->filter(fn (IngredientStockTransaction $tx): bool => strtolower((string) $tx->reference_type) === 'supply_order')
+            ->filter(fn (IngredientStockTransaction $tx): bool => in_array(strtolower((string) $tx->reference_type), ['supply_order', 'supply_order_waste'], true))
             ->pluck('reference_id')
             ->filter()
             ->unique()
@@ -133,7 +133,44 @@ class StockCardController extends Controller
                 ->keyBy('id')
             : collect();
 
+        $receiptContext = null;
+        $orderContext = null;
+        if ($request->query('from') === 'material-receipt') {
+            $receiptId = $request->integer('receipt_id');
+            if ($receiptId > 0) {
+                $rc = MaterialReceipt::query()->find($receiptId, ['id', 'receipt_number']);
+                if ($rc instanceof MaterialReceipt) {
+                    $receiptContext = [
+                        'id' => $rc->id,
+                        'receipt_number' => $rc->receipt_number,
+                        'url' => route('material-receipts.show', $rc),
+                    ];
+                }
+            }
+            $orderId = $request->integer('order_id');
+            if ($orderId > 0) {
+                $so = SupplyOrder::query()
+                    ->whereKey($orderId)
+                    ->whereIn('status', ['confirmed', 'preparing'])
+                    ->first(['id', 'order_number']);
+                if ($so instanceof SupplyOrder) {
+                    $orderParams = ['supplyOrder' => $so->id];
+                    if ($receiptContext !== null) {
+                        $orderParams['from'] = 'material-receipt';
+                        $orderParams['receipt_id'] = $receiptContext['id'];
+                    }
+                    $orderContext = [
+                        'id' => $so->id,
+                        'order_number' => $so->order_number,
+                        'url' => route('supply-orders.show', $orderParams),
+                    ];
+                }
+            }
+        }
+
         return Inertia::render('StockCards/Index', [
+            'receiptContext' => $receiptContext,
+            'orderContext' => $orderContext,
             'transactions' => $transactions->through(fn (IngredientStockTransaction $tx): array => [
                 'id' => $tx->id,
                 'transaction_date' => $tx->transaction_date?->format('d/m/Y'),
@@ -191,6 +228,15 @@ class StockCardController extends Controller
             ];
         }
 
+        if ($id && $type === 'supply_order_waste') {
+            return [
+                'label' => $supplyOrder?->order_number ? "Susut Packing {$supplyOrder->order_number}" : "Susut Packing #{$id}",
+                'sub' => $supplyOrder?->customer?->name ? 'Sisa non-stok '.$supplyOrder->customer->name : 'Sisa non-stok packing',
+                'href' => $supplyOrder && ! $supplyOrder->trashed() ? route('supply-orders.show', $supplyOrder) : null,
+                'route_name' => 'supply-orders.show',
+            ];
+        }
+
         return match ($type) {
             'initial_stock' => ['label' => 'Saldo Awal', 'sub' => 'Katalog Bahan Baku', 'href' => null],
             'adjustment' => ['label' => 'Penyesuaian Fisik', 'sub' => 'Stock Opname', 'href' => null],
@@ -218,8 +264,8 @@ class StockCardController extends Controller
 
     public function createAdjustment(Request $request): InertiaResponse
     {
-        if (! $request->user()?->isGudang()) {
-            abort(403, 'Akses Ditolak: Hanya petugas Gudang yang dapat melakukan penyesuaian stok atau stock opname.');
+        if (! $request->user()?->isAdmin() && ! $request->user()?->isGudang()) {
+            abort(403, 'Akses Ditolak: Hanya Admin atau petugas Gudang yang dapat melakukan penyesuaian stok atau stock opname.');
         }
 
         $ingredients = $this->ingredientOptions();
@@ -237,8 +283,8 @@ class StockCardController extends Controller
 
     public function storeAdjustment(Request $request): RedirectResponse
     {
-        if (! $request->user()?->isGudang()) {
-            abort(403, 'Akses Ditolak: Hanya petugas Gudang yang dapat melakukan penyesuaian stok atau stock opname.');
+        if (! $request->user()?->isAdmin() && ! $request->user()?->isGudang()) {
+            abort(403, 'Akses Ditolak: Hanya Admin atau petugas Gudang yang dapat melakukan penyesuaian stok atau stock opname.');
         }
 
         $validated = $request->validate([

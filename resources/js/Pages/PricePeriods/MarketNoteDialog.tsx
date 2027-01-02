@@ -440,7 +440,7 @@ export default function MarketNoteDialog({
                                 autoFocus
                                 disabled={submitting}
                                 placeholder="Contoh: 29.500"
-                                className="text-right"
+                                className="text-right tabular-nums"
                                 value={priceText}
                                 onValueChange={(raw) => {
                                     setPriceText(raw);

@@ -22,7 +22,7 @@ def _logout(page: Page) -> None:
 
 def test_purchase_prices_owner_only_and_price_periods_publish_guard(page: Page, login_as):
     errors = _attach_error_guard(page)
-    login_as("super_admin")
+    login_as("admin", fresh=True)
 
     page.get_by_role("link", name="Harga Beli", exact=True).click()
     expect(page).to_have_url(re.compile(r"/admin/purchase-prices"))
@@ -34,7 +34,7 @@ def test_purchase_prices_owner_only_and_price_periods_publish_guard(page: Page, 
 
     _logout(page)
 
-    login_as("admin")
+    login_as("operasional", fresh=True)
     assert page.request.get("/admin/purchase-prices").status == 403
     forbidden_urls: list[str] = []
     page.on("response", lambda r: forbidden_urls.append(f"{r.status} {r.url}") if r.status >= 400 else None)
@@ -47,7 +47,7 @@ def test_purchase_prices_owner_only_and_price_periods_publish_guard(page: Page, 
 
 def test_form_draft_persistence_restores_after_reload_and_clears_on_logout(page: Page, login_as):
     errors = _attach_error_guard(page)
-    login_as("super_admin")
+    login_as("admin", fresh=True)
     page.goto("/customers/create")
 
     name_input = page.get_by_label(re.compile(r"Nama Rumah Sakit", re.I)).first
@@ -73,7 +73,7 @@ def test_form_draft_persistence_restores_after_reload_and_clears_on_logout(page:
 
 def test_flexible_invoice_period_selector_and_customer_portal_filters(page: Page, login_as):
     errors = _attach_error_guard(page)
-    login_as("admin")
+    login_as("operasional", fresh=True)
     page.goto("/monthly-invoices")
 
     # Monthly mode must stay selected on initial load (regression check for appliedIsCustom)
@@ -94,7 +94,7 @@ def test_flexible_invoice_period_selector_and_customer_portal_filters(page: Page
     # Customer portal polish + invoice period filter
     _logout(page)
 
-    login_as("customer")
+    login_as("customer", fresh=True)
     expect(page.get_by_text("Terbaru", exact=True).first).to_be_visible()
 
     page.set_viewport_size({"width": 390, "height": 844})
@@ -105,14 +105,20 @@ def test_flexible_invoice_period_selector_and_customer_portal_filters(page: Page
 
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto("/portal/invoices")
+    expect(page.locator("#billing-period")).to_have_count(1)
     expect(page.get_by_label("Dari tanggal")).to_be_visible()
     expect(page.get_by_label("Sampai tanggal")).to_be_visible()
+
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.get_by_label("Dari tanggal").fill("01/01/2020")
+    page.get_by_label("Sampai tanggal").fill("31/01/2020")
+    expect(page.locator("div.md\\:hidden").get_by_text("Tidak ada invoice untuk periode ini.")).to_be_visible()
     assert not errors, f"Unexpected browser errors: {errors}"
 
 
 def test_opt_in_owner_signature_web_print_and_role_isolation(page: Page, login_as):
     errors = _attach_error_guard(page)
-    login_as("super_admin")
+    login_as("admin", fresh=True)
 
     # Open a delivered supply order's web print page
     page.goto("/supply-orders?status=delivered")
@@ -138,7 +144,7 @@ def test_opt_in_owner_signature_web_print_and_role_isolation(page: Page, login_a
     page.goto("/admin/margin")
     _logout(page)
 
-    login_as("gudang")
+    login_as("gudang", fresh=True)
     page.goto(nota_print_href)
     expect(page.get_by_text("SURAT JALAN")).to_be_visible()
     expect(page.get_by_role("button", name="Ttd Iwan")).to_have_count(0)

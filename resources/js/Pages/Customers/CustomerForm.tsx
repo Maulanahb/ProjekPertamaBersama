@@ -4,6 +4,7 @@ import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import {
     FORM_INPUT_CLASS,
     FormField,
+    RequiredFieldsLegend,
     TextareaInput,
     TextInput,
 } from '@/Components/Forms/FormInputs';
@@ -32,12 +33,11 @@ interface CustomerFormData {
 }
 
 const CHANNEL_OPTIONS = [
-    { value: 'pdf', label: 'PDF (SIMRS / Surat PO)' },
+    { value: 'pdf', label: 'PDF / Surat PO' },
     { value: 'image', label: 'Foto / Gambar PO' },
     { value: 'text', label: 'Teks Pesan (WhatsApp)' },
     { value: 'excel', label: 'File Excel / CSV' },
     { value: 'portal', label: 'Portal Web RS' },
-    { value: 'api', label: 'Integrasi API SIMRS' },
     { value: 'manual', label: 'Input Manual' },
 ];
 
@@ -180,11 +180,12 @@ export default function CustomerForm({ mode, customer }: CustomerFormProps) {
 
     return (
         <div className="space-y-6">
-            {notice}
             <ErrorSummary errors={errors} />
+            {notice}
 
             <Card className="w-full">
                 <form onSubmit={handleSubmit} noValidate className="space-y-6">
+                    <RequiredFieldsLegend />
                     <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
                         <FormField
                             htmlFor="name"
@@ -328,7 +329,17 @@ export default function CustomerForm({ mode, customer }: CustomerFormProps) {
                                 }
                                 className={FORM_INPUT_CLASS}
                             >
-                                {CHANNEL_OPTIONS.map((opt) => (
+                                {(customer?.preferred_intake_channel === 'api' ||
+                                data.preferred_intake_channel === 'api'
+                                    ? [
+                                          ...CHANNEL_OPTIONS,
+                                          {
+                                              value: 'api',
+                                              label: 'API Eksternal (Lama)',
+                                          },
+                                      ]
+                                    : CHANNEL_OPTIONS
+                                ).map((opt) => (
                                     <option key={opt.value} value={opt.value}>
                                         {opt.label}
                                     </option>
@@ -451,7 +462,7 @@ export default function CustomerForm({ mode, customer }: CustomerFormProps) {
                         <AppLink
                             href={cancelHref}
                             routeName={cancelRouteName}
-                            className="rounded-input border border-line bg-white px-5 py-2.5 text-label uppercase text-ink transition hover:bg-primary/5"
+                            className="rounded-input border border-outline bg-white px-5 py-2.5 text-label uppercase text-ink transition hover:bg-primary/5"
                         >
                             Batal
                         </AppLink>

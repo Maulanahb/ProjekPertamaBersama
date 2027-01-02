@@ -70,6 +70,8 @@ return [
         'supply-orders.show',
         'monthly-invoices.index',
         'monthly-invoices.show',
+        'transaction-history.index',
+        'admin.analytics',
         'admin.margin.index',
         'portal.dashboard',
         'portal.catalog',

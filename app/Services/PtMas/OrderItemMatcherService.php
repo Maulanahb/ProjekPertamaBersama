@@ -127,8 +127,10 @@ class OrderItemMatcherService
                 // Bonus token overlap ("ayam dada" -> "ayam dada/paha")
                 $rawTokens = array_filter(explode(' ', $normCompare));
                 $ingTokens = array_filter(explode(' ', $ingNorm));
+                $hasAllTokens = false;
                 if ($rawTokens !== [] && $ingTokens !== []) {
                     $overlap = count(array_intersect($rawTokens, $ingTokens)) / max(count($rawTokens), 1);
+                    $hasAllTokens = $overlap >= 1.0;
                     $score = max($score, $overlap * 0.85);
                 }
 
@@ -138,23 +140,25 @@ class OrderItemMatcherService
                 }
 
                 if ($score >= 0.45) {
-                    $scored[] = ['ingredient' => $ing, 'score' => round($score, 3)];
+                    $scored[] = ['ingredient' => $ing, 'score' => round($score, 3), 'exact_tokens' => $hasAllTokens];
                 }
             }
 
             usort($scored, static fn (array $a, array $b): int => $b['score'] <=> $a['score']);
-            $topCandidates = array_slice($scored, 0, 3);
+            // Jika ada 2+ kandidat yang memuat seluruh kata kunci (mis. sawi hijau & sawi putih), buang kandidat mirip semu seperti serai.
+            $exactTokenMatches = array_values(array_filter(
+                $scored,
+                static fn (array $item): bool => $item['exact_tokens'],
+            ));
+            $topCandidates = array_slice(
+                count($exactTokenMatches) >= 2 ? $exactTokenMatches : $scored,
+                0,
+                3,
+            );
 
             if ($matched === null && $topCandidates !== []) {
                 $best = $topCandidates[0];
-                $secondScore = $topCandidates[1]['score'] ?? 0.0;
-
-                // Jika terlalu mirip dengan 2 kandidat (misal parsley kecil vs besar), tetap 'fuzzy' biar user pilih
-                if ($best['score'] >= 0.88 && ($best['score'] - $secondScore) >= 0.08) {
-                    $matched = $best['ingredient'];
-                    $status = 'exact_master';
-                    $confidence = $best['score'];
-                } elseif ($best['score'] >= 0.55) {
+                if ($best['score'] >= 0.55) {
                     $matched = $best['ingredient'];
                     $status = 'fuzzy';
                     $confidence = $best['score'];

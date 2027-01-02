@@ -121,12 +121,20 @@ export function initNavigationTracking(): void {
         }
     });
 
-    router.on('navigate', () => {
+    const clearActiveVisits = () => {
         if (activeVisits.size > 0) {
             activeVisits.clear();
             notifyListeners();
         }
-    });
+    };
+
+    router.on('navigate', clearActiveVisits);
+    router.on('cancel', clearActiveVisits);
+    router.on('error', clearActiveVisits);
+    // Inertia v3 mengganti event invalid/exception menjadi httpException/networkError
+    router.on('httpException', clearActiveVisits);
+    router.on('networkError', clearActiveVisits);
+    window.addEventListener('pageshow', clearActiveVisits);
 }
 
 export function getNavigationState(): NavigationProgressState {

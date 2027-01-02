@@ -22,6 +22,44 @@ class PtMasOrderParserAndMatcherTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_typo_quantity_is_kept_for_review_without_guessing(): void
+    {
+        Http::preventStrayRequests();
+        config(['services.gemini.api_key' => 'fake']);
+        $text = "23/12/2026\n- dada ayam 50okg\n- beras 6 kg";
+        foreach ([(new LocalTextOrderParser)->parse($text), app(OrderIntakeParserService::class)->parse('text', null, $text)] as $parsed) {
+            $this->assertCount(2, $parsed['items']);
+            $this->assertSame('dada ayam', $parsed['items'][0]['raw_name']);
+            $this->assertEquals(0, $parsed['items'][0]['quantity']);
+            $this->assertStringContainsString('50okg', implode(' ', $parsed['warnings']));
+            $this->assertEquals(6, $parsed['items'][1]['quantity']);
+        }
+    }
+
+    public function test_prefixed_xlsx_preserves_shared_and_inline_strings_and_decimal_quantity(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'po_');
+        try {
+            $zip = new ZipArchive;
+            $zip->open($path, ZipArchive::OVERWRITE);
+            $ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+            $zip->addFromString('xl/sharedStrings.xml', '<x:sst xmlns:x="'.$ns.'"><x:si><x:t>Ayam</x:t></x:si></x:sst>');
+            $zip->addFromString('xl/worksheets/sheet1.xml', <<<XML
+                <x:worksheet xmlns:x="{$ns}"><x:sheetData>
+                <x:row><x:c r="A1" t="inlineStr"><x:is><x:t>ITEM</x:t></x:is></x:c><x:c r="B1" t="inlineStr"><x:is><x:t>QTY</x:t></x:is></x:c><x:c r="C1" t="inlineStr"><x:is><x:t>SATUAN</x:t></x:is></x:c></x:row>
+                <x:row><x:c r="A2" t="s"><x:v>0</x:v></x:c><x:c r="B2"><x:v>15.5</x:v></x:c><x:c r="C2" t="inlineStr"><x:is><x:t>kg</x:t></x:is></x:c></x:row>
+                <x:row><x:c r="A3" t="inlineStr"><x:is><x:t>Sawi</x:t></x:is></x:c><x:c r="B3"><x:v>4</x:v></x:c><x:c r="C3" t="inlineStr"><x:is><x:t>kg</x:t></x:is></x:c></x:row>
+                </x:sheetData></x:worksheet>
+                XML);
+            $zip->close();
+            $items = (new SpreadsheetOrderParser)->parse($path)['items'];
+            $this->assertSame(['Ayam', 'Sawi'], array_column($items, 'raw_name'));
+            $this->assertEquals([15.5, 4], array_column($items, 'quantity'));
+        } finally {
+            unlink($path);
+        }
+    }
+
     public function test_unit_normalizer_standardizes_pt_mas_units(): void
     {
         $this->assertSame('kg', UnitNormalizer::normalize('KG'));
@@ -32,18 +70,18 @@ class PtMasOrderParserAndMatcherTest extends TestCase
         $this->assertSame('ikat', UnitNormalizer::normalize('Ikat '));
     }
 
-    public function test_unit_normalizer_preserves_descriptive_import_units_and_recognizes_aliases(): void
+    public function test_unit_normalizer_preserves_descriptive_unknown_units_with_single_spaces(): void
     {
         $this->assertSame('kg', UnitNormalizer::normalize('k g'));
-        $this->assertTrue(UnitNormalizer::isKnown('k g'));
         $this->assertSame('pack', UnitNormalizer::normalize('  PCK  '));
-        $this->assertSame('ml', UnitNormalizer::normalize('cc'));
         $this->assertSame('25 kg', UnitNormalizer::normalize('  25   kg  '));
-        $this->assertFalse(UnitNormalizer::isKnown('25 kg'));
         $this->assertSame('botol merek 385 ml', UnitNormalizer::normalize("botol merek\u{00A0}385 ml"));
         $this->assertSame('pack/500 gram', UnitNormalizer::normalize('pack/500 gram'));
         $this->assertSame('refill merek 520 ml', UnitNormalizer::normalize('Refill Merek 520 ML'));
         $this->assertSame('pcs', UnitNormalizer::normalize('   '));
+        $this->assertFalse(UnitNormalizer::isKnown('25 kg'));
+        $this->assertTrue(UnitNormalizer::isKnown('k g'));
+        $this->assertSame('ml', UnitNormalizer::normalize('cc'));
         $this->assertFalse(UnitNormalizer::isKnown(''));
     }
 
@@ -298,6 +336,31 @@ class PtMasOrderParserAndMatcherTest extends TestCase
         $this->assertEquals(18500.0, $matched[1]['cost_price']);
     }
 
+    public function test_ambiguous_sawi_excludes_unrelated_serai_candidate(): void
+    {
+        $customer = Customer::factory()->create(['is_active' => true]);
+        $sawiHijau = Ingredient::factory()->create(['name' => 'sawi hijau', 'unit' => 'kg', 'is_active' => true]);
+        $sawiPutih = Ingredient::factory()->create(['name' => 'sawi putih', 'unit' => 'kg', 'is_active' => true]);
+        Ingredient::factory()->create(['name' => 'serai', 'unit' => 'kg', 'is_active' => true]);
+
+        $matcher = new OrderItemMatcherService;
+        $ambiguous = $matcher->matchItems($customer->id, [
+            ['raw_name' => 'sawi', 'quantity' => 5.0, 'unit' => 'kg'],
+            ['raw_name' => 'sawi', 'quantity' => 2.0, 'unit' => 'ikat'],
+            ['raw_name' => 'sawi hiju', 'quantity' => 3.0, 'unit' => 'kg'],
+        ]);
+
+        foreach ([0, 1] as $idx) {
+            $this->assertSame('fuzzy', $ambiguous[$idx]['match_status']);
+            $candidateNames = array_column($ambiguous[$idx]['candidates'], 'name');
+            $this->assertEqualsCanonicalizing([$sawiHijau->name, $sawiPutih->name], $candidateNames);
+            $this->assertNotContains('serai', $candidateNames);
+        }
+
+        $this->assertSame('fuzzy', $ambiguous[2]['match_status']);
+        $this->assertSame($sawiHijau->id, $ambiguous[2]['ingredient_id']);
+    }
+
     public function test_contracts_apply_from_their_period_and_never_fall_back_to_cost(): void
     {
         $customer = Customer::factory()->create();
@@ -510,7 +573,7 @@ class PtMasOrderParserAndMatcherTest extends TestCase
         $textResult = $parser->parse('text', null, 'Wortel 3 kg', null);
         $this->assertNotNull($textResult);
         $this->assertSame('orcarouter_deepseek', $textResult['parser_engine']);
-        $this->assertSame('PO/FB/001', $textResult['external_po_number']);
+        $this->assertNull($textResult['external_po_number']);
         $this->assertCount(1, $textResult['items']);
         $this->assertStringContainsString('dialihkan otomatis ke OrcaRouter', implode(' ', $textResult['warnings']));
 
@@ -668,5 +731,296 @@ class PtMasOrderParserAndMatcherTest extends TestCase
         $this->assertStringContainsString('429', (string) $parser->lastError());
         $this->assertStringContainsString('503', (string) $parser->lastError());
         $this->assertStringContainsString('Fallback OrcaRouter', (string) $parser->lastError());
+    }
+
+    public function test_gemini_ignores_unlabelled_heading_as_external_po_and_keeps_explicit_po_number(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.ai.provider', 'gemini');
+        config()->set('services.gemini.api_key', 'fake-gemini-key');
+        config()->set('services.gemini.model', 'gemini-2.5-flash');
+
+        Http::fakeSequence('generativelanguage.googleapis.com/*')
+            // 1. BUG-V2-009: pesan tanpa nomor PO eksplisit, AI keliru mengembalikan potongan judul
+            ->push([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'external_po_number' => 'QA REG 2912',
+                                'items' => [
+                                    ['raw_name' => 'QA REG 2912 BAHAN UJI', 'quantity' => 1, 'unit' => 'kg'],
+                                ],
+                            ]),
+                        ]],
+                    ],
+                ]],
+            ], 200)
+            // 2. Nomor PO eksplisit berawalan PO-
+            ->push([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'external_po_number' => 'PO-QA-REG-DATE-2912',
+                                'items' => [
+                                    ['raw_name' => 'Wortel', 'quantity' => 1, 'unit' => 'kg'],
+                                ],
+                            ]),
+                        ]],
+                    ],
+                ]],
+            ], 200)
+            // 3. Nomor PO eksplisit didahului label "No. PO:"
+            ->push([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'external_po_number' => '001/RSSA/XII/2026',
+                                'items' => [
+                                    ['raw_name' => 'Wortel', 'quantity' => 2, 'unit' => 'kg'],
+                                ],
+                            ]),
+                        ]],
+                    ],
+                ]],
+            ], 200);
+
+        $parser = app(GeminiOrderParser::class);
+
+        $dummyResult = $parser->parse('text', null, "QA REG 2912 NO-DATE DUMMY\n- QA REG 2912 BAHAN UJI 1 kg", null);
+        $this->assertNotNull($dummyResult);
+        $this->assertNull($dummyResult['external_po_number']);
+        $this->assertStringContainsString('tidak tertulis eksplisit', implode(' ', $dummyResult['warnings']));
+        $this->assertSame('QA REG 2912 BAHAN UJI', $dummyResult['items'][0]['raw_name']);
+
+        $prefixedResult = $parser->parse('text', null, "PO-QA-REG-DATE-2912\n- Wortel 1 kg", null);
+        $this->assertNotNull($prefixedResult);
+        $this->assertSame('PO-QA-REG-DATE-2912', $prefixedResult['external_po_number']);
+
+        $labeledResult = $parser->parse('text', null, "No. PO: 001/RSSA/XII/2026\n- Wortel 2 kg", null);
+        $this->assertNotNull($labeledResult);
+        $this->assertSame('001/RSSA/XII/2026', $labeledResult['external_po_number']);
+    }
+
+    public function test_local_parser_handles_r5_rupiah_nominal_unknown_units_and_non_positive_quantities(): void
+    {
+        $parser = new LocalTextOrderParser;
+
+        $text = implode("\n", [
+            '- Wortel 1 kg',
+            '- sawi 2 ikat',
+            '- wortel Rp10.000',
+            '- daun bawang 10 ribu',
+            '- item Rp0',
+            '- item -Rp10.000',
+            '- Wortel 1',
+            '- ayam 50okg',
+            '- sawi 2 satuan-X',
+            '- Wortel 0 kg',
+            '- sawi -2 ikat',
+        ]);
+
+        $result = $parser->parse($text);
+        $items = $result['items'];
+        $warnings = implode(' | ', $result['warnings']);
+
+        // Seluruh 11 baris dipertahankan (tidak ada yang hilang diam-diam)
+        $this->assertCount(11, $items);
+
+        // kg & ikat tetap sesuai satuan sumber (tanpa konversi otomatis ikat -> kg)
+        $this->assertSame('Wortel', $items[0]['raw_name']);
+        $this->assertSame(1.0, $items[0]['quantity']);
+        $this->assertSame('kg', $items[0]['unit']);
+
+        $this->assertSame('sawi', $items[1]['raw_name']);
+        $this->assertSame(2.0, $items[1]['quantity']);
+        $this->assertSame('ikat', $items[1]['unit']);
+
+        // Nominal rupiah (Opsi A): qty=0, unit='', catatan nominal Rp10.000 (bukan 10.000 kg/pcs)
+        $this->assertSame('wortel', $items[2]['raw_name']);
+        $this->assertSame(0.0, $items[2]['quantity']);
+        $this->assertSame('', $items[2]['unit']);
+        $this->assertStringContainsString('Rp10.000', (string) $items[2]['notes']);
+
+        $this->assertSame('daun bawang', $items[3]['raw_name']);
+        $this->assertSame(0.0, $items[3]['quantity']);
+        $this->assertSame('', $items[3]['unit']);
+        $this->assertStringContainsString('Rp10.000', (string) $items[3]['notes']);
+
+        // Nominal Rp0 & -Rp10.000: qty=0 + warning
+        $this->assertSame(0.0, $items[4]['quantity']);
+        $this->assertSame(0.0, $items[5]['quantity']);
+        $this->assertStringContainsString('harus lebih dari Rp0', $warnings);
+
+        // Satuan kosong, typo 50okg, dan satuan asing satuan-X semua tetap tampil
+        $this->assertSame('Wortel', $items[6]['raw_name']);
+        $this->assertSame(1.0, $items[6]['quantity']);
+        $this->assertSame('', $items[6]['unit']);
+
+        $this->assertSame('ayam', $items[7]['raw_name']);
+        $this->assertSame(0.0, $items[7]['quantity']);
+        $this->assertSame('kg', $items[7]['unit']);
+
+        $this->assertSame('sawi', $items[8]['raw_name']);
+        $this->assertSame(2.0, $items[8]['quantity']);
+        $this->assertSame('satuan-x', $items[8]['unit']);
+        $this->assertStringContainsString('satuan-X', $warnings);
+        $this->assertFalse(UnitNormalizer::isKnown('satuan-x'));
+        $this->assertTrue(UnitNormalizer::isKnown('ikat'));
+
+        // Qty 0 dan negatif dipertahankan dengan qty=0 + warning
+        $this->assertSame(0.0, $items[9]['quantity']);
+        $this->assertSame('kg', $items[9]['unit']);
+        $this->assertSame(0.0, $items[10]['quantity']);
+        $this->assertSame('ikat', $items[10]['unit']);
+        $this->assertStringContainsString('harus lebih dari 0', $warnings);
+    }
+
+    public function test_gemini_guards_against_rupiah_nominal_misread_negative_qty_and_unknown_unit(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.ai.provider', 'gemini');
+        config()->set('services.gemini.api_key', 'fake-gemini-key');
+        config()->set('services.gemini.model', 'gemini-2.5-flash');
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'external_po_number' => null,
+                                'items' => [
+                                    ['raw_name' => 'wortel', 'quantity' => 10000, 'unit' => 'kg'],
+                                    ['raw_name' => 'sawi', 'quantity' => -2, 'unit' => 'ikat'],
+                                    ['raw_name' => 'bayam', 'quantity' => 2, 'unit' => 'satuan-X'],
+                                ],
+                            ]),
+                        ]],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $parser = app(GeminiOrderParser::class);
+        $result = $parser->parse('text', null, "- wortel Rp10.000\n- sawi -2 ikat\n- bayam 2 satuan-X", null);
+
+        $this->assertNotNull($result);
+        $this->assertCount(3, $result['items']);
+
+        // Nominal Rp10.000 tidak boleh lolos sebagai 10.000 kg
+        $this->assertSame(0.0, $result['items'][0]['quantity']);
+        $this->assertSame('', $result['items'][0]['unit']);
+        $this->assertStringContainsString('Pesanan nominal Rp10.000', (string) $result['items'][0]['notes']);
+
+        // Qty negatif dinolkan agar ditahan saat review
+        $this->assertSame(0.0, $result['items'][1]['quantity']);
+
+        // Satuan asing ditandai warning
+        $this->assertSame('satuan-x', $result['items'][2]['unit']);
+        $warnings = implode(' | ', $result['warnings']);
+        $this->assertStringContainsString('nominal rupiah', $warnings);
+        $this->assertStringContainsString('satuan-X', $warnings);
+    }
+
+    public function test_gemini_does_not_let_earlier_quantity_line_consume_later_rupiah_line(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.ai.provider', 'gemini');
+        config()->set('services.gemini.api_key', 'fake-gemini-key');
+        config()->set('services.gemini.model', 'gemini-2.5-flash');
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'external_po_number' => null,
+                                'items' => [
+                                    ['raw_name' => 'wortel', 'quantity' => 10000, 'unit' => 'kg'],
+                                    ['raw_name' => 'wortel', 'quantity' => 2, 'unit' => 'kg'],
+                                ],
+                            ]),
+                        ]],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $parser = app(GeminiOrderParser::class);
+        $result = $parser->parse('text', null, "- Wortel 2 kg\n- Wortel Rp10.000", null);
+
+        $this->assertNotNull($result);
+        $this->assertCount(2, $result['items']);
+        $this->assertSame(0.0, $result['items'][0]['quantity']);
+        $this->assertSame('', $result['items'][0]['unit']);
+        $this->assertStringContainsString('Pesanan nominal Rp10.000', (string) $result['items'][0]['notes']);
+        $this->assertSame(2.0, $result['items'][1]['quantity']);
+        $this->assertSame('kg', $result['items'][1]['unit']);
+        $this->assertStringContainsString('nominal rupiah', implode(' | ', $result['warnings']));
+    }
+
+    public function test_gemini_keeps_regular_row_when_ai_quantity_differs_from_source_alongside_rupiah_line(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.ai.provider', 'gemini');
+        config()->set('services.gemini.api_key', 'fake-gemini-key');
+        config()->set('services.gemini.model', 'gemini-2.5-flash');
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'external_po_number' => null,
+                                'items' => [
+                                    ['raw_name' => 'wortel', 'quantity' => 1.2, 'unit' => 'kg'],
+                                    ['raw_name' => 'wortel', 'quantity' => 10000, 'unit' => 'kg'],
+                                ],
+                            ]),
+                        ]],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $parser = app(GeminiOrderParser::class);
+        $result = $parser->parse('text', null, "- Wortel 12 kg\n- Wortel Rp10.000", null);
+
+        $this->assertNotNull($result);
+        $this->assertCount(2, $result['items']);
+        $this->assertSame(1.2, $result['items'][0]['quantity']);
+        $this->assertSame('kg', $result['items'][0]['unit']);
+        $this->assertNull($result['items'][0]['notes']);
+        $this->assertSame(0.0, $result['items'][1]['quantity']);
+        $this->assertSame('', $result['items'][1]['unit']);
+        $this->assertStringContainsString('Pesanan nominal Rp10.000', (string) $result['items'][1]['notes']);
+    }
+
+    public function test_rupiah_order_normalizes_thousands_separator_before_ribu_suffix(): void
+    {
+        $large = LocalTextOrderParser::rupiahOrder('Telur 10.000 ribu');
+        $this->assertNotNull($large);
+        $this->assertMatchesRegularExpression('/Rp10\.000\.000(?![\d.])/', $large['note']);
+
+        $millions = LocalTextOrderParser::rupiahOrder('Telur 1.500rb');
+        $this->assertNotNull($millions);
+        $this->assertMatchesRegularExpression('/Rp1\.500\.000(?![\d.])/', $millions['note']);
+
+        $commaThousands = LocalTextOrderParser::rupiahOrder('Wortel Rp 16,500');
+        $this->assertNotNull($commaThousands);
+        $this->assertMatchesRegularExpression('/Rp16\.500(?![\d.])/', $commaThousands['note']);
+
+        $decimalDot = LocalTextOrderParser::rupiahOrder('Telur 1.5rb');
+        $this->assertNotNull($decimalDot);
+        $this->assertMatchesRegularExpression('/Rp1\.500(?![\d.])/', $decimalDot['note']);
+
+        $decimalComma = LocalTextOrderParser::rupiahOrder('Telur 1,5 ribu');
+        $this->assertNotNull($decimalComma);
+        $this->assertMatchesRegularExpression('/Rp1\.500(?![\d.])/', $decimalComma['note']);
     }
 }

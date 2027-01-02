@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Enums\UserRole;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Rules\ValidPhoneNumber;
@@ -19,7 +20,7 @@ class UpdateSupplierRequest extends FormRequest
         /** @var User|null $user */
         $user = $this->user();
 
-        return $user !== null && $user->isSuperAdmin();
+        return $user !== null && $user->role === UserRole::SuperAdmin;
     }
 
     /**

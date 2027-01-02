@@ -615,8 +615,8 @@ export default function DailyPurchaseLog({
                 label: `Rata-rata beli (per ${historyData.unit})`,
                 data: avgSeries as Array<{ x: number; y: number }>,
                 spanGaps: false,
-                borderColor: '#3E68A8',
-                backgroundColor: '#3E68A8',
+                borderColor: '#B91C1C',
+                backgroundColor: '#B91C1C',
                 borderWidth: 2,
                 pointRadius: 4,
                 pointHoverRadius: 6,
@@ -634,7 +634,7 @@ export default function DailyPurchaseLog({
                 pointRadius: 6,
                 pointHoverRadius: 8,
                 pointHitRadius: 12,
-                pointBackgroundColor: '#276C55',
+                pointBackgroundColor: '#15803D',
                 pointBorderColor: '#FFFFFF',
                 pointBorderWidth: 1.5,
             });
@@ -656,7 +656,7 @@ export default function DailyPurchaseLog({
                             boxWidth: 8,
                             boxHeight: 8,
                             padding: 12,
-                            color: '#526074',
+                            color: '#5B666E',
                         },
                     },
                     tooltip: {
@@ -922,7 +922,7 @@ export default function DailyPurchaseLog({
                     <button
                         type="button"
                         onClick={() => setStatusBanner('')}
-                        className="font-semibold underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        className="font-semibold underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
                     >
                         Tutup
                     </button>
@@ -1030,7 +1030,7 @@ export default function DailyPurchaseLog({
                                                             data-daily-sku={item.id}
                                                             type="button"
                                                             onClick={() => openHistoryPanel(item)}
-                                                            className="text-left font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                            className="text-left font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
                                                         >
                                                             <span className="sr-only">
                                                                 Lihat riwayat{' '}
@@ -1130,7 +1130,7 @@ export default function DailyPurchaseLog({
                                                         type="button"
                                                         data-daily-sku={item.id}
                                                         onClick={() => openHistoryPanel(item)}
-                                                        className="text-left text-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                        className="text-left text-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
                                                     >
                                                         {item.name}
                                                         <span className="ml-1 font-normal text-muted">
@@ -1213,7 +1213,7 @@ export default function DailyPurchaseLog({
                 {historyItem && (
                     <aside
                         aria-label={`Riwayat harga ${historyItem.name}`}
-                        className="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-white lg:static lg:z-auto lg:max-h-[76vh] lg:rounded-card lg:border lg:border-line lg:shadow-card"
+                        className="fixed inset-0 z-40 flex flex-col overflow-y-auto bg-white lg:static lg:z-auto lg:max-h-[76vh] lg:rounded-card lg:border lg:border-line lg:shadow-bento"
                     >
                         <div className="sticky top-0 z-20 flex items-start justify-between gap-3 border-b border-line bg-white px-4 py-3.5">
                             <div className="min-w-0">
@@ -1263,7 +1263,7 @@ export default function DailyPurchaseLog({
                                             type="button"
                                             aria-pressed={historyPreset === key}
                                             onClick={() => handleHistoryPreset(key)}
-                                            className={`inline-flex min-h-8 items-center rounded-full px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                            className={`inline-flex min-h-8 items-center rounded-full px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary ${
                                                 historyPreset === key
                                                     ? 'bg-primary text-white'
                                                     : 'border border-outline bg-white text-ink hover:bg-surface-low'
