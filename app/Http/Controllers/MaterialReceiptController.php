@@ -599,8 +599,7 @@ class MaterialReceiptController extends Controller
             || ((bool) $user?->isGudang()
                 && $materialReceipt->purchase_order_id === null
                 && (int) $materialReceipt->created_by === (int) $user->id);
-        $canViewEvidence = $isSuperAdmin
-            || ((bool) $user?->isGudang() && $materialReceipt->purchase_order_id === null);
+        $canViewEvidence = $canViewPrices;
 
         $materialReceipt->load([
             'purchaseOrder.vendor',

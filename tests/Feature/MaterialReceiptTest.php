@@ -551,6 +551,39 @@ class MaterialReceiptTest extends TestCase
                 ->where('canViewPrices', false)
                 ->where('evidenceId', null)
             );
+
+        // Cross-owner standalone receipts (created by super_admin or another gudang user) must hide evidenceId and return 403 on download
+        $otherGudang = User::factory()->create(['role' => UserRole::Gudang]);
+        foreach ([$this->admin, $otherGudang] as $idx => $creator) {
+            $otherReceipt = MaterialReceipt::create([
+                'purchase_order_id' => null,
+                'receipt_number' => "RCV-CROSS-0{$idx}",
+                'receipt_date' => now()->toDateString(),
+                'status' => 'confirmed',
+                'created_by' => $creator->id,
+                'received_by' => $creator->id,
+                'confirmed_by' => $creator->id,
+                'confirmed_at' => now(),
+            ]);
+            $otherPath = UploadedFile::fake()->image("cross-{$idx}.jpg")->store('evidence/receipt', 'local');
+            $otherEvidenceId = (int) DB::table('operational_evidence')->insertGetId([
+                'kind' => 'receipt',
+                'record_id' => $otherReceipt->id,
+                'path' => $otherPath,
+                'created_at' => now(),
+            ]);
+
+            $this->actingAs($this->gudang)
+                ->get(route('material-receipts.show', $otherReceipt))
+                ->assertOk()
+                ->assertInertia(fn (Assert $page): Assert => $page
+                    ->where('canViewPrices', false)
+                    ->where('evidenceId', null)
+                );
+            $this->actingAs($this->gudang)
+                ->get(route('operational-evidence.download', $otherEvidenceId))
+                ->assertForbidden();
+        }
     }
 
     public function test_single_person_can_save_and_confirm_direct_receipt_in_one_step(): void

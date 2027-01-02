@@ -12,10 +12,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class OperationalEvidence
 {
-    public static function save(?UploadedFile $file, string $type, int $id): void
+    public static function save(?UploadedFile $file, string $type, int $id): ?string
     {
         if (! $file) {
-            return;
+            return null;
         }
         $path = $file->store("evidence/$type", 'local');
         if (! $path) {
@@ -27,6 +27,14 @@ class OperationalEvidence
             Storage::disk('local')->delete($path);
             throw $exception;
         }
+
+        if (DB::transactionLevel() > 0) {
+            DB::afterRollBack(static function () use ($path): void {
+                Storage::disk('local')->delete($path);
+            });
+        }
+
+        return $path;
     }
 
     public function download(Request $request, int $id): StreamedResponse
@@ -37,9 +45,11 @@ class OperationalEvidence
         $user = $request->user();
         if (! $user?->isSuperAdmin()) {
             abort_unless($user?->isGudang() && $record->kind === 'receipt', 403);
-            $receipt = MaterialReceipt::query()->find($record->record_id, ['id', 'purchase_order_id']);
+            $receipt = MaterialReceipt::query()->find($record->record_id, ['id', 'purchase_order_id', 'created_by']);
             abort_unless(
-                $receipt instanceof MaterialReceipt && $receipt->purchase_order_id === null,
+                $receipt instanceof MaterialReceipt
+                    && $receipt->purchase_order_id === null
+                    && (int) $receipt->created_by === (int) $user->id,
                 403,
             );
         }

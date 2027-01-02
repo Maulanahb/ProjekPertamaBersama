@@ -277,7 +277,7 @@ export default function DashboardChartsSection({
                                 Tren Harga Beli vs Kontrak
                             </h2>
                             <p className="mt-0.5 text-xs text-muted">
-                                {`Harga beli dari nota terverifikasi hingga ${periodLabel}.`}
+                                {`Harga terakhir hingga ${periodLabel} dari nota terverifikasi & catatan pasar.`}
                                 {activeTrend?.latest_price_date && (
                                     <span>
                                         {` · Tercatat ${formatCompactDate(activeTrend.latest_price_date)}`}

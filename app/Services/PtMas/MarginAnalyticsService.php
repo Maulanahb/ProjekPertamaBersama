@@ -2114,6 +2114,11 @@ class MarginAnalyticsService
         }
 
         usort($analyticsItems, static function (array $a, array $b): int {
+            $dateCmp = strcmp((string) ($b['latest_buy_date'] ?? ''), (string) ($a['latest_buy_date'] ?? ''));
+            if ($dateCmp !== 0) {
+                return $dateCmp;
+            }
+
             $cmp = (self::RISK_ORDER[$a['indicator_code']] ?? 99) <=> (self::RISK_ORDER[$b['indicator_code']] ?? 99);
             if ($cmp !== 0) {
                 return $cmp;

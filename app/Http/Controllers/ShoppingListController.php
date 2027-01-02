@@ -15,7 +15,6 @@ use App\Services\MaterialReceiptService;
 use App\Services\PtMas\OrderRevisionService;
 use App\Services\PtMas\SupplyOrderFulfillmentService;
 use App\Services\PtMas\UnitNormalizer;
-use App\Services\UnitConverter;
 use Closure;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -692,7 +691,6 @@ class ShoppingListController extends Controller
             $receiptPayloads = [];
 
             if (! empty($validated['receipts'])) {
-                $converter = app(UnitConverter::class);
                 $rawReceipts = array_values($validated['receipts']);
                 $receiptIngredientIds = collect($rawReceipts)
                     ->flatMap(static fn (array $r): array => array_column($r['items'], 'ingredient_id'))
@@ -717,18 +715,13 @@ class ShoppingListController extends Controller
                             continue;
                         }
                         $rawUnit = (string) $rItem['unit'];
-                        $rawQty = (float) $rItem['quantity'];
-                        $convertedQty = $converter->convert($rawQty, $rawUnit, (string) $rIngredient->unit);
-                        if ($convertedQty === null) {
-                            if (UnitNormalizer::normalize($rawUnit) === UnitNormalizer::normalize((string) $rIngredient->unit)) {
-                                $convertedQty = $rawQty;
-                            } else {
-                                throw ValidationException::withMessages([
-                                    'receipts' => "Satuan nota {$rIngredient->name} ({$rawUnit}) tidak kompatibel dengan satuan master ({$rIngredient->unit}).",
-                                ]);
-                            }
+                        if (UnitNormalizer::normalize($rawUnit) !== UnitNormalizer::normalize((string) $rIngredient->unit)) {
+                            throw ValidationException::withMessages([
+                                'receipts' => "Satuan nota {$rIngredient->name} ({$rawUnit}) harus sama dengan satuan master ({$rIngredient->unit}).",
+                            ]);
                         }
-                        $receiptQtyByIngredient[$ingId] = round(($receiptQtyByIngredient[$ingId] ?? 0.0) + $convertedQty, 3);
+                        $rawQty = (float) $rItem['quantity'];
+                        $receiptQtyByIngredient[$ingId] = round(($receiptQtyByIngredient[$ingId] ?? 0.0) + $rawQty, 3);
                     }
                 }
 

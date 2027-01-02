@@ -8,6 +8,7 @@ use App\Models\OrderIntake;
 use App\Models\SupplyOrder;
 use App\Models\SupplyOrderItem;
 use App\Models\User;
+use App\Services\PtMas\SupplyOrderFulfillmentService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -855,5 +856,259 @@ class ShoppingListTest extends TestCase
         $this->assertDatabaseCount('material_receipts', 0);
         $this->assertSame('confirmed', $order->refresh()->status);
         $this->assertEquals(2.0, (float) $daging->refresh()->current_stock);
+    }
+
+    public function test_complete_packing_rejects_receipt_unit_mismatch_against_ingredient_master_unit(): void
+    {
+        $superAdmin = User::factory()->superAdmin()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Satuan Nota', 'nota_code' => 'SATN', 'is_active' => true]);
+        $daging = Ingredient::factory()->create(['name' => 'Daging Has Dalam', 'unit' => 'kg', 'current_stock' => 1, 'is_active' => true]);
+        $today = today()->toDateString();
+
+        $order = SupplyOrder::create([
+            'order_number' => 'SO-UNIT-01',
+            'nota_number' => '010127-SATN',
+            'nota_category' => 'Pasien',
+            'customer_id' => $rs->id,
+            'source_type' => 'manual',
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'confirmed',
+        ]);
+        $line = SupplyOrderItem::create([
+            'supply_order_id' => $order->id,
+            'ingredient_id' => $daging->id,
+            'raw_item_name' => 'Daging Has Dalam',
+            'unit' => 'kg',
+            'quantity' => 1,
+            'unit_sell_price' => 120000,
+            'subtotal_sell' => 120000,
+        ]);
+
+        $this->actingAs($superAdmin)
+            ->post(route('shopping-list.complete-packing', $order), [
+                'mode' => 'finalize',
+                'version' => 1,
+                'submission_id' => 'unit-mismatch-001',
+                'purchase_date' => $today,
+                'realization_date' => $today,
+                'weight_confirmed' => true,
+                'items' => [[
+                    'id' => $line->id,
+                    'bought_quantity' => 1,
+                    'delivered_quantity' => 1,
+                    'unit_buy_price' => 95000,
+                    'remainder_action' => 'stock',
+                ]],
+                'receipts' => [[
+                    'label' => 'Nota Gram',
+                    'purchase_date' => $today,
+                    'items' => [[
+                        'ingredient_id' => $daging->id,
+                        'unit' => 'gram',
+                        'quantity' => 1000,
+                        'unit_price' => 95,
+                    ]],
+                ]],
+            ])
+            ->assertSessionHasErrors('receipts');
+
+        $this->assertDatabaseCount('material_receipts', 0);
+        $this->assertEquals(1.0, (float) $daging->refresh()->current_stock);
+    }
+
+    public function test_complete_packing_persists_two_distinct_receipt_evidences_and_manual_evidence(): void
+    {
+        Storage::fake('local');
+
+        $superAdmin = User::factory()->superAdmin()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Multi Bukti', 'nota_code' => 'MBEV', 'is_active' => true]);
+        $ayam = Ingredient::factory()->create(['name' => 'Ayam Potong', 'unit' => 'kg', 'current_stock' => 0, 'is_active' => true]);
+        $today = today()->toDateString();
+
+        // (a) Dua berkas bukti terpisah pada multi-nota
+        $orderMulti = SupplyOrder::create([
+            'order_number' => 'SO-EV-MULTI',
+            'nota_number' => '020127-MBEV',
+            'nota_category' => 'Pasien',
+            'customer_id' => $rs->id,
+            'source_type' => 'manual',
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'confirmed',
+        ]);
+        $lineMulti = SupplyOrderItem::create([
+            'supply_order_id' => $orderMulti->id,
+            'ingredient_id' => $ayam->id,
+            'raw_item_name' => 'Ayam Potong',
+            'unit' => 'kg',
+            'quantity' => 6,
+            'unit_sell_price' => 50000,
+            'subtotal_sell' => 300000,
+        ]);
+
+        $this->actingAs($superAdmin)
+            ->post(route('shopping-list.complete-packing', $orderMulti), [
+                'mode' => 'finalize',
+                'version' => 1,
+                'submission_id' => 'multi-ev-001',
+                'purchase_date' => $today,
+                'realization_date' => $today,
+                'weight_confirmed' => true,
+                'items' => [[
+                    'id' => $lineMulti->id,
+                    'bought_quantity' => 6,
+                    'delivered_quantity' => 6,
+                    'unit_buy_price' => 36000,
+                    'remainder_action' => 'stock',
+                ]],
+                'receipts' => [
+                    [
+                        'label' => 'Nota 1',
+                        'purchase_date' => $today,
+                        'evidence' => UploadedFile::fake()->image('nota-1.jpg'),
+                        'items' => [[
+                            'ingredient_id' => $ayam->id,
+                            'unit' => 'kg',
+                            'quantity' => 2,
+                            'unit_price' => 35000,
+                        ]],
+                    ],
+                    [
+                        'label' => 'Nota 2',
+                        'purchase_date' => $today,
+                        'evidence' => UploadedFile::fake()->image('nota-2.jpg'),
+                        'items' => [[
+                            'ingredient_id' => $ayam->id,
+                            'unit' => 'kg',
+                            'quantity' => 4,
+                            'unit_price' => 36500,
+                        ]],
+                    ],
+                ],
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $multiEvidences = DB::table('operational_evidence')->where('kind', 'receipt')->get();
+        $this->assertCount(2, $multiEvidences);
+        foreach ($multiEvidences as $ev) {
+            Storage::disk('local')->assertExists($ev->path);
+        }
+
+        // (b) Bukti manual tanpa OCR receipts
+        $orderManual = SupplyOrder::create([
+            'order_number' => 'SO-EV-MANUAL',
+            'nota_number' => '030127-MBEV',
+            'nota_category' => 'Pasien',
+            'customer_id' => $rs->id,
+            'source_type' => 'manual',
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'confirmed',
+        ]);
+        $lineManual = SupplyOrderItem::create([
+            'supply_order_id' => $orderManual->id,
+            'ingredient_id' => $ayam->id,
+            'raw_item_name' => 'Ayam Potong',
+            'unit' => 'kg',
+            'quantity' => 3,
+            'unit_sell_price' => 50000,
+            'subtotal_sell' => 150000,
+        ]);
+
+        $this->actingAs($superAdmin)
+            ->post(route('shopping-list.complete-packing', $orderManual), [
+                'mode' => 'finalize',
+                'version' => 1,
+                'submission_id' => 'manual-ev-001',
+                'purchase_date' => $today,
+                'realization_date' => $today,
+                'weight_confirmed' => true,
+                'evidence' => UploadedFile::fake()->image('nota-manual.jpg'),
+                'items' => [[
+                    'id' => $lineManual->id,
+                    'bought_quantity' => 3,
+                    'delivered_quantity' => 3,
+                    'unit_buy_price' => 37000,
+                    'remainder_action' => 'stock',
+                ]],
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $allEvidences = DB::table('operational_evidence')->where('kind', 'receipt')->get();
+        $this->assertCount(3, $allEvidences);
+        foreach ($allEvidences as $ev) {
+            Storage::disk('local')->assertExists($ev->path);
+        }
+    }
+
+    public function test_complete_packing_deletes_uploaded_evidence_file_when_transaction_rolls_back(): void
+    {
+        Storage::fake('local');
+
+        $superAdmin = User::factory()->superAdmin()->create();
+        $rs = Customer::factory()->create(['name' => 'RS Rollback Bukti', 'nota_code' => 'RBEV', 'is_active' => true]);
+        $daging = Ingredient::factory()->create(['name' => 'Daging Rollback', 'unit' => 'kg', 'current_stock' => 0, 'is_active' => true]);
+        $today = today()->toDateString();
+
+        $order = SupplyOrder::create([
+            'order_number' => 'SO-EV-RB',
+            'nota_number' => '040127-RBEV',
+            'nota_category' => 'Pasien',
+            'customer_id' => $rs->id,
+            'source_type' => 'manual',
+            'order_date' => $today,
+            'delivery_date' => $today,
+            'status' => 'confirmed',
+        ]);
+        $line = SupplyOrderItem::create([
+            'supply_order_id' => $order->id,
+            'ingredient_id' => $daging->id,
+            'raw_item_name' => 'Daging Rollback',
+            'unit' => 'kg',
+            'quantity' => 2,
+            'unit_sell_price' => 100000,
+            'subtotal_sell' => 200000,
+        ]);
+
+        $this->mock(SupplyOrderFulfillmentService::class)
+            ->shouldReceive('execute')
+            ->once()
+            ->andReturn('Simulasi gagal setelah nota dibuat');
+
+        $this->actingAs($superAdmin)
+            ->post(route('shopping-list.complete-packing', $order), [
+                'mode' => 'finalize',
+                'version' => 1,
+                'submission_id' => 'rb-ev-001',
+                'purchase_date' => $today,
+                'realization_date' => $today,
+                'weight_confirmed' => true,
+                'items' => [[
+                    'id' => $line->id,
+                    'bought_quantity' => 2,
+                    'delivered_quantity' => 2,
+                    'unit_buy_price' => 80000,
+                    'remainder_action' => 'stock',
+                ]],
+                'receipts' => [[
+                    'label' => 'Nota Rollback',
+                    'purchase_date' => $today,
+                    'evidence' => UploadedFile::fake()->image('nota-rb.jpg'),
+                    'items' => [[
+                        'ingredient_id' => $daging->id,
+                        'unit' => 'kg',
+                        'quantity' => 2,
+                        'unit_price' => 80000,
+                    ]],
+                ]],
+            ])
+            ->assertSessionHasErrors('packing');
+
+        $this->assertDatabaseCount('material_receipts', 0);
+        $this->assertDatabaseCount('operational_evidence', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles('evidence'));
     }
 }

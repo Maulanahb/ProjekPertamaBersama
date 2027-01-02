@@ -621,4 +621,68 @@ class PtMasMarginAndSecurityTest extends TestCase
             Carbon::setTestNow();
         }
     }
+
+    public function test_daily_market_price_update_chains_market_note_and_refreshes_analytics_immediately(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 20, 10, 0, 0));
+
+        try {
+            $owner = User::factory()->create(['role' => UserRole::SuperAdmin]);
+            $sku = Ingredient::query()->create([
+                'name' => 'Cabai Rawit Merah',
+                'unit' => 'kg',
+                'minimum_stock' => 1,
+                'current_stock' => 5,
+                'standard_price' => 30000,
+                'selling_price' => 50000,
+                'is_active' => true,
+            ]);
+
+            $this->actingAs($owner)
+                ->post(route('admin.market-prices.update'), [
+                    'ingredient_id' => $sku->id,
+                    'new_buy_price' => 38000,
+                    'reason' => 'Survei pagi Pasar Induk',
+                ])
+                ->assertRedirect()
+                ->assertSessionHas('success');
+
+            $firstNote = MarketPriceNote::query()->where('ingredient_id', $sku->id)->sole();
+            $this->assertSame(1, (int) $firstNote->initial_slot);
+            $this->assertNull($firstNote->previous_id);
+
+            $res1 = $this->actingAs($owner)
+                ->get(route('admin.margin.index', ['period' => '2026-12']))
+                ->assertOk();
+            $p1 = $res1->viewData('page')['props'];
+            $this->assertEquals(38000.0, (float) collect($p1['marketTrendAnalytics'])->firstWhere('name', 'Cabai Rawit Merah')['current_buy_price']);
+            $this->assertContains('Cabai Rawit Merah (kg)', $p1['priceComparisonChart']['labels']);
+            $this->assertEquals(38000.0, (float) collect($p1['purchasePriceAnalytics']['items'])->firstWhere('name', 'Cabai Rawit Merah')['latest_buy_price']);
+
+            // Update kedua di hari yang sama wajib merantai previous_id tanpa bentrok unique slot
+            $this->actingAs($owner)
+                ->post(route('admin.market-prices.update'), [
+                    'ingredient_id' => $sku->id,
+                    'new_buy_price' => 41500,
+                    'reason' => 'Update siang Pasar Induk',
+                ])
+                ->assertRedirect()
+                ->assertSessionHas('success');
+
+            $secondNote = MarketPriceNote::query()->where('ingredient_id', $sku->id)->latest('id')->firstOrFail();
+            $this->assertSame($firstNote->id, (int) $secondNote->previous_id);
+            $this->assertNull($secondNote->initial_slot);
+
+            $res2 = $this->actingAs($owner)
+                ->get(route('admin.margin.index', ['period' => '2026-12']))
+                ->assertOk();
+            $p2 = $res2->viewData('page')['props'];
+            $this->assertEquals(41500.0, (float) collect($p2['marketTrendAnalytics'])->firstWhere('name', 'Cabai Rawit Merah')['current_buy_price']);
+            $this->assertEquals(41500.0, (float) collect($p2['purchasePriceAnalytics']['items'])->firstWhere('name', 'Cabai Rawit Merah')['latest_buy_price']);
+            $this->assertSame('Catatan pasar', collect($p2['purchasePriceAnalytics']['items'])->firstWhere('name', 'Cabai Rawit Merah')['price_source_label']);
+            $this->assertSame('Cabai Rawit Merah', $p2['purchasePriceAnalytics']['items'][0]['name']);
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
 }

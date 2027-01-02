@@ -265,6 +265,11 @@ export default function Combobox({
                         disabled={disabled}
                         value={inputValue}
                         placeholder={effectivePlaceholder}
+                        onFocus={(event) => {
+                            if (!isTyping && selected) {
+                                event.currentTarget.select();
+                            }
+                        }}
                         onClick={() => {
                             if (!open) {
                                 openMenu();
@@ -290,6 +295,23 @@ export default function Combobox({
                             name="loader"
                             className="h-4 w-4 shrink-0 animate-spin text-primary"
                         />
+                    )}
+                    {!required && !disabled && value !== '' && (
+                        <button
+                            type="button"
+                            tabIndex={-1}
+                            aria-label="Hapus pilihan"
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => {
+                                onValueChange('');
+                                onSearchChange?.('');
+                                closeMenu();
+                                inputRef.current?.focus({ preventScroll: true });
+                            }}
+                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-muted transition-colors hover:bg-surface-low hover:text-ink"
+                        >
+                            <Icon name="close" className="h-3.5 w-3.5" />
+                        </button>
                     )}
                     <button
                         type="button"

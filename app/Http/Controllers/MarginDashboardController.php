@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Ingredient;
 use App\Models\IngredientPriceLog;
+use App\Models\MarketPriceNote;
 use App\Models\OperationalExpense;
 use App\Models\User;
 use App\Services\PtMas\ActionQueueService;
@@ -83,6 +84,29 @@ class MarginDashboardController extends Controller
                 'reason' => $reason !== '' ? $reason : 'Update harga beli pasar harian oleh Owner/Admin',
                 'recorded_at' => now(),
             ]);
+
+            if ($newPrice > 0) {
+                $today = now((string) config('app.timezone', 'Asia/Jakarta'))->toDateString();
+                $activeNote = MarketPriceNote::query()
+                    ->where('ingredient_id', $ingredient->id)
+                    ->where('unit', (string) $ingredient->unit)
+                    ->whereDate('date', $today)
+                    ->orderByDesc('id')
+                    ->lockForUpdate()
+                    ->first(['id']);
+
+                MarketPriceNote::create([
+                    'ingredient_id' => $ingredient->id,
+                    'unit' => (string) $ingredient->unit,
+                    'date' => $today,
+                    'price' => $newPrice,
+                    'reason' => $reason !== '' ? $reason : 'Update harga beli pasar harian',
+                    'previous_id' => $activeNote?->id,
+                    'initial_slot' => $activeNote === null ? 1 : null,
+                    'changed_by' => $actor->id,
+                    'recorded_at' => now(),
+                ]);
+            }
         });
 
         return back()->with('success', 'Harga beli pasar harian berhasil diperbarui dan dicatat di audit log (harga kontrak RS tetap terkunci).');

@@ -685,19 +685,27 @@ export default function BelanjaPackingWorkspace({
 
         setRowStates((prev) => {
             const next = { ...prev };
-            for (const line of order.lines) {
-                if (!line.sku) continue;
-                const agg = totalsBySku.get(line.sku);
-                if (!agg) continue;
-                const cur = next[line.id];
-                if (!cur) continue;
-                next[line.id] = {
-                    ...cur,
-                    bought: formatInitialNum(agg.qty),
-                    boughtEdited: true,
-                    // Jika hanya 1 harga, isi harga referensi otomatis; jika >1 harga, JANGAN rata-rata otomatis!
-                    buyPrice: agg.prices.length === 1 ? String(agg.prices[0]) : cur.buyPrice,
-                };
+            for (const [sku, agg] of totalsBySku.entries()) {
+                const matchingLines = order.lines.filter((line) => line.sku === sku);
+                let remainingMilli = toMilli(agg.qty);
+                matchingLines.forEach((line, idx) => {
+                    const cur = next[line.id];
+                    if (!cur) return;
+                    const stockUsed = cur.useStock ? Math.max(0, parseLocaleDecimal(cur.stockUsed)) : 0;
+                    const lineNeedLeftMilli = Math.max(0, toMilli(line.quantity) - toMilli(stockUsed));
+                    const isLast = idx === matchingLines.length - 1;
+                    const assignedMilli = isLast
+                        ? Math.max(0, remainingMilli)
+                        : Math.min(remainingMilli, lineNeedLeftMilli);
+                    remainingMilli = Math.max(0, remainingMilli - assignedMilli);
+                    next[line.id] = {
+                        ...cur,
+                        bought: formatInitialNum(fromMilli(assignedMilli)),
+                        boughtEdited: true,
+                        // Jika hanya 1 harga, isi harga referensi otomatis; jika >1 harga, JANGAN rata-rata otomatis!
+                        buyPrice: agg.prices.length === 1 ? String(agg.prices[0]) : cur.buyPrice,
+                    };
+                });
             }
             return next;
         });
