@@ -613,11 +613,28 @@ def test_wcag14_date_month_invoice_legend_and_import_preview_privacy(page: Page,
         .locator('input[type="text"][inputmode="decimal"]')
         .first
     )
+    price_input.fill("")
+    price_input.press_sequentially("90000.5")
+    expect(price_input).to_have_value("90.000,5")
     price_input.fill("90000")
     expect(price_input).to_have_value("90.000")
+    price_input.focus()
+    price_input.press("End")
+    price_input.press("Backspace")
+    expect(price_input).to_have_value("9.000")
+    price_input.fill("90000")
+    expect(price_input).to_have_value("90.000")
+    price_input.focus()
+    price_input.press("End")
+    price_input.insert_text("0")
+    expect(price_input).to_have_value("900.000")
     price_input.fill("90000,")
     price_input.blur()
     expect(price_input).to_have_value("90.000")
+    price_input.fill("")
+    expect(price_input).to_have_value("")
+    price_input.fill("0")
+    expect(price_input).to_have_value("0")
 
     secret_filename = "RAHASIA-KONTRAK-RS-2026.csv"
     file_input = page.locator('input[type="file"][accept*=".csv"]').first

@@ -191,30 +191,56 @@ test('countSignificantInputChars and caretIndexForSignificantCount preserve care
     assert.equal(caretIndexForSignificantCount('90.000', 99), 6);
 });
 
-test('applyRupiahInputChange supports sequential dot decimals, pasted precision cap, backspace, and blur normalization', () => {
+test('applyRupiahInputChange supports sequential dot decimals, partial pastes, full pastes, backspace, and blur normalization', () => {
     // Sequential typing: 90000 -> 90.000, 90000. -> 90.000,, 90000.5 -> 90.000,5
     let state = { display: '', normalized: '', caret: 0 };
     for (const ch of ['9', '0', '0', '0', '0']) {
         const nextRaw = state.display.slice(0, state.caret) + ch + state.display.slice(state.caret);
-        state = applyRupiahInputChange(nextRaw, state.caret + 1, 'insertText', ch);
+        state = applyRupiahInputChange(state.display, nextRaw, state.caret + 1, 'insertText', ch);
     }
     assert.deepEqual(state, { display: '90.000', normalized: '90000', caret: 6 });
 
-    state = applyRupiahInputChange(`${state.display}.`, state.display.length + 1, 'insertText', '.');
+    state = applyRupiahInputChange(state.display, `${state.display}.`, state.display.length + 1, 'insertText', '.');
     assert.deepEqual(state, { display: '90.000,', normalized: '90000', caret: 7 });
 
-    state = applyRupiahInputChange(`${state.display}5`, state.display.length + 1, 'insertText', '5');
+    state = applyRupiahInputChange(state.display, `${state.display}5`, state.display.length + 1, 'insertText', '5');
     assert.deepEqual(state, { display: '90.000,5', normalized: '90000.5', caret: 8 });
 
-    // Pasting English decimal with 3 fractional digits caps to 2 decimals instead of millions
+    // Partial pastes into existing formatted text must never treat generated dots as decimals
+    assert.deepEqual(
+        applyRupiahInputChange('90.000', '90.0005', 7, 'insertFromPaste', null),
+        { display: '900.005', normalized: '900005', caret: 7 },
+    );
+    assert.deepEqual(
+        applyRupiahInputChange('90.000', '90.0000', 7, 'insertFromPaste', null),
+        { display: '900.000', normalized: '900000', caret: 7 },
+    );
+    assert.deepEqual(
+        applyRupiahInputChange('90.000', '90.00000', 8, 'insertFromPaste', null),
+        { display: '9.000.000', normalized: '9000000', caret: 9 },
+    );
+    assert.deepEqual(
+        applyRupiahInputChange('90.000', '90.000.5', 8, 'insertFromPaste', null),
+        { display: '90.000,5', normalized: '90000.5', caret: 8 },
+    );
+
+    // Full paste replacing "90.000" with English decimal capped to 2 digits
     assert.equal(formatRupiahInputLive('90000.567'), '90.000,56');
     assert.equal(normalizeRupiahInputValue('90000.567'), '90000.56');
-    const pastedCap = applyRupiahInputChange('90000.567', 9, 'insertFromPaste', null);
-    assert.deepEqual(pastedCap, { display: '90.000,56', normalized: '90000.56', caret: 9 });
+    assert.deepEqual(
+        applyRupiahInputChange('90.000', '90000.567', 9, 'insertFromPaste', null, { start: 0, end: 6 }),
+        { display: '90.000,56', normalized: '90000.56', caret: 9 },
+    );
+    assert.deepEqual(
+        applyRupiahInputChange('90.000', '90000.567', 9, 'insertFromPaste', null),
+        { display: '90.000,56', normalized: '90000.56', caret: 9 },
+    );
 
-    // Pasting 90000.5 keeps caret at index 8 in "90.000,5"
-    const pastedDec = applyRupiahInputChange('90000.5', 7, 'insertFromPaste', null);
-    assert.deepEqual(pastedDec, { display: '90.000,5', normalized: '90000.5', caret: 8 });
+    // Full paste into empty field "90000.5" keeps caret at index 8 in "90.000,5"
+    assert.deepEqual(
+        applyRupiahInputChange('', '90000.5', 7, 'insertFromPaste', null),
+        { display: '90.000,5', normalized: '90000.5', caret: 8 },
+    );
     assert.equal(countSignificantInputChars('90000.5', 7), 7);
     assert.equal(caretIndexForSignificantCount('90.000,5', 7), 8);
 
@@ -224,6 +250,8 @@ test('applyRupiahInputChange supports sequential dot decimals, pasted precision 
     assert.equal(formatRupiahInputLive(normalizeRupiahInputValue('90.000,50')), '90.000,5');
 
     // Backspace across thousand separator turns "90.000" -> "9.000"
-    const backspaced = applyRupiahInputChange('90.00', 5, 'deleteContentBackward', null);
-    assert.deepEqual(backspaced, { display: '9.000', normalized: '9000', caret: 5 });
+    assert.deepEqual(
+        applyRupiahInputChange('90.000', '90.00', 5, 'deleteContentBackward', null),
+        { display: '9.000', normalized: '9000', caret: 5 },
+    );
 });

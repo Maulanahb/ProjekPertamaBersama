@@ -430,63 +430,159 @@ export function caretIndexForSignificantCount(formatted: string, targetCount: nu
     return formatted.length;
 }
 
+export interface RupiahInputSelectionRange {
+    start: number;
+    end: number;
+}
+
 /**
- * Proses satu event perubahan input Rupiah (ketik berurutan, hapus, atau tempel) sambil menjaga titik/koma desimal dan kursor.
+ * Proses satu event perubahan input Rupiah terhadap display sebelumnya agar titik ribuan
+ * hasil generate tidak pernah diperlakukan sebagai titik desimal saat tempel/edit parsial.
  */
 export function applyRupiahInputChange(
-    rawValue: string,
+    previousDisplay: string,
+    nextRaw: string,
     selectionEnd: number,
     inputType = '',
     data: string | null = null,
+    preEditRange?: RupiahInputSelectionRange | null,
 ): RupiahInputChangeResult {
-    const safeSelectionEnd = Math.min(Math.max(0, selectionEnd), rawValue.length);
-    const hasComma = rawValue.includes(',');
+    const safeSelectionEnd = Math.min(Math.max(0, selectionEnd), nextRaw.length);
     const isDeletion =
         inputType === 'deleteContentBackward' ||
         inputType === 'deleteContentForward' ||
         inputType === 'deleteByCut';
     const isTextInsert =
         inputType === 'insertText' || inputType === 'insertCompositionText';
-    const isTypedDecimalDot =
-        isTextInsert &&
-        !hasComma &&
-        data === '.' &&
-        safeSelectionEnd > 0 &&
-        rawValue[safeSelectionEnd - 1] === '.';
     const isSingleTyping =
         inputType === 'insertText' &&
         typeof data === 'string' &&
         data.length === 1 &&
         data !== '.' &&
         data !== ',';
-    const isInteractive = isDeletion || isSingleTyping || isTypedDecimalDot;
+    const preserveDecimalZeros =
+        isDeletion ||
+        isSingleTyping ||
+        (isTextInsert && (data === '.' || data === ','));
 
-    let prepared = rawValue;
-    let caretSource = rawValue;
-    let adjustedEnd = safeSelectionEnd;
-
-    if (isTypedDecimalDot) {
-        const dotIndex = safeSelectionEnd - 1;
-        const before = rawValue.slice(0, dotIndex).replace(/\./g, '');
-        const after = rawValue.slice(safeSelectionEnd).replace(/\./g, '');
-        prepared = `${before},${after}`;
-        caretSource = `${rawValue.slice(0, dotIndex)},${rawValue.slice(safeSelectionEnd)}`;
-    } else if (isInteractive && !hasComma) {
-        const dotsBeforeEnd = rawValue.slice(0, safeSelectionEnd).match(/\./g)?.length ?? 0;
-        prepared = rawValue.replace(/\./g, '');
-        caretSource = prepared;
-        adjustedEnd = safeSelectionEnd - dotsBeforeEnd;
+    if (!previousDisplay) {
+        const display = formatRupiahInputLive(nextRaw, { preserveDecimalZeros });
+        const significantBefore = countSignificantInputChars(nextRaw, safeSelectionEnd);
+        return {
+            display,
+            normalized: normalizeRupiahInputValue(display),
+            caret: caretIndexForSignificantCount(display, significantBefore),
+        };
     }
 
-    const display = formatRupiahInputLive(prepared, {
-        preserveDecimalZeros: isInteractive || (isTextInsert && data === ','),
-    });
-    const significantBefore = countSignificantInputChars(caretSource, adjustedEnd);
-    const caret = caretIndexForSignificantCount(display, significantBefore);
+    let prefixLen = 0;
+    let suffixLen = 0;
+    const validPreEditRange =
+        preEditRange &&
+        preEditRange.start >= 0 &&
+        preEditRange.end <= previousDisplay.length &&
+        preEditRange.start <= preEditRange.end &&
+        nextRaw.length >= preEditRange.start + (previousDisplay.length - preEditRange.end) &&
+        nextRaw.slice(0, preEditRange.start) === previousDisplay.slice(0, preEditRange.start) &&
+        nextRaw.slice(nextRaw.length - (previousDisplay.length - preEditRange.end)) ===
+            previousDisplay.slice(preEditRange.end);
+
+    if (validPreEditRange && preEditRange) {
+        prefixLen = preEditRange.start;
+        suffixLen = previousDisplay.length - preEditRange.end;
+    } else {
+        const maxPrefix = Math.min(previousDisplay.length, nextRaw.length, safeSelectionEnd);
+        while (prefixLen < maxPrefix && previousDisplay[prefixLen] === nextRaw[prefixLen]) {
+            prefixLen += 1;
+        }
+        const maxSuffix = Math.min(
+            previousDisplay.length - prefixLen,
+            nextRaw.length - prefixLen,
+            nextRaw.length - safeSelectionEnd,
+        );
+        while (
+            suffixLen < maxSuffix &&
+            previousDisplay[previousDisplay.length - 1 - suffixLen] ===
+                nextRaw[nextRaw.length - 1 - suffixLen]
+        ) {
+            suffixLen += 1;
+        }
+    }
+
+    const unchangedPrefix = previousDisplay.slice(0, prefixLen);
+    const unchangedSuffix = suffixLen > 0 ? previousDisplay.slice(previousDisplay.length - suffixLen) : '';
+    const inserted = nextRaw.slice(prefixLen, nextRaw.length - suffixLen);
+
+    if (!unchangedPrefix && !unchangedSuffix) {
+        const display = formatRupiahInputLive(nextRaw, { preserveDecimalZeros });
+        const significantBefore = countSignificantInputChars(nextRaw, safeSelectionEnd);
+        return {
+            display,
+            normalized: normalizeRupiahInputValue(display),
+            caret: caretIndexForSignificantCount(display, significantBefore),
+        };
+    }
+
+    const prefixDigitsAndComma = unchangedPrefix.replace(/\./g, '');
+    const suffixDigitsAndComma = unchangedSuffix.replace(/\./g, '');
+    const hasExistingComma =
+        prefixDigitsAndComma.includes(',') || suffixDigitsAndComma.includes(',');
+
+    const insertedClean = inserted.replace(/[^\d.,]/g, '');
+    let insertedPrepared = insertedClean;
+    let insertedCaretSource = inserted;
+
+    if (hasExistingComma) {
+        insertedPrepared = insertedClean.replace(/[.,]/g, '');
+        insertedCaretSource = inserted.replace(/[.,]/g, '');
+    } else if (insertedClean.includes(',')) {
+        insertedPrepared = insertedClean.replace(/\./g, '');
+        insertedCaretSource = inserted.replace(/\./g, '');
+    } else if (insertedClean.includes('.')) {
+        const dotCount = (insertedClean.match(/\./g) ?? []).length;
+        const isDecimalDotInsert =
+            dotCount === 1 &&
+            (insertedClean === '.' || !isIndonesianThousandsGroup(insertedClean));
+        if (isDecimalDotInsert) {
+            insertedPrepared = insertedClean.replace('.', ',');
+            insertedCaretSource = inserted.replace('.', ',');
+        } else {
+            insertedPrepared = insertedClean.replace(/\./g, '');
+            insertedCaretSource = inserted.replace(/\./g, '');
+        }
+    }
+
+    const combined = `${prefixDigitsAndComma}${insertedPrepared}${suffixDigitsAndComma}`;
+    const display = formatRupiahInputLive(combined, { preserveDecimalZeros });
+
+    let significantBefore: number;
+    if (safeSelectionEnd <= prefixLen) {
+        const dotsBefore = unchangedPrefix.slice(0, safeSelectionEnd).match(/\./g)?.length ?? 0;
+        significantBefore = countSignificantInputChars(
+            prefixDigitsAndComma,
+            safeSelectionEnd - dotsBefore,
+        );
+    } else if (safeSelectionEnd >= nextRaw.length - suffixLen) {
+        const suffixOffset = safeSelectionEnd - (nextRaw.length - suffixLen);
+        const dotsBefore = unchangedSuffix.slice(0, suffixOffset).match(/\./g)?.length ?? 0;
+        significantBefore =
+            countSignificantInputChars(prefixDigitsAndComma, prefixDigitsAndComma.length) +
+            countSignificantInputChars(insertedCaretSource, insertedCaretSource.length) +
+            countSignificantInputChars(suffixDigitsAndComma, suffixOffset - dotsBefore);
+    } else {
+        const insertedOffset = safeSelectionEnd - prefixLen;
+        const adjustedInsertedOffset =
+            insertedCaretSource.length === inserted.length
+                ? insertedOffset
+                : insertedOffset - (inserted.slice(0, insertedOffset).match(/[.,]/g)?.length ?? 0);
+        significantBefore =
+            countSignificantInputChars(prefixDigitsAndComma, prefixDigitsAndComma.length) +
+            countSignificantInputChars(insertedCaretSource, adjustedInsertedOffset);
+    }
 
     return {
         display,
         normalized: normalizeRupiahInputValue(display),
-        caret,
+        caret: caretIndexForSignificantCount(display, significantBefore),
     };
 }

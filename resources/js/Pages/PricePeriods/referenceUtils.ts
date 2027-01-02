@@ -30,6 +30,7 @@ export {
     type MovingAverage7dPoint,
     type MovingAverage7dSeries,
     type RupiahInputChangeResult,
+    type RupiahInputSelectionRange,
 } from './priceMath';
 
 export const REFERENCE_ENDPOINT = '/admin/price-periods/purchase-reference';

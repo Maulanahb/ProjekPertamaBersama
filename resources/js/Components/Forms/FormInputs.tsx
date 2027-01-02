@@ -294,6 +294,8 @@ export const RupiahInput = forwardRef<HTMLInputElement, RupiahInputProps>(
             onValueChange,
             onFocus,
             onBlur,
+            onBeforeInput,
+            onPaste,
             className = '',
             autoComplete = 'off',
             ...rest
@@ -303,8 +305,15 @@ export const RupiahInput = forwardRef<HTMLInputElement, RupiahInputProps>(
         const inputRef = useRef<HTMLInputElement | null>(null);
         const focusedRef = useRef(false);
         const pendingCaretRef = useRef<number | null>(null);
+        const preEditRangeRef = useRef<{ start: number; end: number } | null>(null);
         const lastEmittedRef = useRef(normalizeRupiahInputValue(value));
         const [display, setDisplay] = useState(() => formatRupiahInputLive(value));
+
+        const capturePreEditRange = (el: HTMLInputElement) => {
+            if (el.selectionStart !== null && el.selectionEnd !== null) {
+                preEditRangeRef.current = { start: el.selectionStart, end: el.selectionEnd };
+            }
+        };
 
         const assignRef = (node: HTMLInputElement | null) => {
             inputRef.current = node;
@@ -352,16 +361,28 @@ export const RupiahInput = forwardRef<HTMLInputElement, RupiahInputProps>(
                     focusedRef.current = true;
                     onFocus?.(event);
                 }}
+                onBeforeInput={(event) => {
+                    capturePreEditRange(event.currentTarget);
+                    onBeforeInput?.(event);
+                }}
+                onPaste={(event) => {
+                    capturePreEditRange(event.currentTarget);
+                    onPaste?.(event);
+                }}
                 onChange={(event) => {
                     const inputEl = event.currentTarget;
                     const rawValue = inputEl.value;
                     const selectionEnd = inputEl.selectionEnd ?? rawValue.length;
                     const native = event.nativeEvent as InputEvent;
+                    const preEditRange = preEditRangeRef.current;
+                    preEditRangeRef.current = null;
                     const { display: formatted, normalized, caret } = applyRupiahInputChange(
+                        display,
                         rawValue,
                         selectionEnd,
                         native?.inputType ?? '',
                         typeof native?.data === 'string' ? native.data : null,
+                        preEditRange,
                     );
                     pendingCaretRef.current = caret;
 
@@ -382,6 +403,7 @@ export const RupiahInput = forwardRef<HTMLInputElement, RupiahInputProps>(
                 onBlur={(event) => {
                     focusedRef.current = false;
                     pendingCaretRef.current = null;
+                    preEditRangeRef.current = null;
                     const normalized = normalizeRupiahInputValue(display);
                     const formatted = formatRupiahInputLive(normalized);
                     lastEmittedRef.current = normalized;
