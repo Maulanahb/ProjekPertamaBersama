@@ -719,7 +719,7 @@ class SupplyOrderController extends Controller
         $supplyOrder->load(['customer', 'items.ingredient']);
         $version = $draft ? app(OrderRevisionService::class)->version($supplyOrder) : null;
         $showPrices = ! $user->isGudang();
-        $ownerSignatureDataUri = (! $draft && $showPrices)
+        $ownerSignatureDataUri = ! $draft
             ? app(OwnerSignatureService::class)->resolveDataUri()
             : null;
 

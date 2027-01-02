@@ -88,11 +88,13 @@ class DocumentWebSignaturePrintTest extends TestCase
             $res->assertSee('CATATAN INTERNAL PENGIRIMAN');
         }
 
-        // Gudang: boleh cetak Surat Jalan tanpa TTD digital tetapi 100% bebas harga jual/kontrak
+        // Gudang: boleh cetak Surat Jalan tanpa TTD interaktif, 0 TTD tersimpan saat belum disimpan, dan 100% bebas harga jual/kontrak
         $gudangRes = $this->actingAs($gudang)->get(route('supply-orders.nota-print', $order));
         $gudangRes->assertOk();
         $gudangRes->assertSee('SURAT JALAN / PACKING LIST GUDANG');
         $gudangRes->assertDontSee('signatureCanvas', false)->assertDontSee('Ttd Iwan');
+        $gudangRes->assertDontSee('alt="Tanda tangan Iwan"', false);
+        $gudangRes->assertDontSee('data:image/png;base64,', false);
         $gudangRes->assertDontSee('Harga Kontrak');
         $gudangRes->assertDontSee('TOTAL NOTA');
         $gudangRes->assertDontSee('42.500');
@@ -498,7 +500,7 @@ class DocumentWebSignaturePrintTest extends TestCase
         $this->assertEmptyHospitalSignLine($customerNotaHtml, $rs->name);
         $this->assertOwnerSignatureCount(1, $customerNotaHtml);
 
-        // 3. TC-R5-NOTA-003: Gudang Surat Jalan has NO prices & NO financial owner signature image
+        // 3. TC-R5-NOTA-003: Gudang final Surat Jalan embeds saved owner signature read-only with 0 prices & 0 interactive controls
         $suratJalanHtml = view('pdf.ptmas-nota', [
             'draft' => false,
             'version' => null,
@@ -506,15 +508,37 @@ class DocumentWebSignaturePrintTest extends TestCase
             'order' => $finalOrder->load(['customer', 'items.ingredient']),
             'showPrices' => false,
             'printedAt' => now(),
-            'ownerSignatureDataUri' => null,
+            'ownerSignatureDataUri' => $resolvedAfterSave,
         ])->render();
-        $this->assertOwnerSignatureCount(0, $suratJalanHtml);
+        $this->assertOwnerSignatureCount(1, $suratJalanHtml);
+        $this->assertStringContainsString('src="'.$customSigUri.'"', $suratJalanHtml);
         $this->assertOfficialPdfKop($suratJalanHtml);
         $this->assertEmptyHospitalSignLine($suratJalanHtml, $rs->name);
         $this->assertStringNotContainsString('Harga Kontrak', $suratJalanHtml);
+        $this->assertStringNotContainsString('TOTAL NOTA', $suratJalanHtml);
         $this->assertStringNotContainsString('22.000', $suratJalanHtml);
-        $this->actingAs($gudang)->get(route('supply-orders.nota-print', $finalOrder))
+
+        $this->actingAs($gudang)->get(route('supply-orders.nota-pdf', $finalOrder))
             ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+
+        $gudangFinalPrint = $this->actingAs($gudang)->get(route('supply-orders.nota-print', $finalOrder))
+            ->assertOk()
+            ->assertSee('SURAT JALAN / PACKING LIST GUDANG')
+            ->assertSee('alt="Tanda tangan Iwan"', false)
+            ->assertSee('src="'.$customSigUri.'"', false)
+            ->assertDontSee('signatureCanvas', false)
+            ->assertDontSee('digitalSignatureApp', false)
+            ->assertDontSee('Ttd Iwan')
+            ->assertDontSee('Harga Kontrak')
+            ->assertDontSee('TOTAL NOTA')
+            ->assertDontSee('22.000');
+        $this->assertSame(1, substr_count($gudangFinalPrint->getContent(), 'alt="Tanda tangan Iwan"'));
+
+        // Draft Surat Jalan via controller tetap 0 TTD pemilik
+        $this->actingAs($gudang)->get(route('supply-orders.nota-print', $draftOrder))
+            ->assertOk()
+            ->assertDontSee('alt="Tanda tangan Iwan"', false)
             ->assertDontSee($customSigUri, false);
 
         // 4. TC-R5-NOTA-004: Final Invoice PDF & Draft Invoice PDF
@@ -688,6 +712,22 @@ class DocumentWebSignaturePrintTest extends TestCase
             'ownerSignatureDataUri' => $service->resolveDataUri(),
         ])->render();
         $this->assertOwnerSignatureCount(0, $periodAfterDeleteHtml);
+
+        $suratJalanAfterDeleteHtml = view('pdf.ptmas-nota', [
+            'draft' => false,
+            'version' => null,
+            'internal' => true,
+            'order' => $finalOrder->load(['customer', 'items.ingredient']),
+            'showPrices' => false,
+            'printedAt' => now(),
+            'ownerSignatureDataUri' => $service->resolveDataUri(),
+        ])->render();
+        $this->assertOwnerSignatureCount(0, $suratJalanAfterDeleteHtml);
+
+        $this->actingAs($gudang)->get(route('supply-orders.nota-print', $finalOrder))
+            ->assertOk()
+            ->assertDontSee('alt="Tanda tangan Iwan"', false)
+            ->assertDontSee($customSigUri, false);
 
         $this->actingAs($superAdmin)->get(route('supply-orders.nota-print', $finalOrder))
             ->assertOk()

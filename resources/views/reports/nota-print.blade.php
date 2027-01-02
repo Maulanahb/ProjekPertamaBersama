@@ -173,7 +173,11 @@
             <div class="avoid-break mt-10 grid grid-cols-2 gap-8 border-t border-line pt-6 text-center text-small">
                 <div>
                     <p class="text-muted">Hormat kami, PT MAS Supply</p>
-                    <div class="my-2 h-24"></div>
+                    <div class="my-2 flex h-24 items-end justify-center">
+                        @if (! empty($ownerSignatureDataUri))
+                            <img src="{{ $ownerSignatureDataUri }}" alt="Tanda tangan Iwan" class="max-h-20 w-auto object-contain">
+                        @endif
+                    </div>
                     <div class="inline-block border-b border-line px-6 pb-0.5 font-semibold text-ink">Iwan</div>
                     <p class="mt-1 text-xs text-muted">Pemilik PT MAS Supply</p>
                 </div>
