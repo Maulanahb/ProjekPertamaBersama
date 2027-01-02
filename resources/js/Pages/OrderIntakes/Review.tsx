@@ -429,9 +429,11 @@ export default function OrderIntakeReview({
                   ? 'Isi tanggal acuan harga terlebih dahulu.'
                   : rows.some((row) => !row.ingredient_id)
                     ? 'Cocokkan semua barang dengan katalog.'
-                    : periodPricing && (priceError || !pricePeriodMeta || rows.some((row) => row.ingredient_id && !priceList[row.ingredient_id] && !(parseRupiahInput(row.manual_price) > 0)))
-                      ? priceError || 'Isi harga jual yang kosong untuk PO ini.'
-                      : '');
+                    : rows.some((row) => !(parseLocaleDecimal(row.quantity) > 0))
+                      ? 'Isi jumlah lebih dari 0 untuk semua baris barang.'
+                      : periodPricing && (priceError || !pricePeriodMeta || rows.some((row) => row.ingredient_id && !priceList[row.ingredient_id] && !(parseRupiahInput(row.manual_price) > 0)))
+                        ? priceError || 'Isi harga jual yang kosong untuk PO ini.'
+                        : '');
 
     const readMessage = (event: FormEvent) => {
         event.preventDefault();

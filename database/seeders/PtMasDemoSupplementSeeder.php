@@ -420,25 +420,23 @@ class PtMasDemoSupplementSeeder extends Seeder
             ],
         ];
 
-        $existingActive = Supplier::query()->where('is_active', true)->orderBy('id')->get();
         $resolved = [];
 
         foreach ($specs as $key => $spec) {
-            $found = $existingActive->first(
-                static fn (Supplier $supplier): bool => strcasecmp($supplier->name, $spec['name']) === 0
-            );
-            if ($found instanceof Supplier) {
-                $resolved[$key] = $found;
-
-                continue;
-            }
-
-            $trashed = Supplier::withTrashed()
+            $supplier = Supplier::withTrashed()
                 ->whereRaw('LOWER(name) = ?', [strtolower($spec['name'])])
+                ->orderByRaw('CASE WHEN deleted_at IS NULL AND is_active THEN 0 ELSE 1 END')
+                ->orderBy('id')
                 ->first();
 
-            if ($trashed instanceof Supplier) {
-                $resolved[$key] = $existingActive->first() ?? $trashed;
+            if ($supplier instanceof Supplier) {
+                $supplier->is_active = true;
+                if ($supplier->trashed()) {
+                    $supplier->restore();
+                } elseif ($supplier->isDirty('is_active')) {
+                    $supplier->save();
+                }
+                $resolved[$key] = $supplier;
 
                 continue;
             }

@@ -188,7 +188,7 @@ export default function OrderIntakesIndex({
     ) => {
         const nextStatus = patch.status ?? filters.status ?? "needs_review";
         const nextOverdue = patch.overdue ?? Boolean(filters.overdue);
-        const nextSearch = (patch.search ?? searchInput).trim();
+        const nextSearch = (patch.search ?? filters.search ?? "").trim();
         const nextCustomer = patch.customer_id ?? filters.customer_id ?? "";
         const nextSort =
             patch.sort ??

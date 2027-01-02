@@ -667,6 +667,65 @@ class UnifiedOperationalFlowTest extends TestCase
         ]);
     }
 
+    private function seedHistoryIntakes(bool $approvedToday = false): int
+    {
+        $admin = User::factory()->superAdmin()->create();
+        $this->actingAs($admin);
+        $base = [
+            'customer_id' => Customer::factory()->create()->id,
+            'uploaded_by' => $admin->id,
+            'source_type' => 'manual',
+        ];
+        $id = DB::table('order_intakes')->insertGetId($base + [
+            'external_po_number' => 'PO-UNIK-123',
+            'status' => 'approved',
+            'approved_at' => $approvedToday ? now() : now()->subDays(2),
+            'created_at' => now()->subDays(3),
+        ]);
+        DB::table('order_intakes')->insert(array_fill(0, 105, $base + [
+            'status' => 'needs_review',
+            'created_at' => now()->subDay(),
+        ]));
+
+        return $id;
+    }
+
+    public function test_transaction_history_orders_by_approval_before_limiting_intakes(): void
+    {
+        $id = $this->seedHistoryIntakes(approvedToday: true);
+        $this->get(route('transaction-history.index', ['type' => 'po']))
+            ->assertOk()->assertInertia(fn ($page) => $page->has('entries', 100)->where('entries.0.id', "po-{$id}"));
+    }
+
+    public function test_transaction_history_applies_status_before_limiting_intakes(): void
+    {
+        $id = $this->seedHistoryIntakes();
+        $this->get(route('transaction-history.index', ['status' => 'approved']))
+            ->assertOk()->assertInertia(fn ($page) => $page->has('entries', 1)->where('entries.0.id', "po-{$id}"));
+    }
+
+    public function test_transaction_history_searches_references_and_labels_before_limiting_intakes(): void
+    {
+        $id = $this->seedHistoryIntakes();
+        foreach (['po-unik-123', 'disetujui', 'po masuk disetujui'] as $search) {
+            $this->get(route('transaction-history.index', ['search' => $search]))
+                ->assertOk()->assertInertia(fn ($page) => $page->has('entries', 1)->where('entries.0.id', "po-{$id}"));
+        }
+    }
+
+    public function test_history_search_matches_literal_wildcards_in_parsed_po_after_unrelated_notes(): void
+    {
+        $id = $this->seedHistoryIntakes();
+        $reference = 'PO-50%_\\A';
+        DB::table('order_intakes')->where('id', $id)->update([
+            'parsed_payload' => json_encode(['po_number' => $reference], JSON_THROW_ON_ERROR),
+        ]);
+        DB::table('order_intakes')->where('id', '!=', $id)->update(['notes' => $reference]);
+
+        $this->get(route('transaction-history.index', ['search' => $reference]))
+            ->assertOk()->assertInertia(fn ($page) => $page->has('entries', 1)->where('entries.0.reference', $reference));
+    }
+
     public function test_transaction_history_filters_historical_dates_beyond_latest_hundred_rows(): void
     {
         $admin = User::factory()->admin()->create();

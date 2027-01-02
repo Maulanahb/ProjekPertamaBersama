@@ -51,7 +51,7 @@ const TYPE_OPTIONS = [
     { value: 'invoice', label: 'Invoice & Pembayaran' },
 ] as const;
 
-function typeVariant(type: HistoryEntry['type']): BadgeVariant {
+function typeVariant(type: HistoryEntry['type'] | string): BadgeVariant {
     switch (type) {
         case 'po':
             return 'info';
@@ -63,6 +63,8 @@ function typeVariant(type: HistoryEntry['type']): BadgeVariant {
             return 'warning';
         case 'invoice':
             return 'info';
+        default:
+            return 'neutral';
     }
 }
 
@@ -90,15 +92,17 @@ export default function TransactionHistoryIndex({
 
     const applyFilters = (patch?: Partial<Props['filters']>) => {
         const next = {
-            customer_id: patch?.customer_id ?? customerId,
-            type: patch?.type ?? type,
-            from: patch?.from ?? from,
-            to: patch?.to ?? to,
-            search: patch?.search ?? search,
+            customer_id: patch?.customer_id ?? filters.customer_id,
+            type: patch?.type ?? (filters.type || 'all'),
+            status: patch?.status ?? filters.status,
+            from: patch?.from ?? filters.from,
+            to: patch?.to ?? filters.to,
+            search: patch?.search ?? filters.search,
         };
         const params: Record<string, string> = {};
         if (next.customer_id) params.customer_id = next.customer_id;
         if (next.type && next.type !== 'all') params.type = next.type;
+        if (next.status) params.status = next.status;
         if (next.from) params.from = next.from;
         if (next.to) params.to = next.to;
         if (next.search.trim()) params.search = next.search.trim();
@@ -108,7 +112,13 @@ export default function TransactionHistoryIndex({
 
     const handleSubmit = (event: FormEvent) => {
         event.preventDefault();
-        applyFilters();
+        applyFilters({
+            customer_id: customerId,
+            type,
+            from,
+            to,
+            search,
+        });
     };
 
     const handleReset = () => {
