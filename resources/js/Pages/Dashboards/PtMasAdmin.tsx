@@ -12,7 +12,6 @@ import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import Combobox, { type ComboboxOption } from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
-import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
 import { formatCompactDate, formatCompactDateTime, formatDecimal, formatPercent, formatPeriodMonth, formatRupiah } from '@/lib/units';
 import type { ExpenseCategorySubtotal, OwnerFinancialReport, PurchasePriceAnalytics, TimeReconciliationSummary } from '@/types/ptmas';
@@ -333,25 +332,30 @@ export default function PtMasAdminDashboard({
     expenses = [],
     volatileOptions = [],
 }: Props) {
-    const { auth, errors } = usePage().props;
+    const { props: pageProps, url: pageUrl } = usePage();
+    const { auth, errors } = pageProps;
     const showProfit = canViewProfit ?? Boolean(auth.permissions['ptmas.margin.view']);
     const periodAction = showProfit ? '/admin/margin' : '/admin/dashboard';
+    const hasExplicitPeriodQuery = useMemo(() => {
+        const qIndex = pageUrl.indexOf('?');
+        if (qIndex === -1) return false;
+        return new URLSearchParams(pageUrl.slice(qIndex + 1)).has('period');
+    }, [pageUrl]);
+
     const [activeSection, setActiveSection] = useState<DashboardSection>('overview');
     const tabRefs = useRef<Partial<Record<DashboardSection, HTMLButtonElement | null>>>({});
-    const [draftPeriod, setDraftPeriod] = useState<string>(period);
+    const [draftPeriod, setDraftPeriod] = useState<string>(() => (hasExplicitPeriodQuery ? period : ''));
     const [draftCustomerId, setDraftCustomerId] = useState<string>(
         selectedCustomerId ? String(selectedCustomerId) : '',
     );
-    const [selectedCommodityId, setSelectedCommodityId] = useState<number>(
-        marketTrendAnalytics[0]?.ingredient_id ?? 0,
-    );
+    const [selectedCommodityId, setSelectedCommodityId] = useState<number>(0);
     const [topItemMetric, setTopItemMetric] = useState<TopItemMetric>('revenue');
-    const [discrepancyFilter, setDiscrepancyFilter] = useState<'all' | 'short_return' | 'over'>('all');
+    const [discrepancyFilter, setDiscrepancyFilter] = useState<'' | 'short_return' | 'over_weight'>('');
     const [deletingExpenseId, setDeletingExpenseId] = useState<number | null>(null);
 
     useEffect(() => {
-        setDraftPeriod(period);
-    }, [period]);
+        setDraftPeriod(hasExplicitPeriodQuery ? period : '');
+    }, [period, hasExplicitPeriodQuery]);
 
     useEffect(() => {
         setDraftCustomerId(selectedCustomerId ? String(selectedCustomerId) : '');
@@ -398,15 +402,18 @@ export default function PtMasAdminDashboard({
 
     const discrepancyFilterOptions = useMemo<ComboboxOption[]>(
         () => [
-            { value: 'all', label: 'Semua Status', keywords: 'semua status' },
+            { value: '', label: 'Semua Status', keywords: 'semua status' },
             { value: 'short_return', label: 'Retur / Kurang Kirim', keywords: 'retur kurang' },
-            { value: 'over', label: 'Lebih Timbang', keywords: 'lebih timbang over' },
+            { value: 'over_weight', label: 'Lebih Timbang', keywords: 'lebih timbang over' },
         ],
         [],
     );
 
     const applyFilters = (nextPeriod: string, nextCustomerId: string) => {
-        const params: Record<string, string> = { period: nextPeriod };
+        const params: Record<string, string> = {};
+        if (nextPeriod) {
+            params.period = nextPeriod;
+        }
         if (nextCustomerId) {
             params.customer_id = nextCustomerId;
         }
@@ -469,9 +476,9 @@ export default function PtMasAdminDashboard({
 
     const activeTrend = useMemo(
         () =>
-            marketTrendAnalytics.find((item) => item.ingredient_id === selectedCommodityId) ??
-            marketTrendAnalytics[0] ??
-            null,
+            selectedCommodityId > 0
+                ? (marketTrendAnalytics.find((item) => item.ingredient_id === selectedCommodityId) ?? null)
+                : null,
         [marketTrendAnalytics, selectedCommodityId],
     );
 
@@ -755,86 +762,90 @@ export default function PtMasAdminDashboard({
 
     return (
         <ErpLayout title={showProfit ? 'Margin & Analitik' : 'Beranda Operasional PT MAS'}>
-            <PageHeader
-                eyebrow={
-                    showProfit
-                        ? `Ringkasan Keuangan & Analitik · ${formatPeriodMonth(period)}${selectedCustomer ? ` · ${selectedCustomer.name}` : ''}`
-                        : `Ringkasan Operasional · ${formatPeriodMonth(period)}${selectedCustomer ? ` · ${selectedCustomer.name}` : ''}`
-                }
-                title={showProfit ? 'Margin & Analitik' : 'Beranda Operasional PT MAS'}
-                subtitle={
-                    showProfit
-                        ? 'Pantau omzet, modal barang (HPP), biaya operasional, laba bersih, perbandingan harga beli vs kontrak, serta akurasi & revisi pesanan.'
-                        : 'Pantau omzet kontrak, performa rumah sakit, komoditas terlaris, serta akurasi & revisi pesanan.'
-                }
-                actions={
-                    <div className="flex flex-wrap items-center gap-2">
-                        <search aria-label="Filter periode dan rumah sakit">
-                            <form
-                                action={periodAction}
-                                method="get"
-                                aria-labelledby="period-label"
-                                onSubmit={(event) => {
-                                    event.preventDefault();
-                                    applyFilters(draftPeriod || period, draftCustomerId);
-                                }}
-                                className="flex flex-wrap items-end gap-2"
-                            >
-                                <div>
-                                    <label id="period-label" htmlFor="report-period" className="mb-1 block text-[11px] font-semibold text-ink">
-                                        Bulan laporan
-                                    </label>
-                                    <MonthInput
-                                        key={period}
-                                        id="report-period"
-                                        name="period"
-                                        value={draftPeriod}
-                                        onChange={setDraftPeriod}
-                                        required
-                                        aria-labelledby="period-label"
-                                    />
-                                </div>
-                                {customers.length > 0 && (
-                                    <div className="w-56 min-w-0 sm:w-64">
-                                        <label htmlFor="report-customer" className="mb-1 block text-[11px] font-semibold text-ink">
-                                            Rumah Sakit
-                                        </label>
-                                        <Combobox
-                                            id="report-customer"
-                                            name="customer_id"
-                                            value={draftCustomerId}
-                                            options={hospitalFilterOptions}
-                                            onValueChange={(nextId) => {
-                                                setDraftCustomerId(nextId);
-                                                applyFilters(draftPeriod || period, nextId);
-                                            }}
-                                            placeholder="Semua Rumah Sakit..."
-                                            emptyText="Rumah sakit tidak ditemukan."
-                                            className="h-9 rounded-[20px] py-1 text-xs leading-tight"
-                                        />
-                                    </div>
-                                )}
-                                <Button type="submit" className="h-9 rounded-[20px] px-5">Terapkan</Button>
-                                {isHospitalFiltered && (
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        className="h-9 rounded-[20px] px-3.5 text-xs"
-                                        onClick={() => {
-                                            setDraftCustomerId('');
-                                            applyFilters(draftPeriod || period, '');
-                                        }}
-                                    >
-                                        Semua RS
-                                    </Button>
-                                )}
-                            </form>
-                        </search>
+            <div className="mb-4 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+                <div className="min-w-0">
+                    <div className="text-label uppercase text-primary">
+                        {showProfit
+                            ? `Ringkasan Keuangan · ${formatPeriodMonth(period)}${selectedCustomer ? ` · ${selectedCustomer.name}` : ''}`
+                            : `Ringkasan Operasional · ${formatPeriodMonth(period)}${selectedCustomer ? ` · ${selectedCustomer.name}` : ''}`}
                     </div>
-                }
-            />
+                    <h1 className="text-h1 text-ink">
+                        {showProfit ? 'Margin & Analitik' : 'Beranda Operasional PT MAS'}
+                    </h1>
+                    <p className="mt-0.5 text-xs text-muted">
+                        {showProfit
+                            ? 'Omzet, modal barang (HPP), biaya operasional, laba bersih, harga beli vs kontrak, serta akurasi & revisi pesanan.'
+                            : 'Omzet kontrak, performa rumah sakit, komoditas terlaris, serta akurasi & revisi pesanan.'}
+                    </p>
+                </div>
 
-            <div className="mb-4">
+                <search aria-label="Filter periode dan rumah sakit" className="xl:ml-auto xl:shrink-0">
+                    <form
+                        action={periodAction}
+                        method="get"
+                        aria-labelledby="period-label"
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            applyFilters(draftPeriod, draftCustomerId);
+                        }}
+                        className="flex flex-wrap items-center justify-end gap-2"
+                    >
+                        <span id="period-label" className="sr-only">Bulan laporan</span>
+                        <MonthInput
+                            key={hasExplicitPeriodQuery ? period : 'default-period'}
+                            id="report-period"
+                            name="period"
+                            value={draftPeriod}
+                            fallbackYear={period.slice(0, 4)}
+                            clearable
+                            onChange={(nextPeriod) => {
+                                setDraftPeriod(nextPeriod);
+                                if (nextPeriod || hasExplicitPeriodQuery) {
+                                    applyFilters(nextPeriod, draftCustomerId);
+                                }
+                            }}
+                            aria-labelledby="period-label"
+                            className="[&>span:first-child]:w-32 [&>span:nth-child(2)]:w-24"
+                        />
+                        {customers.length > 0 && (
+                            <div className="w-48 min-w-0 sm:w-52">
+                                <Combobox
+                                    id="report-customer"
+                                    name="customer_id"
+                                    value={draftCustomerId}
+                                    options={hospitalFilterOptions}
+                                    clearable
+                                    onValueChange={(nextId) => {
+                                        setDraftCustomerId(nextId);
+                                        applyFilters(draftPeriod, nextId);
+                                    }}
+                                    placeholder="Cari Rumah Sakit..."
+                                    emptyText="Rumah sakit tidak ditemukan."
+                                    aria-label="Filter Rumah Sakit"
+                                    className="h-9 rounded-[20px] py-1 text-xs leading-tight"
+                                />
+                            </div>
+                        )}
+                        <Button type="submit" className="h-9 rounded-[20px] px-4 text-xs">Terapkan</Button>
+                        {(hasExplicitPeriodQuery || isHospitalFiltered) && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                className="h-9 rounded-[20px] px-3 text-xs"
+                                onClick={() => {
+                                    setDraftPeriod('');
+                                    setDraftCustomerId('');
+                                    router.get(periodAction);
+                                }}
+                            >
+                                Reset
+                            </Button>
+                        )}
+                    </form>
+                </search>
+            </div>
+
+            <div className="mb-3">
                 <ErrorSummary errors={showProfit ? { ...errors, ...priceForm.errors, ...expenseForm.errors } : errors} />
             </div>
 
@@ -934,7 +945,7 @@ export default function PtMasAdminDashboard({
                         <p className="text-xs font-semibold uppercase tracking-wider text-muted">Pesanan &amp; RS Aktif</p>
                         <p className="mt-1.5 text-xl font-bold text-ink tabular-nums">{`${summary.order_count} nota`}</p>
                         <p className="mt-1 text-xs text-muted">
-                            {`${revenueByHospital.length} RS · ${summary.pending_intakes} intake menunggu · ${summary.unbilled_notas} siap tagih`}
+                            {`${revenueByHospital.length} RS · ${summary.pending_intakes} pesanan menunggu · ${summary.unbilled_notas} siap tagih`}
                         </p>
                     </div>
                 </div>
@@ -981,7 +992,7 @@ export default function PtMasAdminDashboard({
                     <Button variant="outline" size="sm" href="/admin/price-periods">Periode Harga</Button>
                     <Button variant="outline" size="sm" href="/order-intakes" routeName="order-intakes.index">
                         <Icon name="inbox" className="h-3.5 w-3.5" />
-                        <span>{`Intake PO (${summary.pending_intakes})`}</span>
+                        <span>{`Pesanan (PO) Masuk (${summary.pending_intakes})`}</span>
                     </Button>
                     <Button variant="outline" size="sm" href={`/monthly-invoices?billing_period=${period}`} routeName="monthly-invoices.index">
                         <Icon name="file" className="h-3.5 w-3.5" />
@@ -1044,12 +1055,13 @@ export default function PtMasAdminDashboard({
                                     </div>
                                 )}
                                 {marketTrendAnalytics.length > 0 && (
-                                    <div className="w-52 min-w-0">
+                                    <div className="w-56 min-w-0">
                                         <Combobox
-                                            aria-label="Pilih bahan untuk grafik tren harga"
-                                            value={activeTrend ? String(activeTrend.ingredient_id) : ''}
+                                            aria-label="Cari bahan untuk grafik tren harga"
+                                            value={selectedCommodityId > 0 ? String(selectedCommodityId) : ''}
                                             options={commodityOptions}
-                                            onValueChange={(val) => setSelectedCommodityId(Number(val))}
+                                            clearable
+                                            onValueChange={(val) => setSelectedCommodityId(val ? Number(val) : 0)}
                                             placeholder="Cari bahan..."
                                             emptyText="Bahan tidak ditemukan."
                                             className="h-8 rounded-full py-1 text-xs"
@@ -1070,9 +1082,19 @@ export default function PtMasAdminDashboard({
                         </div>
                     </div>
 
-                    {!activeTrend || activeTrend.points.length === 0 ? (
+                    {marketTrendAnalytics.length === 0 ? (
                         <div className="flex h-[235px] items-center justify-center rounded-lg border border-dashed border-line px-4 text-center text-xs text-muted">
                             {`Belum ada data harga beli (nota maupun catatan harian) hingga ${formatPeriodMonth(period)}.`}
+                        </div>
+                    ) : !activeTrend ? (
+                        <div className="flex h-[235px] flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-line bg-surface-low/40 px-4 text-center text-xs text-muted">
+                            <Icon name="search" className="h-5 w-5 text-muted/70" />
+                            <p className="font-semibold text-ink">Pilih bahan untuk menampilkan grafik tren</p>
+                            <p>{`Ketik atau pilih dari ${marketTrendAnalytics.length} bahan pada kolom pencarian di kanan atas.`}</p>
+                        </div>
+                    ) : activeTrend.points.length === 0 ? (
+                        <div className="flex h-[235px] items-center justify-center rounded-lg border border-dashed border-line px-4 text-center text-xs text-muted">
+                            {`Belum ada titik riwayat harga beli untuk ${activeTrend.name} hingga ${formatPeriodMonth(period)}.`}
                         </div>
                     ) : (
                         <div className="h-[280px] flex-1">
@@ -1531,7 +1553,8 @@ export default function PtMasAdminDashboard({
                                                 aria-label="Filter status selisih"
                                                 value={discrepancyFilter}
                                                 options={discrepancyFilterOptions}
-                                                onValueChange={(val) => setDiscrepancyFilter(val as 'all' | 'short_return' | 'over')}
+                                                clearable
+                                                onValueChange={(val) => setDiscrepancyFilter(val as '' | 'short_return' | 'over_weight')}
                                                 placeholder="Filter status..."
                                                 className="h-8 rounded-full py-1 text-xs"
                                             />
@@ -1539,7 +1562,7 @@ export default function PtMasAdminDashboard({
                                     </div>
                                     <div className="space-y-2">
                                         {fulfillmentAnalytics.discrepancies
-                                            .filter((d) => discrepancyFilter === 'all' || d.type === discrepancyFilter)
+                                            .filter((d) => !discrepancyFilter || d.type === discrepancyFilter)
                                             .slice(0, 4)
                                             .map((d, idx) => {
                                                 const isShort = d.type === 'short_return';

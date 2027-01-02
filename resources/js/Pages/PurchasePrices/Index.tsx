@@ -26,14 +26,20 @@ export default function Index({
     initialTab?: PurchasePriceTab;
     initialIngredientId?: number | null;
 }) {
-    const { auth } = usePage().props;
+    const { props: pageProps, url: pageUrl } = usePage();
+    const { auth } = pageProps;
     const todayIso = useMemo(() => getTodayJakartaIso(today), [today]);
+    const hasExplicitIngredientQuery = useMemo(() => {
+        const qIndex = pageUrl.indexOf('?');
+        if (qIndex === -1) return false;
+        return new URLSearchParams(pageUrl.slice(qIndex + 1)).has('ingredient_id');
+    }, [pageUrl]);
 
     const [activeTab, setActiveTab] = useState<PurchasePriceTab>(
         initialTab === 'daily' ? 'daily' : 'item',
     );
     const [selectedIngredientId, setSelectedIngredientId] = useState<number | null>(
-        () => initialIngredientId ?? catalog[0]?.id ?? null,
+        () => (hasExplicitIngredientQuery ? (initialIngredientId ?? null) : null),
     );
     const [scanDialogOpen, setScanDialogOpen] = useState(false);
     const [externalReloadTick, setExternalReloadTick] = useState(0);
@@ -55,7 +61,7 @@ export default function Index({
     useEffect(() => {
         if (prevInitialIngredientIdRef.current !== initialIngredientId) {
             prevInitialIngredientIdRef.current = initialIngredientId;
-            if (initialIngredientId !== null) {
+            if (hasExplicitIngredientQuery && initialIngredientId !== null) {
                 setSelectedIngredientId(initialIngredientId);
                 return;
             }
@@ -64,9 +70,9 @@ export default function Index({
             if (current !== null && catalog.some((c) => c.id === current)) {
                 return current;
             }
-            return initialIngredientId ?? catalog[0]?.id ?? null;
+            return hasExplicitIngredientQuery ? (initialIngredientId ?? null) : null;
         });
-    }, [initialIngredientId, catalog]);
+    }, [initialIngredientId, hasExplicitIngredientQuery, catalog]);
 
     const switchTab = (next: PurchasePriceTab) => {
         setActiveTab(next);

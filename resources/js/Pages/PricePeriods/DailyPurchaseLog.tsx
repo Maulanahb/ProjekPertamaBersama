@@ -45,7 +45,7 @@ import {
     validateReferenceRange,
 } from './referenceUtils';
 
-type SourceFilter = 'all' | 'receipt' | 'note_only' | 'empty';
+type SourceFilter = '' | 'receipt' | 'note_only' | 'empty';
 type HistoryPreset = '7d' | 'this_month' | 'prev_month' | 'custom';
 
 export interface ActiveDraftSummary {
@@ -111,7 +111,7 @@ export default function DailyPurchaseLog({
     const [selectedDate, setSelectedDate] = useState(todayIso);
     const [dateError, setDateError] = useState('');
     const [searchQuery, setSearchQuery] = useState('');
-    const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
+    const [sourceFilter, setSourceFilter] = useState<SourceFilter>('');
 
     const [dailyDataById, setDailyDataById] = useState<
         Record<number, PreviousMonthPurchaseReferenceItem>
@@ -843,14 +843,15 @@ export default function DailyPurchaseLog({
                             <Combobox
                                 id={sourceFilterId}
                                 value={sourceFilter}
+                                clearable
                                 options={[
-                                    { value: 'all', label: 'Semua sumber', keywords: 'semua all' },
+                                    { value: '', label: 'Semua sumber', keywords: 'semua all' },
                                     { value: 'receipt', label: 'Ada nota', keywords: 'nota penerimaan receipt' },
                                     { value: 'note_only', label: 'Hanya catatan', keywords: 'catatan manual harian' },
                                     { value: 'empty', label: 'Belum dicatat', keywords: 'kosong belum' },
                                 ]}
                                 onValueChange={(val) => setSourceFilter(val as SourceFilter)}
-                                placeholder="Filter sumber..."
+                                placeholder="Cari sumber harga..."
                                 className="h-[34px] py-1 text-xs"
                             />
                         </div>

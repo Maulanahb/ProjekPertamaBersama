@@ -57,7 +57,7 @@ export default function SupplyOrdersIndex({ orders, canViewFinancials, canViewMa
                                 className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-4 py-2 text-xs font-semibold text-ink hover:bg-[#F5F7FA]"
                             >
                                 <Icon name="inbox" className="h-4 w-4" />
-                                Buka Intake PO
+                                Buka Pesanan (PO) Masuk
                             </AppLink>
                             <AppLink
                                 href="/monthly-invoices"

@@ -56,7 +56,7 @@ export interface ItemPurchaseAnalysisProps {
     catalog: CatalogItem[];
     todayIso: string;
     selectedIngredientId: number | null;
-    onSelectIngredient: (id: number) => void;
+    onSelectIngredient: (id: number | null) => void;
     onUseRangeInDraft: (payload: {
         referenceStart: string;
         referenceEnd: string;
@@ -519,7 +519,12 @@ export default function ItemPurchaseAnalysis({
                             id={comboboxId}
                             value={selectedItem ? String(selectedItem.id) : ''}
                             options={comboboxOptions}
+                            clearable
                             onValueChange={(val) => {
+                                if (!val) {
+                                    onSelectIngredient(null);
+                                    return;
+                                }
                                 const parsed = Number(val);
                                 if (Number.isInteger(parsed) && parsed > 0) {
                                     onSelectIngredient(parsed);
@@ -551,7 +556,6 @@ export default function ItemPurchaseAnalysis({
                             type="button"
                             size="sm"
                             variant="outline"
-                            disabled={!selectedItem}
                             onClick={openCreateNote}
                         >
                             <Icon name="plus" className="h-3.5 w-3.5" />
@@ -694,6 +698,16 @@ export default function ItemPurchaseAnalysis({
                     >
                         Coba lagi
                     </Button>
+                </div>
+            )}
+
+            {!selectedItem && !loading && (
+                <div className="bento-card flex flex-col items-center justify-center gap-1.5 px-6 py-12 text-center text-sm text-muted">
+                    <Icon name="search" className="h-6 w-6 text-muted/70" />
+                    <p className="font-semibold text-ink">Cari dan pilih bahan terlebih dahulu</p>
+                    <p className="max-w-md text-xs">
+                        {`Ketik nama atau kode bahan pada kolom pencarian di atas untuk menampilkan grafik dan riwayat harga beli (${catalog.length} bahan tersedia).`}
+                    </p>
                 </div>
             )}
 

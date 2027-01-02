@@ -208,7 +208,7 @@ class HospitalSupplyCycleTest extends TestCase
 
                     return $labels === [
                         'Dashboard',
-                        'Intake PO Masuk',
+                        'Pesanan (PO) Masuk',
                         'Pesanan & Nota Kirim',
                         'Harga Beli',
                         'Harga Jual / Kontrak',

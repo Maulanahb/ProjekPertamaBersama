@@ -134,7 +134,7 @@ function RiskRow({ item }: { item: PurchasePriceRiskItem }) {
     );
 }
 
-const defaultFilters = { query: '', indicator: 'attention' };
+const defaultFilters = { query: '', indicator: '' };
 const attentionCodes = ['loss', 'zero_margin', 'alert', 'caution', 'ambiguous_price'];
 const pageSize = 15;
 
@@ -208,6 +208,7 @@ export default function PurchasePriceRiskPanel({ analytics }: { analytics: Purch
                             name="indicator"
                             value={draftIndicator}
                             options={indicatorOptions}
+                            clearable
                             onValueChange={(next) => {
                                 setDraftIndicator(next);
                                 setPage(1);
