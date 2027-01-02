@@ -38,7 +38,7 @@ export default function CustomerPortalOrderShow({ order }: Props) {
             <PageHeader
                 eyebrow={`Portal ${order.customer_name}`}
                 title={`Pesanan ${order.order_number}`}
-                subtitle={`Tanggal Kirim: ${formatCompactDate(order.delivery_date)} · No. PO RS: ${order.external_po_number || '-'}`}
+                subtitle={`Rencana Kirim: ${formatCompactDate(order.delivery_date)} · No. PO RS: ${order.external_po_number || '-'}`}
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         {(order.nota_pdf_url || order.draft_nota_url) && (
