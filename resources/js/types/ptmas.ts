@@ -395,6 +395,16 @@ export interface PurchasePriceTransaction {
     receipt_url: string;
 }
 
+export interface PurchasePriceRiskMarketNote {
+    id: number;
+    date: string;
+    unit: string;
+    price: number;
+    comparable: boolean;
+    normalized_unit_price: number | null;
+    reason: string | null;
+}
+
 export interface PurchasePriceRiskItem {
     ingredient_id: number;
     name: string;
@@ -422,6 +432,7 @@ export interface PurchasePriceRiskItem {
     indicator_label: string;
     indicator_variant: 'success' | 'info' | 'warning' | 'danger' | 'neutral';
     transactions: PurchasePriceTransaction[];
+    market_notes?: PurchasePriceRiskMarketNote[];
 }
 
 export interface PurchasePriceAnalytics {

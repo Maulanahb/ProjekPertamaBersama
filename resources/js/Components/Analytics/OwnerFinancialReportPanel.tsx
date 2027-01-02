@@ -52,48 +52,49 @@ function estimate(value: number | null, complete: boolean, percentage = false) {
 
 function Reconciliation({ data }: { data: TimeReconciliationSummary }) {
     const entries = [
-        ['Omzet Realisasi', 'Tanggal kirim aktual', data.realized_revenue, `${data.realized_orders_count} pesanan`],
-        ['Pembelian Aktual', 'Jumlah dibeli × harga satuan pada nota', data.period_purchases_total, `${data.period_purchases_count} penerimaan`],
-        ['Kas Masuk', 'Tanggal pelunasan invoice', data.cash_in_total, `${data.cash_in_count} invoice`],
-        ['Piutang Akhir Periode', 'Invoice final yang belum lunas pada akhir periode. Draf tidak dihitung.', data.period_end_receivables_total, `${data.period_end_receivables_count} invoice`],
-        ['Biaya Operasional', 'Tanggal pengeluaran, hanya di tingkat usaha', data.operational_expenses_total, `${data.operational_expenses_count} pengeluaran`],
+        ['Uang Masuk (Pelunasan)', 'Tanggal pelunasan invoice', data.cash_in_total, `${data.cash_in_count} invoice lunas`],
+        ['Tagihan RS Belum Lunas', 'Invoice resmi belum dibayar s.d. akhir bulan', data.period_end_receivables_total, `${data.period_end_receivables_count} invoice`],
+        ['Belanja Bahan (Nota)', 'Total pembelian sesuai nota pemasok', data.period_purchases_total, `${data.period_purchases_count} penerimaan`],
     ] as const;
+    const hasPurchaseDiscrepancy = data.period_purchase_difference > 0 || data.purchases_missing_price_count > 0;
 
     return (
         <Card className="mb-6 min-w-0">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="font-display text-h3 text-ink">Rekonsiliasi Waktu</h2>
+                <h2 className="font-display text-h3 text-ink">Posisi Kas &amp; Transaksi Bulan Ini</h2>
                 <p className="text-xs tabular-nums text-muted">{formatCompactDate(data.period_start)} hingga {formatCompactDate(data.period_end)}</p>
             </div>
-            <dl className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+            <dl className="mt-4 grid gap-4 sm:grid-cols-3">
                 {entries.map(([label, basis, amount, count]) => (
-                    <div key={label} className="border-t border-line pt-3">
+                    <div key={label} className="rounded-xl border border-line bg-canvas/60 p-4">
                         <dt className="text-sm font-semibold text-ink">{label}</dt>
-                        <dd className="mt-1 text-xs text-muted">
-                            <span className="block break-words text-base font-bold tabular-nums text-ink">{formatRupiah(amount)}</span>
-                            {count}
-                            <span className="mt-1 block">{basis}</span>
+                        <dd className="mt-1.5 text-xs text-muted">
+                            <span className="block break-words text-lg font-bold tabular-nums text-ink">{formatRupiah(amount)}</span>
+                            <span className="mt-1 block font-medium text-ink/80">{count}</span>
+                            <span className="mt-0.5 block">{basis}</span>
                         </dd>
                     </div>
                 ))}
             </dl>
-            <dl className="mt-4 grid gap-3 border-t border-line pt-3 text-sm sm:grid-cols-2">
-                <div>
-                    <dt className="text-muted">Nilai fisik diterima (layak dan rusak)</dt>
-                    <dd className="font-semibold tabular-nums text-ink">{formatRupiah(data.period_received_total)}</dd>
-                </div>
-                <div>
-                    <dt className="text-muted">Selisih pembelian dan penerimaan</dt>
-                    <dd className="font-semibold tabular-nums text-ink">{formatRupiah(data.period_purchase_difference)}</dd>
-                </div>
-            </dl>
-            {(data.period_purchase_difference > 0 || data.purchases_missing_price_count > 0) && (
-                <Alert role="status" variant="warning" className="mt-3">
-                    <AlertDescription>
-                        {data.period_purchase_difference > 0 && <p>Jumlah yang diterima kurang dari jumlah pada nota. Selisih ini tidak menambah stok atau HPP.</p>}
-                        {data.purchases_missing_price_count > 0 && <p>Nilai pembelian belum lengkap. Ada {data.purchases_missing_price_count} baris penerimaan tanpa harga beli.</p>}
-                    </AlertDescription>
-                </Alert>
+            {hasPurchaseDiscrepancy && (
+                <>
+                    <dl className="mt-4 grid gap-3 border-t border-line pt-3 text-sm sm:grid-cols-2">
+                        <div>
+                            <dt className="text-muted">Nilai fisik diterima (layak dan rusak)</dt>
+                            <dd className="font-semibold tabular-nums text-ink">{formatRupiah(data.period_received_total)}</dd>
+                        </div>
+                        <div>
+                            <dt className="text-muted">Selisih pembelian dan penerimaan</dt>
+                            <dd className="font-semibold tabular-nums text-ink">{formatRupiah(data.period_purchase_difference)}</dd>
+                        </div>
+                    </dl>
+                    <Alert role="status" variant="warning" className="mt-3">
+                        <AlertDescription>
+                            {data.period_purchase_difference > 0 && <p>Jumlah yang diterima kurang dari jumlah pada nota. Selisih ini tidak menambah stok atau HPP.</p>}
+                            {data.purchases_missing_price_count > 0 && <p>Nilai pembelian belum lengkap. Ada {data.purchases_missing_price_count} baris penerimaan tanpa harga beli.</p>}
+                        </AlertDescription>
+                    </Alert>
+                </>
             )}
             {(data.purchases_fallback_receipt_date_count ?? 0) > 0 && data.purchases_date_basis_note && (
                 <p className="mt-3 text-sm text-muted">{data.purchases_date_basis_note}</p>

@@ -13,7 +13,7 @@ import Button from '@/Components/Ui/Button';
 import Combobox, { type ComboboxOption } from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import ErpLayout from '@/Layouts/ErpLayout';
-import { formatCompactDate, formatCompactDateTime, formatDecimal, formatPercent, formatPeriodMonth, formatRupiah } from '@/lib/units';
+import { formatCompactDate, formatDecimal, formatPercent, formatPeriodMonth, formatRupiah } from '@/lib/units';
 import type { ExpenseCategorySubtotal, OwnerFinancialReport, PurchasePriceAnalytics, TimeReconciliationSummary } from '@/types/ptmas';
 
 interface MarketTrendPoint {
@@ -42,6 +42,7 @@ interface MarketTrendSeries {
     price_source_label?: string;
     latest_price_date?: string | null;
     is_carry_over?: boolean;
+    revenue?: number;
     points: MarketTrendPoint[];
     history_points?: MarketTrendPoint[];
 }
@@ -272,18 +273,21 @@ function HospitalMarginBadge({ complete, pct }: { complete: boolean; pct: number
 }
 
 type TopItemMetric = 'revenue' | 'margin' | 'qty';
-type DashboardSection = 'overview' | 'finance' | 'operations';
+type DashboardSection = 'overview' | 'finance';
+type ComparisonMode = 'critical' | 'revenue' | 'latest';
 
 const DASHBOARD_TABS: ReadonlyArray<{ id: DashboardSection; label: string }> = [
-    { id: 'overview', label: 'Ringkasan & Grafik' },
-    { id: 'finance', label: 'Laporan Keuangan' },
-    { id: 'operations', label: 'Harga & Operasional' },
+    { id: 'overview', label: 'Ringkasan & Risiko Harga' },
+    { id: 'finance', label: 'Laporan Keuangan & Biaya' },
 ];
 
-const OPERATION_ERROR_KEYS = [
-    'ingredient_id',
-    'new_buy_price',
-    'reason',
+const COMPARISON_MODES: ReadonlyArray<{ id: ComparisonMode; label: string; subtitle: string }> = [
+    { id: 'critical', label: 'Kritis', subtitle: 'paling kritis' },
+    { id: 'revenue', label: 'Omzet', subtitle: 'omzet tertinggi' },
+    { id: 'latest', label: 'Terbaru', subtitle: 'harga beli terbaru' },
+];
+
+const EXPENSE_ERROR_KEYS = [
     'expense_date',
     'category',
     'description',
@@ -329,9 +333,7 @@ export default function PtMasAdminDashboard({
     topItems,
     topItemsByMetric,
     fulfillmentAnalytics,
-    recentPriceLogs = [],
     expenses = [],
-    volatileOptions = [],
 }: Props) {
     const { props: pageProps, url: pageUrl } = usePage();
     const { auth, errors } = pageProps;
@@ -352,6 +354,9 @@ export default function PtMasAdminDashboard({
     const [selectedCommodityId, setSelectedCommodityId] = useState<number>(0);
     const [trendDateFrom, setTrendDateFrom] = useState<string>('');
     const [trendDateTo, setTrendDateTo] = useState<string>('');
+    const [comparisonMode, setComparisonMode] = useState<ComparisonMode>('critical');
+    const [compDateFrom, setCompDateFrom] = useState<string>('');
+    const [compDateTo, setCompDateTo] = useState<string>('');
     const [topItemMetric, setTopItemMetric] = useState<TopItemMetric>('revenue');
     const [discrepancyFilter, setDiscrepancyFilter] = useState<'' | 'short_return' | 'over_weight'>('');
     const [deletingExpenseId, setDeletingExpenseId] = useState<number | null>(null);
@@ -392,17 +397,6 @@ export default function PtMasAdminDashboard({
         [marketTrendAnalytics],
     );
 
-    const volatileComboboxOptions = useMemo<ComboboxOption[]>(
-        () =>
-            volatileOptions.map((item) => ({
-                value: String(item.id),
-                label: `${item.name} (${item.unit})`,
-                description: `Harga beli master: ${formatRupiah(item.standard_price)}`,
-                keywords: `${item.name} ${item.unit}`,
-            })),
-        [volatileOptions],
-    );
-
     const discrepancyFilterOptions = useMemo<ComboboxOption[]>(
         () => [
             { value: '', label: 'Semua Status', keywords: 'semua status' },
@@ -422,12 +416,6 @@ export default function PtMasAdminDashboard({
         }
         router.get(periodAction, params);
     };
-
-    const priceForm = useForm({
-        ingredient_id: volatileOptions[0] ? String(volatileOptions[0].id) : '',
-        new_buy_price: volatileOptions[0] ? String(volatileOptions[0].standard_price) : '',
-        reason: '',
-    });
 
     const expenseForm = useForm({
         expense_date: today ?? formatLocalCalendarDate(new Date()),
@@ -453,14 +441,13 @@ export default function PtMasAdminDashboard({
         if (!showProfit) {
             return;
         }
-        const hasOpError =
-            priceForm.hasErrors ||
+        const hasExpenseError =
             expenseForm.hasErrors ||
-            OPERATION_ERROR_KEYS.some((key) => Boolean((errors as Record<string, string | undefined>)[key]));
-        if (hasOpError) {
-            setActiveSection('operations');
+            EXPENSE_ERROR_KEYS.some((key) => Boolean((errors as Record<string, string | undefined>)[key]));
+        if (hasExpenseError) {
+            setActiveSection('finance');
         }
-    }, [showProfit, errors, priceForm.hasErrors, expenseForm.hasErrors]);
+    }, [showProfit, errors, expenseForm.hasErrors]);
 
     const handleSectionKeyDown = (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
         let nextIndex: number | null = null;
@@ -746,15 +733,6 @@ export default function PtMasAdminDashboard({
         return rows.sort((a, b) => b[metric] - a[metric]).slice(0, 8);
     }, [showProfit, ownerReport, topItems, topItemsByMetric, effectiveTopItemMetric]);
 
-    const submitMarketPrice = (e: FormEvent) => {
-        e.preventDefault();
-        priceForm.post('/admin/market-prices', {
-            preserveScroll: true,
-            preserveState: true,
-            onSuccess: () => priceForm.setData('reason', ''),
-        });
-    };
-
     const submitExpense = (e: FormEvent) => {
         e.preventDefault();
         expenseForm.post('/admin/expenses', {
@@ -783,6 +761,145 @@ export default function PtMasAdminDashboard({
         summary.operating_margin_pct === undefined ? (summary.net_margin_pct ?? null) : summary.operating_margin_pct;
     const alertMeta = activeTrend ? ALERT_META[activeTrend.margin_alert] : null;
     const safePriceComparisonChart = priceComparisonChart ?? { labels: [], sellPrices: [], buyPrices: [] };
+    const topFiveComparisonRows = useMemo(() => {
+        const hasDateFilter = Boolean(compDateFrom || compDateTo);
+        if (marketTrendAnalytics.length > 0) {
+            const rows: Array<{
+                key: string;
+                label: string;
+                sell: number | null;
+                buy: number | null;
+                spreadPct: number | null;
+                revenue: number;
+                date: string | null;
+                sourceLabel: string;
+            }> = [];
+
+            for (const series of marketTrendAnalytics) {
+                const label = `${series.name} (${series.unit})`;
+                const sourcePoints =
+                    series.history_points && series.history_points.length > 0
+                        ? series.history_points
+                        : series.points;
+
+                let sell = series.contract_price;
+                let buy = series.current_buy_price;
+                let date = series.latest_price_date ?? null;
+                let sourceLabel = series.price_source_label ?? 'Harga Beli';
+                let spreadPct = series.spread_pct;
+
+                if (hasDateFilter) {
+                    const rangedPoints = sourcePoints.filter((pt) => {
+                        if (!pt.date) {
+                            return false;
+                        }
+                        if (compDateFrom && pt.date < compDateFrom) {
+                            return false;
+                        }
+                        if (compDateTo && pt.date > compDateTo) {
+                            return false;
+                        }
+                        return true;
+                    });
+                    if (rangedPoints.length === 0) {
+                        continue;
+                    }
+                    const latestPoint = rangedPoints[rangedPoints.length - 1];
+                    buy = latestPoint.buy_price;
+                    sell = latestPoint.contract_price ?? series.contract_price;
+                    date = latestPoint.date ?? null;
+                    sourceLabel = latestPoint.source_label ?? sourceLabel;
+                    spreadPct =
+                        sell !== null && sell > 0 && buy !== null
+                            ? Math.round(((sell - buy) / sell) * 10000) / 100
+                            : null;
+                }
+
+                rows.push({
+                    key: String(series.ingredient_id),
+                    label,
+                    sell,
+                    buy,
+                    spreadPct,
+                    revenue: series.revenue ?? 0,
+                    date,
+                    sourceLabel,
+                });
+            }
+
+            rows.sort((a, b) => {
+                if (comparisonMode === 'revenue') {
+                    if (b.revenue !== a.revenue) return b.revenue - a.revenue;
+                    const aHasBuy = a.buy !== null ? 0 : 1;
+                    const bHasBuy = b.buy !== null ? 0 : 1;
+                    if (aHasBuy !== bHasBuy) return aHasBuy - bHasBuy;
+                    const aSpread = a.spreadPct ?? Number.POSITIVE_INFINITY;
+                    const bSpread = b.spreadPct ?? Number.POSITIVE_INFINITY;
+                    if (aSpread !== bSpread) return aSpread - bSpread;
+                    return a.label.localeCompare(b.label, 'id-ID');
+                }
+                if (comparisonMode === 'latest') {
+                    const aDate = a.date ?? '';
+                    const bDate = b.date ?? '';
+                    if (aDate !== bDate) return bDate.localeCompare(aDate);
+                    const aSpread = a.spreadPct ?? Number.POSITIVE_INFINITY;
+                    const bSpread = b.spreadPct ?? Number.POSITIVE_INFINITY;
+                    if (aSpread !== bSpread) return aSpread - bSpread;
+                    return a.label.localeCompare(b.label, 'id-ID');
+                }
+                const aHasSpread = a.spreadPct !== null ? 0 : 1;
+                const bHasSpread = b.spreadPct !== null ? 0 : 1;
+                if (aHasSpread !== bHasSpread) return aHasSpread - bHasSpread;
+                if (a.spreadPct !== null && b.spreadPct !== null && a.spreadPct !== b.spreadPct) {
+                    return a.spreadPct - b.spreadPct;
+                }
+                const aHasBuy = a.buy !== null ? 0 : 1;
+                const bHasBuy = b.buy !== null ? 0 : 1;
+                if (aHasBuy !== bHasBuy) return aHasBuy - bHasBuy;
+                if (b.revenue !== a.revenue) return b.revenue - a.revenue;
+                return a.label.localeCompare(b.label, 'id-ID');
+            });
+
+            return rows.slice(0, 5);
+        }
+
+        return safePriceComparisonChart.labels
+            .map((label, idx) => {
+                const sell = safePriceComparisonChart.sellPrices[idx] ?? null;
+                const buy = safePriceComparisonChart.buyPrices[idx] ?? null;
+                const date = safePriceComparisonChart.dates?.[idx] ?? null;
+                const sourceLabel = safePriceComparisonChart.sources?.[idx] ?? 'Harga Beli';
+                const spreadPct =
+                    sell !== null && sell > 0 && buy !== null
+                        ? Math.round(((sell - buy) / sell) * 10000) / 100
+                        : null;
+                return {
+                    key: `${label}-${idx}`,
+                    label,
+                    sell,
+                    buy,
+                    spreadPct,
+                    revenue: 0,
+                    date,
+                    sourceLabel,
+                };
+            })
+            .filter((row) => {
+                if (!hasDateFilter) return true;
+                if (!row.date) return false;
+                if (compDateFrom && row.date < compDateFrom) return false;
+                if (compDateTo && row.date > compDateTo) return false;
+                return true;
+            })
+            .slice(0, 5);
+    }, [marketTrendAnalytics, safePriceComparisonChart, comparisonMode, compDateFrom, compDateTo]);
+
+    const activeComparisonModeMeta =
+        COMPARISON_MODES.find((m) => m.id === comparisonMode) ?? COMPARISON_MODES[0];
+    const comparisonSubtitle =
+        compDateFrom || compDateTo
+            ? `Top 5 ${activeComparisonModeMeta.subtitle} · ${compDateFrom ? formatCompactDate(compDateFrom) : 'awal'} s.d. ${compDateTo ? formatCompactDate(compDateTo) : 'akhir'}`
+            : `Top 5 ${activeComparisonModeMeta.subtitle} · hingga ${formatPeriodMonth(period)}`;
     const totalHospitalRevenue = revenueByHospital.reduce((sum, rs) => sum + rs.revenue, 0);
     const isHospitalFiltered = selectedCustomer !== null;
     const revisionEntries = fulfillmentAnalytics.revision_entries ?? [];
@@ -874,7 +991,7 @@ export default function PtMasAdminDashboard({
             </div>
 
             <div className="mb-3">
-                <ErrorSummary errors={showProfit ? { ...errors, ...priceForm.errors, ...expenseForm.errors } : errors} />
+                <ErrorSummary errors={showProfit ? { ...errors, ...expenseForm.errors } : errors} />
             </div>
 
             {/* Baris 1: KPI Utama */}
@@ -987,7 +1104,7 @@ export default function PtMasAdminDashboard({
                 </div>
             )}
 
-            {/* Navigasi 3 Kelompok Tampilan Beranda + Pintasan Cepat */}
+            {/* Navigasi 2 Kelompok Tampilan Beranda + Pintasan Cepat */}
             <div className={`mb-6 flex flex-wrap items-center gap-3 border-b border-line pb-2 ${showProfit ? 'justify-between' : 'justify-end'}`}>
                 {showProfit && (
                     <div
@@ -1037,18 +1154,168 @@ export default function PtMasAdminDashboard({
                 </div>
             </div>
 
-            {showProfit && effectiveSection === 'finance' && ownerReport && timeReconciliation && (
+            {showProfit && effectiveSection === 'finance' && (
                 <section
                     id="dashboard-panel-finance"
                     role="tabpanel"
                     aria-labelledby="dashboard-tab-finance"
                 >
-                    <OwnerFinancialReportPanel
-                        period={period}
-                        report={ownerReport}
-                        reconciliation={timeReconciliation}
-                        selectedCustomerName={selectedCustomer?.name ?? null}
-                    />
+                    {ownerReport && timeReconciliation && (
+                        <OwnerFinancialReportPanel
+                            period={period}
+                            report={ownerReport}
+                            reconciliation={timeReconciliation}
+                            selectedCustomerName={selectedCustomer?.name ?? null}
+                        />
+                    )}
+
+                    <div className="mb-6 space-y-4">
+                        <details
+                            open={
+                                expenseForm.hasErrors ||
+                                EXPENSE_ERROR_KEYS.some((k) =>
+                                    Boolean((errors as Record<string, string | undefined>)[k]),
+                                )
+                            }
+                            className="rounded-xl border border-line bg-white"
+                        >
+                            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-4 text-sm font-bold text-ink hover:bg-slate-50/70">
+                                <span className="flex items-center gap-2">
+                                    <Icon name="plus" className="h-4 w-4 text-primary" />
+                                    <span>Catat Biaya Operasional (Gaji, Pajak, dll)</span>
+                                </span>
+                                <span className="text-xs font-medium text-primary">Buka formulir</span>
+                            </summary>
+                            <form
+                                aria-label="Catat Biaya Operasional"
+                                method="post"
+                                action="/admin/expenses"
+                                onSubmit={submitExpense}
+                                className="space-y-3 border-t border-line p-5"
+                            >
+                                <p className="text-xs text-muted">
+                                    Catat gaji karyawan, pajak, ongkir, armada, atau biaya rutin usaha. Nominal otomatis mengurangi Laba Bersih bulan berjalan.
+                                </p>
+                                <div className="grid gap-3 sm:grid-cols-2">
+                                    <div>
+                                        <label htmlFor="admin-expense_date" className="mb-1 block text-xs font-semibold text-ink">Tanggal</label>
+                                        <DateInput
+                                            id="admin-expense_date"
+                                            name="expense_date"
+                                            value={expenseForm.data.expense_date}
+                                            onChange={(iso) => expenseForm.setData('expense_date', iso)}
+                                            className="px-3 py-2 text-xs"
+                                            required
+                                        />
+                                    </div>
+                                    <div>
+                                        <label htmlFor="admin-category" className="mb-1 block text-xs font-semibold text-ink">Kategori Biaya</label>
+                                        <Combobox
+                                            id="admin-category"
+                                            name="category"
+                                            value={expenseForm.data.category}
+                                            options={EXPENSE_CATEGORY_OPTIONS}
+                                            onValueChange={(val) => expenseForm.setData('category', val)}
+                                            placeholder="Cari kategori biaya..."
+                                            emptyText="Kategori tidak ditemukan."
+                                            required
+                                            className="py-2 text-xs"
+                                        />
+                                    </div>
+                                </div>
+                                <div className="grid gap-3 sm:grid-cols-3">
+                                    <div className="sm:col-span-2">
+                                        <label htmlFor="admin-description" className="mb-1 block text-xs font-semibold text-ink">Keterangan</label>
+                                        <input
+                                            id="admin-description"
+                                            name="description"
+                                            type="text"
+                                            value={expenseForm.data.description}
+                                            onChange={(e) => expenseForm.setData('description', e.target.value)}
+                                            placeholder="Mis. Gaji karyawan bulanan / PPh final / BBM kirim"
+                                            className="w-full rounded-lg border border-line px-3 py-2 text-xs focus-visible:ring-2 focus-visible:ring-primary"
+                                            required
+                                        />
+                                    </div>
+                                    <div>
+                                        <label htmlFor="admin-amount" className="mb-1 block text-xs font-semibold text-ink">Nominal (Rp)</label>
+                                        <input
+                                            id="admin-amount"
+                                            name="amount"
+                                            type="number"
+                                            min="1"
+                                            step="1"
+                                            value={expenseForm.data.amount}
+                                            onChange={(e) => expenseForm.setData('amount', e.target.value)}
+                                            className="w-full rounded-lg border border-line px-3 py-2 font-mono text-xs focus-visible:ring-2 focus-visible:ring-primary"
+                                            required
+                                        />
+                                    </div>
+                                </div>
+                                <Button type="submit" disabled={expenseForm.processing}>
+                                    <Icon name="plus" className="h-3.5 w-3.5" />
+                                    <span>Simpan Biaya Operasional</span>
+                                </Button>
+                            </form>
+                        </details>
+
+                        <div className="min-w-0 rounded-xl border border-line bg-white">
+                            <div className="border-b border-line px-5 py-3.5">
+                                <h2 id="expense-detail-title" className="text-sm font-bold text-ink">
+                                    {`Rincian Biaya Operasional Periode ${formatPeriodMonth(period)}`}
+                                </h2>
+                            </div>
+                            <div role="region" tabIndex={0} aria-labelledby="expense-detail-title" className="max-h-96 overflow-x-auto">
+                                <table className="w-full min-w-[520px] text-left text-xs tabular-nums">
+                                    <thead className="sticky top-0 z-10 border-b border-line bg-canvas font-semibold uppercase tracking-wider text-muted">
+                                        <tr>
+                                            <th scope="col" className="px-4 py-2.5">Tgl &amp; Kategori</th>
+                                            <th scope="col" className="px-4 py-2.5">Keterangan</th>
+                                            <th scope="col" className="px-4 py-2.5 text-right">Nominal</th>
+                                            <th scope="col" className="px-4 py-2.5 text-right">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-line">
+                                        {expenses.length === 0 ? (
+                                            <tr>
+                                                <td colSpan={4} className="px-4 py-8 text-center text-muted">
+                                                    Belum ada biaya operasional tercatat pada periode ini.
+                                                </td>
+                                            </tr>
+                                        ) : (
+                                            expenses.map((exp) => (
+                                                <tr key={exp.id}>
+                                                    <td className="px-4 py-2.5">
+                                                        <div className="font-mono text-[11px] text-muted">{formatCompactDate(exp.expense_date)}</div>
+                                                        <Badge variant="neutral">{EXPENSE_LABELS[exp.category] ?? exp.category}</Badge>
+                                                    </td>
+                                                    <td className="px-4 py-2.5 text-ink">
+                                                        {exp.description}
+                                                        {exp.created_by_name && <p className="mt-1 text-muted">Dicatat oleh {exp.created_by_name}</p>}
+                                                    </td>
+                                                    <td className="whitespace-nowrap px-4 py-2.5 text-right font-mono font-semibold text-amber-800">
+                                                        {formatRupiah(exp.amount)}
+                                                    </td>
+                                                    <td className="px-4 py-2.5 text-right">
+                                                        <button
+                                                            type="button"
+                                                            disabled={deletingExpenseId === exp.id}
+                                                            onClick={() => deleteExpense(exp.id)}
+                                                            aria-label={`Hapus biaya ${exp.description}`}
+                                                            className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-danger-text hover:bg-danger-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                                                        >
+                                                            <Icon name="trash" className="h-3.5 w-3.5" />
+                                                            <span>Hapus</span>
+                                                        </button>
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
                 </section>
             )}
 
@@ -1169,49 +1436,127 @@ export default function PtMasAdminDashboard({
                     )}
                 </div>
 
-                <div className="rounded-[20px] border border-line bg-white p-5 lg:col-span-5">
-                    <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="flex flex-col rounded-[20px] border border-line bg-white p-5 lg:col-span-5">
+                    <div className="mb-3 space-y-2.5">
                         <div>
                             <h2 className="text-sm font-bold text-ink">Harga Kontrak vs Harga Beli</h2>
-                            <p className="text-xs text-muted">
-                                {`Perbandingan Harga Kontrak RS dengan harga beli terbaru hingga ${formatPeriodMonth(period)}.`}
-                            </p>
+                            <p className="mt-0.5 text-xs text-muted">{comparisonSubtitle}</p>
+                        </div>
+
+                        <div className="space-y-2 border-t border-line/70 pt-2.5">
+                            <div
+                                role="group"
+                                aria-label="Urutan Top 5 perbandingan harga"
+                                className="inline-flex rounded-full border border-line bg-[#F0F4F9] p-0.5 text-xs"
+                            >
+                                {COMPARISON_MODES.map((mode) => {
+                                    const active = comparisonMode === mode.id;
+                                    return (
+                                        <button
+                                            key={mode.id}
+                                            type="button"
+                                            aria-pressed={active}
+                                            onClick={() => setComparisonMode(mode.id)}
+                                            className={`min-h-8 rounded-full px-3 py-1 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                                active
+                                                    ? 'bg-[#1D4ED8] text-white shadow-sm'
+                                                    : 'text-muted hover:text-ink'
+                                            }`}
+                                        >
+                                            {mode.label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-[11px] font-semibold text-muted">Filter tanggal:</span>
+                                <div className="w-36">
+                                    <DateInput
+                                        aria-label="Tanggal mulai perbandingan harga"
+                                        placeholder="Dari hh/bb/tttt"
+                                        max={compDateTo || today}
+                                        value={compDateFrom}
+                                        onChange={setCompDateFrom}
+                                        className="h-8 py-1 text-xs"
+                                    />
+                                </div>
+                                <span className="text-xs text-muted">s.d.</span>
+                                <div className="w-36">
+                                    <DateInput
+                                        aria-label="Tanggal akhir perbandingan harga"
+                                        placeholder="Sampai hh/bb/tttt"
+                                        min={compDateFrom || undefined}
+                                        max={today}
+                                        value={compDateTo}
+                                        onChange={setCompDateTo}
+                                        className="h-8 py-1 text-xs"
+                                    />
+                                </div>
+                                {(compDateFrom || compDateTo) && (
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-8 rounded-full px-3 text-xs"
+                                        onClick={() => {
+                                            setCompDateFrom('');
+                                            setCompDateTo('');
+                                        }}
+                                    >
+                                        Reset
+                                    </Button>
+                                )}
+                            </div>
                         </div>
                     </div>
-                    {safePriceComparisonChart.labels.length === 0 ||
-                    (safePriceComparisonChart.buyPrices.every((p) => p === null) &&
-                        safePriceComparisonChart.sellPrices.every((p) => p === null)) ? (
-                        <div className="flex h-[310px] items-center justify-center rounded-lg border border-dashed border-line px-4 text-center text-xs text-muted">
-                            {`Belum ada data harga beli hingga ${formatPeriodMonth(period)}.`}
+
+                    {topFiveComparisonRows.length === 0 ||
+                    (topFiveComparisonRows.every((r) => r.buy === null) &&
+                        topFiveComparisonRows.every((r) => r.sell === null)) ? (
+                        <div className="flex h-[240px] items-center justify-center rounded-lg border border-dashed border-line px-4 text-center text-xs text-muted">
+                            {compDateFrom || compDateTo
+                                ? 'Tidak ada catatan harga beli pada rentang tanggal yang dipilih.'
+                                : `Belum ada data harga beli hingga ${formatPeriodMonth(period)}.`}
                         </div>
                     ) : (() => {
                         const maxPrice = Math.max(
                             1,
-                            ...safePriceComparisonChart.sellPrices.map((v) => v ?? 0),
-                            ...safePriceComparisonChart.buyPrices.map((v) => v ?? 0),
+                            ...topFiveComparisonRows.map((r) => r.sell ?? 0),
+                            ...topFiveComparisonRows.map((r) => r.buy ?? 0),
                         );
 
                         return (
-                            <div className="flex flex-col justify-between gap-4">
-                                <div className="space-y-3.5">
-                                    {safePriceComparisonChart.labels.slice(0, 6).map((label, idx) => {
-                                        const sell = safePriceComparisonChart.sellPrices[idx];
-                                        const buy = safePriceComparisonChart.buyPrices[idx];
-                                        const sourceLabel = safePriceComparisonChart.sources?.[idx] ?? 'Harga Beli';
-                                        const sellWidth = sell !== null && sell > 0 ? Math.max(4, Math.round((sell / maxPrice) * 100)) : 0;
-                                        const buyWidth = buy !== null && buy > 0 ? Math.max(4, Math.round((buy / maxPrice) * 100)) : 0;
-                                        const isBuyHigher = sell !== null && buy !== null && buy >= sell;
-                                        const sellText = sell === null ? 'Belum ada kontrak' : formatCompactRp(sell);
-                                        const buyText = buy === null ? 'Belum ada beli' : formatCompactRp(buy);
+                            <div className="flex flex-1 flex-col justify-between gap-4">
+                                <div className="space-y-3">
+                                    {topFiveComparisonRows.map((row) => {
+                                        const sellWidth = row.sell !== null && row.sell > 0 ? Math.max(4, Math.round((row.sell / maxPrice) * 100)) : 0;
+                                        const buyWidth = row.buy !== null && row.buy > 0 ? Math.max(4, Math.round((row.buy / maxPrice) * 100)) : 0;
+                                        const isBuyHigher = row.sell !== null && row.buy !== null && row.buy >= row.sell;
+                                        const sellText = row.sell === null ? 'Belum ada kontrak' : formatCompactRp(row.sell);
+                                        const buyText = row.buy === null ? 'Belum ada beli' : formatCompactRp(row.buy);
+                                        const metaHint =
+                                            comparisonMode === 'revenue' && row.revenue > 0
+                                                ? `Omzet ${formatCompactRp(row.revenue)}`
+                                                : comparisonMode === 'latest' && row.date
+                                                  ? formatCompactDate(row.date)
+                                                  : null;
 
                                         return (
                                             <div
-                                                key={label}
-                                                title={`${label} — Harga Kontrak: ${sell === null ? 'Belum tersedia' : formatRupiah(sell)} | ${sourceLabel}: ${buy === null ? 'Belum ada data' : formatRupiah(buy)}`}
+                                                key={row.key}
+                                                title={`${row.label} — Harga Kontrak: ${row.sell === null ? 'Belum tersedia' : formatRupiah(row.sell)} | ${row.sourceLabel}: ${row.buy === null ? 'Belum ada data' : formatRupiah(row.buy)}${row.date ? ` (${formatCompactDate(row.date)})` : ''}${row.revenue > 0 ? ` | Omzet: ${formatRupiah(row.revenue)}` : ''}`}
                                                 className="group space-y-1.5 rounded-lg p-1.5 transition-colors hover:bg-[#F5F7FA]"
                                             >
                                                 <div className="flex items-center justify-between gap-2 text-xs">
-                                                    <span className="truncate font-semibold text-ink">{label}</span>
+                                                    <span className="min-w-0 truncate font-semibold text-ink">
+                                                        {row.label}
+                                                        {metaHint && (
+                                                            <span className="ml-1.5 text-[10px] font-normal text-muted">
+                                                                {metaHint}
+                                                            </span>
+                                                        )}
+                                                    </span>
                                                     <span className="shrink-0 tabular-nums">
                                                         <span className="font-semibold text-[#1D4ED8]">{sellText}</span>
                                                         <span className="mx-1 text-muted">vs</span>
@@ -1219,7 +1564,7 @@ export default function PtMasAdminDashboard({
                                                     </span>
                                                 </div>
                                                 <div className="space-y-1.5">
-                                                    {sell !== null && (
+                                                    {row.sell !== null && (
                                                         <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
                                                             <div
                                                                 className="h-full rounded-full bg-[#1D4ED8] transition-all"
@@ -1227,7 +1572,7 @@ export default function PtMasAdminDashboard({
                                                             />
                                                         </div>
                                                     )}
-                                                    {buy !== null && (
+                                                    {row.buy !== null && (
                                                         <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
                                                             <div
                                                                 className={`h-full rounded-full transition-all ${isBuyHigher ? 'bg-[#DC2626]' : 'bg-[#EA580C]'}`}
@@ -1668,287 +2013,10 @@ export default function PtMasAdminDashboard({
                     </details>
                 </div>
             </div>
-                </section>
+
+            {showProfit && purchasePriceAnalytics && (
+                <PurchasePriceRiskPanel analytics={purchasePriceAnalytics} />
             )}
-
-            {showProfit && effectiveSection === 'operations' && (
-                <section
-                    id="dashboard-panel-operations"
-                    role="tabpanel"
-                    aria-labelledby="dashboard-tab-operations"
-                >
-            {purchasePriceAnalytics && <PurchasePriceRiskPanel analytics={purchasePriceAnalytics} />}
-
-            {/* Baris 5: Panel Aksi Admin/Pemilik (Disclosure agar tab tetap ringkas) */}
-            <div className="mb-6 grid gap-4 lg:grid-cols-2">
-                <details
-                    open={
-                        priceForm.hasErrors ||
-                        ['ingredient_id', 'new_buy_price', 'reason'].some((k) =>
-                            Boolean((errors as Record<string, string | undefined>)[k]),
-                        )
-                    }
-                    className="rounded-xl border border-line bg-white"
-                >
-                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-4 text-sm font-bold text-ink hover:bg-slate-50/70">
-                        <span className="flex items-center gap-2">
-                            <Icon name="lock" className="h-4 w-4 text-primary" />
-                            <span>Catat Harga Pasar (Opsional)</span>
-                        </span>
-                        <Badge variant="warning">Terkunci dari Gudang</Badge>
-                    </summary>
-                    <form
-                        aria-label="Catat Harga Pasar (Opsional)"
-                        method="post"
-                        action="/admin/market-prices"
-                        onSubmit={submitMarketPrice}
-                        className="space-y-3 border-t border-line p-5"
-                    >
-                        <p className="text-xs text-muted">
-                            Catatan pasar bersifat opsional dan tersimpan di riwayat audit. Grafik harga beli menggunakan nota terverifikasi.
-                        </p>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            <div>
-                                <label htmlFor="admin-ingredient_id" className="mb-1 block text-xs font-semibold text-ink">Komoditas / Bahan</label>
-                                <Combobox
-                                    id="admin-ingredient_id"
-                                    name="ingredient_id"
-                                    value={priceForm.data.ingredient_id}
-                                    options={volatileComboboxOptions}
-                                    onValueChange={(id) => {
-                                        const found = volatileOptions.find((v) => String(v.id) === id);
-                                        priceForm.setData((prev) => ({
-                                            ...prev,
-                                            ingredient_id: id,
-                                            new_buy_price: found ? String(found.standard_price) : prev.new_buy_price,
-                                        }));
-                                    }}
-                                    placeholder="Ketik nama bahan..."
-                                    emptyText="Bahan tidak ditemukan."
-                                    required
-                                    className="py-2 text-xs"
-                                />
-                            </div>
-                            <div>
-                                <label htmlFor="admin-new_buy_price" className="mb-1 block text-xs font-semibold text-ink">Harga Beli Pasar Baru (Rp)</label>
-                                <input
-                                    id="admin-new_buy_price"
-                                    name="new_buy_price"
-                                    type="number"
-                                    min="0"
-                                    step="1"
-                                    value={priceForm.data.new_buy_price}
-                                    onChange={(e) => priceForm.setData('new_buy_price', e.target.value)}
-                                    className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 font-mono text-xs"
-                                    required
-                                />
-                            </div>
-                        </div>
-                        <div>
-                            <label htmlFor="admin-reason" className="mb-1 block text-xs font-semibold text-ink">Alasan / Sumber Pasar</label>
-                            <input
-                                id="admin-reason"
-                                name="reason"
-                                type="text"
-                                value={priceForm.data.reason}
-                                onChange={(e) => priceForm.setData('reason', e.target.value)}
-                                placeholder="Contoh: Harga ayam Pasar Gadang naik pagi ini"
-                                className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 text-xs"
-                            />
-                        </div>
-                        <Button type="submit" disabled={priceForm.processing}>
-                            <Icon name="lock" className="h-3.5 w-3.5" />
-                            <span>Simpan Harga Beli &amp; Catat Audit</span>
-                        </Button>
-                    </form>
-                </details>
-
-                <details
-                    open={
-                        expenseForm.hasErrors ||
-                        ['expense_date', 'category', 'description', 'amount'].some((k) =>
-                            Boolean((errors as Record<string, string | undefined>)[k]),
-                        )
-                    }
-                    className="rounded-xl border border-line bg-white"
-                >
-                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-5 py-4 text-sm font-bold text-ink hover:bg-slate-50/70">
-                        <span className="flex items-center gap-2">
-                            <Icon name="plus" className="h-4 w-4 text-primary" />
-                            <span>Catat Biaya Operasional (Gaji, Pajak, dll)</span>
-                        </span>
-                        <span className="text-xs font-medium text-primary">Buka formulir</span>
-                    </summary>
-                    <form
-                        aria-label="Catat Biaya Operasional"
-                        method="post"
-                        action="/admin/expenses"
-                        onSubmit={submitExpense}
-                        className="space-y-3 border-t border-line p-5"
-                    >
-                        <p className="text-xs text-muted">
-                            Catat gaji karyawan, pajak, ongkir, armada, atau biaya rutin usaha. Nominal otomatis mengurangi Laba Bersih bulan berjalan.
-                        </p>
-                        <div className="grid gap-3 sm:grid-cols-2">
-                            <div>
-                                <label htmlFor="admin-expense_date" className="mb-1 block text-xs font-semibold text-ink">Tanggal</label>
-                                <DateInput
-                                    id="admin-expense_date"
-                                    name="expense_date"
-                                    value={expenseForm.data.expense_date}
-                                    onChange={(iso) => expenseForm.setData('expense_date', iso)}
-                                    className="px-3 py-2 text-xs"
-                                    required
-                                />
-                            </div>
-                            <div>
-                                <label htmlFor="admin-category" className="mb-1 block text-xs font-semibold text-ink">Kategori Biaya</label>
-                                <Combobox
-                                    id="admin-category"
-                                    name="category"
-                                    value={expenseForm.data.category}
-                                    options={EXPENSE_CATEGORY_OPTIONS}
-                                    onValueChange={(val) => expenseForm.setData('category', val)}
-                                    placeholder="Cari kategori biaya..."
-                                    emptyText="Kategori tidak ditemukan."
-                                    required
-                                    className="py-2 text-xs"
-                                />
-                            </div>
-                        </div>
-                        <div className="grid gap-3 sm:grid-cols-3">
-                            <div className="sm:col-span-2">
-                                <label htmlFor="admin-description" className="mb-1 block text-xs font-semibold text-ink">Keterangan</label>
-                                <input
-                                    id="admin-description"
-                                    name="description"
-                                    type="text"
-                                    value={expenseForm.data.description}
-                                    onChange={(e) => expenseForm.setData('description', e.target.value)}
-                                    placeholder="Mis. Gaji karyawan bulanan / PPh final / BBM kirim"
-                                    className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 text-xs"
-                                    required
-                                />
-                            </div>
-                            <div>
-                                <label htmlFor="admin-amount" className="mb-1 block text-xs font-semibold text-ink">Nominal (Rp)</label>
-                                <input
-                                    id="admin-amount"
-                                    name="amount"
-                                    type="number"
-                                    min="1"
-                                    step="1"
-                                    value={expenseForm.data.amount}
-                                    onChange={(e) => expenseForm.setData('amount', e.target.value)}
-                                    className="w-full rounded-lg border border-line focus-visible:ring-2 focus-visible:ring-primary px-3 py-2 font-mono text-xs"
-                                    required
-                                />
-                            </div>
-                        </div>
-                        <Button type="submit" disabled={expenseForm.processing}>
-                            <Icon name="plus" className="h-3.5 w-3.5" />
-                            <span>Simpan Biaya Operasional</span>
-                        </Button>
-                    </form>
-                </details>
-            </div>
-
-            {/* Baris 6: Tabel Riwayat Audit Perubahan Harga & Daftar Beban */}
-            <div className="grid gap-6 lg:grid-cols-12">
-                <div className="rounded-xl border border-line bg-white min-w-0 lg:col-span-7">
-                    <div className="border-b border-line px-5 py-3.5">
-                        <h2 id="audit-title" className="text-sm font-bold text-ink">Riwayat Audit Mutasi Harga Beli &amp; Kontrak</h2>
-                    </div>
-                    <div role="region" tabIndex={0} aria-labelledby="audit-title" className="max-h-96 overflow-x-auto">
-                        <table className="w-full min-w-[540px] text-left text-xs tabular-nums">
-                            <thead className="sticky top-0 z-10 border-b border-line bg-canvas font-semibold uppercase tracking-wider text-muted">
-                                <tr>
-                                    <th scope="col" className="px-4 py-2.5">Waktu</th>
-                                    <th scope="col" className="px-4 py-2.5">Barang</th>
-                                    <th scope="col" className="px-4 py-2.5 text-right">Lama -&gt; Baru</th>
-                                    <th scope="col" className="px-4 py-2.5">Pelaku &amp; Alasan</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-line">
-                                {recentPriceLogs.map((log) => (
-                                    <tr key={log.id}>
-                                        <td className="px-4 py-2.5 text-muted whitespace-nowrap">{formatCompactDateTime(log.recorded_at)}</td>
-                                        <td className="px-4 py-2.5 font-semibold text-ink">
-                                            {log.ingredient_name}{' '}
-                                            <span className="font-mono text-[10px] text-muted">({log.unit})</span>
-                                        </td>
-                                        <td className="px-4 py-2.5 text-right font-mono whitespace-nowrap">
-                                            {formatRupiah(log.old_price)} -&gt;{' '}
-                                            <span className={log.delta > 0 ? 'font-bold text-red-600' : 'font-bold text-emerald-700'}>
-                                                {formatRupiah(log.new_price)}
-                                            </span>
-                                        </td>
-                                        <td className="px-4 py-2.5">
-                                            <div className="font-medium text-ink">{log.changed_by}</div>
-                                            <div className="text-[11px] text-muted">{log.reason}</div>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-
-                <div className="rounded-xl border border-line bg-white min-w-0 lg:col-span-5">
-                    <div className="border-b border-line px-5 py-3.5">
-                        <h2 id="expense-detail-title" className="text-sm font-bold text-ink">Rincian Biaya Operasional Periode {formatPeriodMonth(period)}</h2>
-                    </div>
-                    <div role="region" tabIndex={0} aria-labelledby="expense-detail-title" className="max-h-96 overflow-x-auto">
-                        <table className="w-full min-w-[460px] text-left text-xs tabular-nums">
-                            <thead className="sticky top-0 z-10 border-b border-line bg-canvas font-semibold uppercase tracking-wider text-muted">
-                                <tr>
-                                    <th scope="col" className="px-4 py-2.5">Tgl &amp; Kategori</th>
-                                    <th scope="col" className="px-4 py-2.5">Keterangan</th>
-                                    <th scope="col" className="px-4 py-2.5 text-right">Nominal</th>
-                                    <th scope="col" className="px-3 py-2.5 text-right">Aksi</th>
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-line">
-                                {expenses.length === 0 ? (
-                                    <tr>
-                                        <td colSpan={4} className="px-4 py-8 text-center text-muted">
-                                            Belum ada biaya operasional tercatat pada periode ini.
-                                        </td>
-                                    </tr>
-                                ) : (
-                                    expenses.map((exp) => (
-                                        <tr key={exp.id}>
-                                            <td className="px-4 py-2.5">
-                                                <div className="font-mono text-[11px] text-muted">{formatCompactDate(exp.expense_date)}</div>
-                                                <Badge variant="neutral">{EXPENSE_LABELS[exp.category] ?? exp.category}</Badge>
-                                            </td>
-                                            <td className="px-4 py-2.5 text-ink">
-                                                {exp.description}
-                                                {exp.created_by_name && <p className="mt-1 text-muted">Dicatat oleh {exp.created_by_name}</p>}
-                                            </td>
-                                            <td className="px-4 py-2.5 text-right font-mono font-semibold text-amber-800 whitespace-nowrap">
-                                                {formatRupiah(exp.amount)}
-                                            </td>
-                                            <td className="px-3 py-2.5 text-right">
-                                                <button
-                                                    type="button"
-                                                    disabled={deletingExpenseId === exp.id}
-                                                    onClick={() => deleteExpense(exp.id)}
-                                                    aria-label={`Hapus biaya ${exp.description}`}
-                                                    className="inline-flex min-h-8 items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-danger-text hover:bg-danger-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
-                                                >
-                                                    <Icon name="trash" className="h-3.5 w-3.5" />
-                                                    <span>Hapus</span>
-                                                </button>
-                                            </td>
-                                        </tr>
-                                    ))
-                                )}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
                 </section>
             )}
         </ErpLayout>
