@@ -250,7 +250,7 @@ export default function Show({
     const canEdit = pending && auth.user?.role === 'super_admin';
     const canDecide = pending && auth.permissions['material-receipts.confirm'];
     const canViewPo = Boolean(auth.permissions['purchase-orders.view']);
-    const showPriceColumn = canViewPrices && canViewPo;
+    const showPriceColumn = canViewPrices && (canViewPo || !receipt.purchase_order_id);
     const resolvedBackUrl = backUrl || route('material-receipts.index');
     const backRouteName = resolvedBackUrl.includes('/shopping-list')
         ? 'shopping-list.index'

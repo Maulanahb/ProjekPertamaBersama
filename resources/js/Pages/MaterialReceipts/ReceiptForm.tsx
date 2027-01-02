@@ -9,6 +9,7 @@ import {
     FormField,
     parseDate,
     RequiredFieldsLegend,
+    RupiahInput,
     TextareaInput,
     TextInput,
 } from '@/Components/Forms/FormInputs';
@@ -107,6 +108,7 @@ function focusElementById(id: string) {
 export default function ReceiptForm(props: ReceiptFormProps) {
     const owner = usePage().props.auth.user?.role === 'super_admin';
     const vendorDialog = useRef<HTMLDialogElement>(null);
+    const confirmImmediatelyRef = useRef(false);
     const [savingVendor, setSavingVendor] = useState(false);
     const [vendorError, setVendorError] = useState('');
     const [vendors, setVendors] = useState(props.suppliers);
@@ -679,6 +681,9 @@ export default function ReceiptForm(props: ReceiptFormProps) {
         event.preventDefault();
         if (reading || processing || suggestion || !data.items.length) return;
 
+        const confirmNow = !receipt && confirmImmediatelyRef.current;
+        confirmImmediatelyRef.current = false;
+
         const nextErrors = validateClient();
         setClientErrors(nextErrors);
         if (Object.keys(nextErrors).length > 0) {
@@ -690,6 +695,7 @@ export default function ReceiptForm(props: ReceiptFormProps) {
             ...values,
             checked_difference: checkedDifference,
             separate_purchase: separatePurchase,
+            ...(confirmNow ? { confirm_immediately: true } : {}),
         }));
         const options = {
             onSuccess: () => {
@@ -1202,16 +1208,15 @@ export default function ReceiptForm(props: ReceiptFormProps) {
                                         )}
                                     </FormField>
                                     <FormField htmlFor={`${prefix}.unit_price`} label={`Harga beli (Rp/${item.unit})`} required>
-                                        <TextInput
+                                        <RupiahInput
                                             id={`${prefix}.unit_price`}
                                             required
-                                            type="number"
-                                            min="0"
-                                            step="0.01"
-                                            value={item.unit_price}
+                                            placeholder="0"
+                                            value={String(item.unit_price ?? '')}
                                             aria-invalid={Boolean(priceErr)}
                                             aria-describedby={priceErr ? `${prefix}.unit_price-error` : undefined}
-                                            onChange={(e) => updateItem(index, { unit_price: e.target.value })}
+                                            onValueChange={(nextRaw) => updateItem(index, { unit_price: nextRaw })}
+                                            className="text-right tabular-nums"
                                         />
                                         {priceErr && (
                                             <p id={`${prefix}.unit_price-error`} className="mt-1 text-small text-danger-text">
@@ -1485,18 +1490,17 @@ export default function ReceiptForm(props: ReceiptFormProps) {
                                             label={data.purchase_order_id ? 'Harga satuan PO (opsional)' : 'Harga beli aktual (Rp)'}
                                             required={!data.purchase_order_id}
                                         >
-                                            <TextInput
+                                            <RupiahInput
                                                 id={`${prefix}.unit_price`}
                                                 required={!data.purchase_order_id}
-                                                type="number"
-                                                step="0.01"
-                                                min="0"
-                                                value={item.unit_price}
+                                                placeholder="0"
+                                                value={String(item.unit_price ?? '')}
                                                 aria-invalid={Boolean(combinedErrors[`${prefix}.unit_price`])}
                                                 aria-describedby={priceDescribedBy}
-                                                onChange={(event) =>
-                                                    updateItem(index, { unit_price: event.target.value })
+                                                onValueChange={(nextRaw) =>
+                                                    updateItem(index, { unit_price: nextRaw })
                                                 }
+                                                className="text-right tabular-nums"
                                             />
                                             {data.purchase_order_id && item.unit_price === '' && (
                                                 <p id={`${prefix}.unit_price-hint`} className="mt-1 text-xs text-muted">
@@ -1563,9 +1567,31 @@ export default function ReceiptForm(props: ReceiptFormProps) {
                                 Batal
                             </Button>
                         )}
-                        <Button type="submit" disabled={!!suggestion || !data.items.length} loading={processing || reading}>
-                            {receipt ? 'Simpan Perubahan Draf' : simple ? 'Simpan dan kirim ke Gudang' : '3. Kirim ke Gudang'}
+                        <Button
+                            type="submit"
+                            variant={receipt ? 'primary' : 'outline'}
+                            disabled={!!suggestion || !data.items.length}
+                            loading={processing || reading}
+                            onClick={() => {
+                                confirmImmediatelyRef.current = false;
+                            }}
+                        >
+                            {receipt ? 'Simpan Perubahan Draf' : 'Simpan sebagai Draf'}
                         </Button>
+                        {!receipt && (
+                            <Button
+                                type="submit"
+                                variant="primary"
+                                disabled={!!suggestion || !data.items.length}
+                                loading={processing || reading}
+                                onClick={() => {
+                                    confirmImmediatelyRef.current = true;
+                                }}
+                            >
+                                <Icon name="check" className="h-4 w-4" />
+                                <span>Simpan &amp; Konfirmasi (Masuk Stok)</span>
+                            </Button>
+                        )}
                     </div>
                 </Card>
             </form>

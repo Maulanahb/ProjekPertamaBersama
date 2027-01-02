@@ -550,6 +550,31 @@ export default function BelanjaPackingWorkspace({
     const someEligibleChecked =
         checkedEligibleCount > 0 && checkedEligibleCount < eligibleStockLines.length;
 
+    const poStockShortages = useMemo(() => {
+        const grouped = new Map<
+            string,
+            { name: string; unit: string; neededMilli: number; availableMilli: number }
+        >();
+        for (const line of order.lines) {
+            const key = line.sku ? `sku:${line.sku}` : `line:${line.id}`;
+            const current = grouped.get(key) ?? {
+                name: line.name,
+                unit: line.unit,
+                neededMilli: 0,
+                availableMilli: line.sku ? toMilli(orderPoolBySku.get(line.sku) ?? 0) : 0,
+            };
+            current.neededMilli += toMilli(line.quantity);
+            grouped.set(key, current);
+        }
+        return Array.from(grouped.values())
+            .filter((entry) => entry.neededMilli > entry.availableMilli + 1)
+            .map((entry) => ({
+                name: entry.name,
+                unit: entry.unit,
+                shortfall: fromMilli(entry.neededMilli - entry.availableMilli),
+            }));
+    }, [order.lines, orderPoolBySku]);
+
     useEffect(() => {
         if (masterCheckboxRef.current) {
             masterCheckboxRef.current.indeterminate = someEligibleChecked;
@@ -1605,6 +1630,27 @@ export default function BelanjaPackingWorkspace({
                 <p role="alert" className="mt-3 rounded-lg border border-danger-border bg-danger-bg px-3.5 py-2.5 text-xs font-semibold text-danger-text">
                     {errorMessage}
                 </p>
+            )}
+
+            {poStockShortages.length > 0 && (
+                <div
+                    role="status"
+                    className="mt-3 flex items-start gap-2.5 rounded-xl border border-warning-border bg-warning-bg px-3.5 py-2.5 text-xs text-warning-text"
+                >
+                    <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0" />
+                    <div className="min-w-0">
+                        <p className="font-semibold text-ink">
+                            {`${poStockShortages.length} bahan stok kurang untuk PO ini — perlu dibeli sebelum kirim`}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-ink/80 tabular-nums">
+                            {poStockShortages
+                                .slice(0, 5)
+                                .map((s) => `${s.name} (kurang ${formatDecimal(s.shortfall, 3)} ${s.unit})`)
+                                .join(' · ')}
+                            {poStockShortages.length > 5 ? ` · +${poStockShortages.length - 5} bahan lainnya` : ''}
+                        </p>
+                    </div>
+                </div>
             )}
 
             {/* Satu Tabel Terpadu Belanja & Packing */}

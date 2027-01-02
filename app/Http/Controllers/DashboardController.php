@@ -13,6 +13,8 @@ use App\Services\PtMas\BiFinanceService;
 use App\Services\PtMas\DailySnapshotService;
 use App\Services\PtMas\MarginAnalyticsService;
 use App\Services\PtMas\OrderFunnelService;
+use App\Services\PtMas\UnitNormalizer;
+use App\Services\UnitConverter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -375,6 +377,8 @@ class DashboardController extends Controller
 
         $lowStockCount = Ingredient::query()->active()->lowStock()->count();
 
+        $poShortfalls = $this->computePoShortfalls($selectedCustomerId, $todayDate);
+
         $deliveredMonthOrders = SupplyOrder::query()
             ->where('status', 'delivered')
             ->realizedInPeriod($monthStart, $monthEnd)
@@ -462,11 +466,107 @@ class DashboardController extends Controller
                 pendingReceipts: $pendingReceipts,
                 today: $todayDate,
                 selectedCustomerId: $selectedCustomerId,
+                poShortfalls: $poShortfalls,
             ),
+            'poShortfalls' => $poShortfalls,
             'deliveryQuality' => $deliveryQuality,
             'fulfillmentQueue' => $fulfillmentQueue,
             'pendingReceipts' => $pendingReceipts,
             'lowStockItems' => $lowStockItems,
         ]);
+    }
+
+    /**
+     * Hitung agregat kekurangan stok bahan baku terhadap PO aktif yang jatuh tempo hari ini atau terlambat.
+     *
+     * @return list<array{
+     *     id: int,
+     *     name: string,
+     *     unit: string,
+     *     available: float,
+     *     needed: float,
+     *     shortfall: float,
+     *     order_count: int,
+     *     order_url: string
+     * }>
+     */
+    private function computePoShortfalls(?int $selectedCustomerId, string $todayDate): array
+    {
+        $converter = app(UnitConverter::class);
+        $activeDueOrders = SupplyOrder::query()
+            ->with(['items.ingredient:id,name,unit,current_stock,is_active'])
+            ->whereIn('status', ['confirmed', 'preparing'])
+            ->whereDate('delivery_date', '<=', $todayDate)
+            ->when($selectedCustomerId !== null, fn ($q) => $q->where('customer_id', $selectedCustomerId))
+            ->orderBy('delivery_date')
+            ->orderBy('id')
+            ->get(['id', 'customer_id', 'delivery_date']);
+
+        /** @var array<int, array{id: int, name: string, unit: string, available: float, needed: float, order_ids: array<int, bool>, first_customer_id: ?int, first_order_id: int}> $byIngredient */
+        $byIngredient = [];
+
+        foreach ($activeDueOrders as $order) {
+            foreach ($order->items as $item) {
+                $ingredient = $item->ingredient;
+                if (! $ingredient instanceof Ingredient || ! $ingredient->is_active) {
+                    continue;
+                }
+
+                $qty = (float) $item->quantity;
+                if ($qty <= 0.0001) {
+                    continue;
+                }
+
+                $converted = $converter->convert($qty, (string) $item->unit, (string) $ingredient->unit);
+                if ($converted === null) {
+                    if (UnitNormalizer::normalize((string) $item->unit) !== UnitNormalizer::normalize((string) $ingredient->unit)) {
+                        continue;
+                    }
+                    $converted = $qty;
+                }
+
+                $ingId = (int) $ingredient->id;
+                if (! isset($byIngredient[$ingId])) {
+                    $byIngredient[$ingId] = [
+                        'id' => $ingId,
+                        'name' => (string) $ingredient->name,
+                        'unit' => (string) $ingredient->unit,
+                        'available' => max(0.0, round((float) $ingredient->current_stock, 3)),
+                        'needed' => 0.0,
+                        'order_ids' => [],
+                        'first_customer_id' => $order->customer_id,
+                        'first_order_id' => (int) $order->id,
+                    ];
+                }
+
+                $byIngredient[$ingId]['needed'] = round($byIngredient[$ingId]['needed'] + $converted, 3);
+                $byIngredient[$ingId]['order_ids'][(int) $order->id] = true;
+            }
+        }
+
+        $shortfalls = [];
+        foreach ($byIngredient as $entry) {
+            $shortfall = round($entry['needed'] - $entry['available'], 3);
+            if ($shortfall <= 0.001) {
+                continue;
+            }
+            $shortfalls[] = [
+                'id' => $entry['id'],
+                'name' => $entry['name'],
+                'unit' => $entry['unit'],
+                'available' => $entry['available'],
+                'needed' => $entry['needed'],
+                'shortfall' => $shortfall,
+                'order_count' => count($entry['order_ids']),
+                'order_url' => route('shopping-list.index', array_filter([
+                    'customer_id' => $entry['first_customer_id'],
+                    'order_id' => $entry['first_order_id'],
+                ])),
+            ];
+        }
+
+        usort($shortfalls, static fn (array $a, array $b): int => [$b['shortfall'], strtolower($a['name'])] <=> [$a['shortfall'], strtolower($b['name'])]);
+
+        return array_slice($shortfalls, 0, 15);
     }
 }

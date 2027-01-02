@@ -232,6 +232,7 @@ class ActionQueueService
      * @param  array<int, array<string, mixed>>  $fulfillmentQueue
      * @param  array<int, array<string, mixed>>  $lowStockItems
      * @param  array<int, array<string, mixed>>  $pendingReceipts
+     * @param  array<int, array<string, mixed>>  $poShortfalls
      * @return list<array{
      *     id: string,
      *     severity: 'critical'|'warning'|'info',
@@ -250,10 +251,37 @@ class ActionQueueService
         array $pendingReceipts,
         string $today,
         ?int $selectedCustomerId,
+        array $poShortfalls = [],
     ): array {
         $tz = (string) config('app.timezone', 'Asia/Jakarta');
         $todayCarbon = Carbon::createFromFormat('!Y-m-d', $today, $tz)->startOfDay();
         $items = [];
+
+        foreach ($poShortfalls as $shortfallItem) {
+            $itemId = (int) ($shortfallItem['id'] ?? 0);
+            $name = (string) ($shortfallItem['name'] ?? '-');
+            $unit = (string) ($shortfallItem['unit'] ?? '');
+            $available = (float) ($shortfallItem['available'] ?? 0);
+            $needed = (float) ($shortfallItem['needed'] ?? 0);
+            $shortfall = (float) ($shortfallItem['shortfall'] ?? 0);
+            $orderCount = (int) ($shortfallItem['order_count'] ?? 1);
+            $href = (string) ($shortfallItem['order_url'] ?? route('shopping-list.index'));
+
+            $items[] = [
+                '_group' => 0,
+                '_urgency' => -$shortfall,
+                '_sort_key' => $itemId,
+                'id' => "gudang-po-shortfall-{$itemId}",
+                'severity' => 'critical',
+                'title' => "Stok kurang untuk PO: {$name}",
+                'detail' => 'Kurang '.$this->formatQty($shortfall)." {$unit} (tersedia ".$this->formatQty($available)." {$unit} dari butuh ".$this->formatQty($needed)." {$unit})",
+                'age_label' => "{$orderCount} PO aktif",
+                'owner_label' => 'Gudang',
+                'action_label' => 'Belanja & Packing',
+                'href' => $href,
+                'route_name' => 'shopping-list.index',
+            ];
+        }
 
         foreach ($fulfillmentQueue as $row) {
             $deliveryDate = isset($row['delivery_date']) && is_string($row['delivery_date'])
@@ -275,7 +303,7 @@ class ActionQueueService
             if ($deliveryDate < $today) {
                 $daysLate = $this->daysBetween($deliveryDate, $todayCarbon, $tz);
                 $items[] = [
-                    '_group' => 0,
+                    '_group' => 1,
                     '_urgency' => -$daysLate,
                     '_sort_key' => $orderId,
                     'id' => "gudang-overdue-{$orderId}",
@@ -290,7 +318,7 @@ class ActionQueueService
                 ];
             } elseif ($deliveryDate === $today) {
                 $items[] = [
-                    '_group' => 3,
+                    '_group' => 4,
                     '_urgency' => 0,
                     '_sort_key' => $orderId,
                     'id' => "gudang-today-{$orderId}",
@@ -333,7 +361,7 @@ class ActionQueueService
             $ratio = $minimumStock > 0 ? $currentStock / $minimumStock : 0.0;
 
             $items[] = [
-                '_group' => 1,
+                '_group' => 2,
                 '_urgency' => ($isOutOfStock ? -1000.0 : 0.0) + $ratio,
                 '_sort_key' => $itemId,
                 'id' => "gudang-stock-{$itemId}",
@@ -361,7 +389,7 @@ class ActionQueueService
             $supplierName = (string) ($receipt['supplier_name'] ?? 'Pembelian Pasar Langsung');
 
             $items[] = [
-                '_group' => 2,
+                '_group' => 3,
                 '_urgency' => 0,
                 '_sort_key' => -$receiptId,
                 'id' => "gudang-receipt-{$receiptId}",

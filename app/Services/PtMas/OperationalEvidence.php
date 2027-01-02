@@ -2,6 +2,8 @@
 
 namespace App\Services\PtMas;
 
+use App\Models\MaterialReceipt;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -27,11 +29,23 @@ class OperationalEvidence
         }
     }
 
-    public function download(int $id): StreamedResponse
+    public function download(Request $request, int $id): StreamedResponse
     {
-        $path = DB::table('operational_evidence')->where('id', $id)->value('path');
-        abort_unless($path && Storage::disk('local')->exists($path), 404);
+        $record = DB::table('operational_evidence')->where('id', $id)->first();
+        abort_unless($record && $record->path, 404);
 
-        return Storage::disk('local')->download($path, basename($path), ['X-Content-Type-Options' => 'nosniff']);
+        $user = $request->user();
+        if (! $user?->isSuperAdmin()) {
+            abort_unless($user?->isGudang() && $record->kind === 'receipt', 403);
+            $receipt = MaterialReceipt::query()->find($record->record_id, ['id', 'purchase_order_id']);
+            abort_unless(
+                $receipt instanceof MaterialReceipt && $receipt->purchase_order_id === null,
+                403,
+            );
+        }
+
+        abort_unless(Storage::disk('local')->exists($record->path), 404);
+
+        return Storage::disk('local')->download($record->path, basename($record->path), ['X-Content-Type-Options' => 'nosniff']);
     }
 }

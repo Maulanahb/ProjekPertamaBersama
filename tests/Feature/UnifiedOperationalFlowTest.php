@@ -550,6 +550,7 @@ class UnifiedOperationalFlowTest extends TestCase
     public function test_gudang_can_and_customer_cannot_interpret_purchase_receipts(): void
     {
         $admin = User::factory()->superAdmin()->create();
+        $operationalAdmin = User::factory()->admin()->create();
         $gudang = User::factory()->gudang()->create();
         $rs = Customer::factory()->create(['is_active' => true]);
         $customerUser = User::factory()->customer()->create(['customer_id' => $rs->id]);
@@ -558,9 +559,12 @@ class UnifiedOperationalFlowTest extends TestCase
             ->postJson(route('material-receipts.interpret'), ['raw_text' => 'Daging sapi 2 kg @Rp35.000/kg = Rp80.000'])
             ->assertOk()
             ->assertJsonPath('items.0.bought', 2)
-            ->assertJsonMissingPath('total')
-            ->assertJsonMissingPath('items.0.price')
-            ->assertJsonMissingPath('items.0.written');
+            ->assertJsonPath('items.0.price', 35000)
+            ->assertJsonPath('items.0.written', 80000);
+
+        $this->actingAs($operationalAdmin)
+            ->postJson(route('material-receipts.interpret'), ['raw_text' => 'Daging sapi 2 kg @Rp35.000/kg = Rp80.000'])
+            ->assertForbidden();
 
         $this->actingAs($admin)
             ->postJson(route('material-receipts.interpret'), ['raw_text' => 'Daging sapi 2 kg @Rp35.000/kg = Rp80.000'])

@@ -86,7 +86,7 @@ class ReceiptAllocationController extends Controller
 
         $file = $request->file('document');
         $rawText = trim((string) ($validated['raw_text'] ?? ''));
-        $canViewBuyPrice = $request->user()?->isSuperAdmin() ?? false;
+        $canViewBuyPrice = $request->user()?->canInputMarketPrice() ?? false;
         $key = config('services.gemini.api_key');
         $model = config('services.gemini.model');
         $error = ['message' => 'Nota belum terbaca. Periksa berkas atau isi manual.'];
