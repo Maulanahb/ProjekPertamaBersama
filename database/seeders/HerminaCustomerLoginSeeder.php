@@ -56,9 +56,10 @@ class HerminaCustomerLoginSeeder extends Seeder
 
         $configuredPassword = config('services.ptmas.dummy_customer_password');
         $hasConfiguredPassword = is_string($configuredPassword) && $configuredPassword !== '';
-        $resolvedPassword = $hasConfiguredPassword ? $configuredPassword : Str::password(20);
+        $hashedPasswords = [];
 
-        foreach (self::HOSPITALS as $hospital) {
+        foreach (self::HOSPITALS as $code => $hospital) {
+            $resolvedPassword = $hasConfiguredPassword ? $configuredPassword : Str::password(20);
             $validator = Validator::make([
                 'email' => $hospital['email'],
                 'password' => $resolvedPassword,
@@ -70,13 +71,14 @@ class HerminaCustomerLoginSeeder extends Seeder
             if ($validator->fails()) {
                 throw new RuntimeException(implode(' ', $validator->errors()->all()));
             }
+
+            $hashedPasswords[$code] = Hash::make($resolvedPassword);
         }
 
         $revocation = app(UserSessionRevocationService::class);
-        $hashedPassword = Hash::make($resolvedPassword);
 
         /** @var list<array{code: string, hospital: string, email: string, action: string}> $rows */
-        $rows = DB::transaction(function () use ($hashedPassword, $revocation): array {
+        $rows = DB::transaction(function () use ($hashedPasswords, $revocation): array {
             $summary = [];
 
             foreach (self::HOSPITALS as $code => $hospital) {
@@ -112,7 +114,7 @@ class HerminaCustomerLoginSeeder extends Seeder
                     $user->forceFill([
                         'name' => $customer->name,
                         'email' => $hospital['email'],
-                        'password' => $hashedPassword,
+                        'password' => $hashedPasswords[$code],
                         'role' => UserRole::Customer,
                         'customer_id' => $customer->id,
                         'status' => UserStatus::Aktif,
@@ -130,7 +132,7 @@ class HerminaCustomerLoginSeeder extends Seeder
                     }
 
                     $user->forceFill([
-                        'password' => $hashedPassword,
+                        'password' => $hashedPasswords[$code],
                         'role' => UserRole::Customer,
                         'customer_id' => $customer->id,
                         'status' => UserStatus::Aktif,
@@ -155,13 +157,13 @@ class HerminaCustomerLoginSeeder extends Seeder
         if ($this->command !== null) {
             $sourceLabel = $hasConfiguredPassword
                 ? 'dari PTMAS_DUMMY_CUSTOMER_PASSWORD'
-                : 'acak sekali tampil';
+                : 'acak untuk setiap akun. Atur PTMAS_DUMMY_CUSTOMER_PASSWORD untuk menentukan sandi';
 
             $this->command->info('Akun login Portal RS (4 RS Hermina) siap digunakan:');
             foreach ($rows as $row) {
                 $this->command->line(" - [{$row['code']}] {$row['hospital']} | {$row['email']} ({$row['action']})");
             }
-            $this->command->line("Password bersama ({$sourceLabel}): {$resolvedPassword}");
+            $this->command->line("Sandi {$sourceLabel}.");
             $this->command->line('Catatan: Ganti sandi kapan saja melalui Manajemen Akun (/admin/users) atau /profile.');
         }
     }

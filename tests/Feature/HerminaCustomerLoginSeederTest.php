@@ -8,7 +8,9 @@ use App\Models\Customer;
 use App\Models\User;
 use Database\Seeders\HerminaCustomerLoginSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Hash;
+use Mockery;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -26,7 +28,7 @@ class HerminaCustomerLoginSeederTest extends TestCase
             ->expectsOutputToContain('customer@hkpn.test')
             ->expectsOutputToContain('customer@hpsn.test')
             ->expectsOutputToContain('customer@hbbd.test')
-            ->expectsOutputToContain('(acak sekali tampil)')
+            ->expectsOutputToContain('acak untuk setiap akun')
             ->assertSuccessful();
 
         $expected = [
@@ -52,6 +54,55 @@ class HerminaCustomerLoginSeederTest extends TestCase
         $this->actingAs($htkpUser)->get(route('portal.dashboard'))->assertOk();
         $this->actingAs($htkpUser)->get(route('admin.dashboard'))->assertForbidden();
         $this->actingAs($htkpUser)->get(route('gudang.dashboard'))->assertForbidden();
+    }
+
+    public function test_configured_password_is_never_printed_in_testing_or_staging(): void
+    {
+        $password = 'HerminaPortal#2026';
+        config(['services.ptmas.dummy_customer_password' => $password]);
+        $originalEnv = $this->app['env'];
+
+        try {
+            foreach (['testing', 'staging'] as $environment) {
+                $this->app['env'] = $environment;
+                $this->assertSame(0, Artisan::call('db:seed', ['--class' => HerminaCustomerLoginSeeder::class]));
+                $output = Artisan::output();
+                $this->assertStringNotContainsString($password, $output);
+                $this->assertStringContainsString('PTMAS_DUMMY_CUSTOMER_PASSWORD', $output);
+            }
+        } finally {
+            $this->app['env'] = $originalEnv;
+        }
+    }
+
+    public function test_random_passwords_are_independent_and_never_printed(): void
+    {
+        config(['services.ptmas.dummy_customer_password' => null]);
+        $hasher = Hash::getFacadeRoot();
+        $passwords = [];
+        $spy = Mockery::mock($hasher);
+        $spy->shouldReceive('make')->andReturnUsing(static function (string $password) use (&$passwords, $hasher): string {
+            $passwords[] = $password;
+
+            return $hasher->make($password);
+        });
+        Hash::swap($spy);
+        try {
+            $this->assertSame(0, Artisan::call('db:seed', ['--class' => HerminaCustomerLoginSeeder::class]));
+            $output = Artisan::output();
+        } finally {
+            Hash::swap($hasher);
+        }
+
+        $users = User::query()->orderBy('id')->get();
+        $this->assertCount(4, $users);
+        $this->assertCount(4, array_unique($passwords));
+        $this->assertCount(4, $users->pluck('password')->unique());
+        foreach ($users as $index => $user) {
+            $this->assertTrue($user->isActive());
+            $this->assertTrue(Hash::check($passwords[$index], $user->password));
+            $this->assertStringNotContainsString($passwords[$index], $output);
+        }
     }
 
     public function test_it_applies_configured_password_idempotently_restores_records_and_revokes_old_tokens(): void

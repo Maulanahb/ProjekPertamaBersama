@@ -48,6 +48,25 @@ class PtMasDemoSupplementSeederTest extends TestCase
         }
     }
 
+    public function test_receipt_uses_restored_named_supplier_even_when_another_supplier_is_active(): void
+    {
+        User::factory()->superAdmin()->create();
+        $this->seed(HerminaPilotSeeder::class);
+        Supplier::factory()->create(['name' => 'Pemasok Lain', 'is_active' => true]);
+        $supplier = Supplier::factory()->create(['name' => 'Pasar Induk Gadang (Sayur & Buah)', 'is_active' => false]);
+        $supplier->delete();
+
+        $this->seed(PtMasDemoSupplementSeeder::class);
+
+        $supplier->refresh();
+        $this->assertFalse($supplier->trashed());
+        $this->assertTrue($supplier->is_active);
+        $this->assertDatabaseHas('material_receipts', [
+            'receipt_number' => PtMasDemoSupplementSeeder::RECEIPT_PREFIX.'002',
+            'supplier_id' => $supplier->id,
+        ]);
+    }
+
     public function test_staging_environment_runs_safely_after_hermina_pilot_seeder(): void
     {
         $tz = (string) config('app.timezone', 'Asia/Jakarta');
