@@ -1,6 +1,7 @@
 import { router, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useState } from 'react';
-import { FORM_INPUT_CLASS, TextInput } from '@/Components/Forms/FormInputs';
+import { TextInput } from '@/Components/Forms/FormInputs';
+import Combobox, { type ComboboxOption } from '@/Components/Ui/Combobox';
 import AppLink from '@/Components/Navigation/AppLink';
 import NotaInvoiceTabs from '@/Components/Navigation/NotaInvoiceTabs';
 import Pagination from '@/Components/Tables/Pagination';
@@ -46,6 +47,24 @@ export default function SupplyOrdersIndex({
     const activeTab = filters.tab ?? '';
     const activeStatus = filters.status ?? '';
     const activeCustomerId = filters.customer_id ?? '';
+    const statusOptions = useMemo<ComboboxOption[]>(
+        () =>
+            Object.entries(SUPPLY_ORDER_STATUS).map(([status, meta]) => ({
+                value: status,
+                label: meta.label,
+                keywords: `${status} ${meta.label}`,
+            })),
+        [],
+    );
+    const customerOptions = useMemo<ComboboxOption[]>(
+        () =>
+            customers.map((rs) => ({
+                value: String(rs.id),
+                label: rs.city ? `${rs.name} (${rs.city})` : rs.name,
+                keywords: `${rs.name} ${rs.city ?? ''}`,
+            })),
+        [customers],
+    );
 
     useEffect(() => {
         setSearch(filters.search ?? '');
@@ -424,43 +443,34 @@ export default function SupplyOrdersIndex({
                                 onChange={(event) => setSearch(event.target.value)}
                                 className="h-9 rounded-[20px] px-3.5 py-0 text-xs leading-normal sm:w-64 sm:min-w-[14rem]"
                             />
-                            <select
-                                aria-label="Filter Rumah Sakit"
-                                className={`${FORM_INPUT_CLASS} h-9 rounded-[20px] px-3.5 py-0 text-xs leading-normal`}
-                                value={activeCustomerId}
-                                onChange={(event) =>
-                                    applyFilters(activeStatus, search, activeTab, event.target.value)
-                                }
-                            >
-                                <option value="">Semua Rumah Sakit</option>
-                                {customers.map((rs) => (
-                                    <option key={rs.id} value={String(rs.id)}>
-                                        {rs.city ? `${rs.name} (${rs.city})` : rs.name}
-                                    </option>
-                                ))}
-                            </select>
-                            <select
-                                aria-label="Status pesanan"
-                                className={`${FORM_INPUT_CLASS} h-9 rounded-[20px] px-3.5 py-0 text-xs leading-normal`}
-                                value={activeStatus}
-                                onChange={(event) => {
-                                    const nextStatus = event.target.value;
-                                    applyFilters(nextStatus, search, nextStatus ? '' : activeTab);
-                                }}
-                            >
-                                <option value="">
-                                    {activeTab === 'timbang'
-                                        ? 'Antrean Timbang (aktif)'
-                                        : activeTab === 'nota'
-                                          ? 'Nota Hari Ini (aktif)'
-                                          : 'Semua status'}
-                                </option>
-                                {Object.entries(SUPPLY_ORDER_STATUS).map(([status, meta]) => (
-                                    <option key={status} value={status}>
-                                        {meta.label}
-                                    </option>
-                                ))}
-                            </select>
+                            <div className="w-full sm:w-52">
+                                <Combobox
+                                    aria-label="Filter Rumah Sakit"
+                                    value={activeCustomerId}
+                                    options={customerOptions}
+                                    clearable
+                                    onValueChange={(nextCustomerId) =>
+                                        applyFilters(activeStatus, search, activeTab, nextCustomerId)
+                                    }
+                                    placeholder="Cari rumah sakit..."
+                                    emptyText="Rumah sakit tidak ditemukan."
+                                    className="h-9 rounded-[20px] py-1 text-xs leading-tight"
+                                />
+                            </div>
+                            <div className="w-full sm:w-48">
+                                <Combobox
+                                    aria-label="Status pesanan"
+                                    value={activeStatus}
+                                    options={statusOptions}
+                                    clearable
+                                    onValueChange={(nextStatus) =>
+                                        applyFilters(nextStatus, search, nextStatus ? '' : activeTab)
+                                    }
+                                    placeholder="Cari status..."
+                                    emptyText="Status tidak ditemukan."
+                                    className="h-9 rounded-[20px] py-1 text-xs leading-tight"
+                                />
+                            </div>
                             <Button type="submit" variant="outline" size="sm" className="shrink-0 whitespace-nowrap">
                                 Cari
                             </Button>

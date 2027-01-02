@@ -261,6 +261,84 @@ export function formatPeriodMonth(value: string | null | undefined): string {
     return raw;
 }
 
+// Match UnitNormalizer aliases without converting quantities between distinct contract units.
+const contractUnits = new Map<string, string>();
+for (const group of [
+    'kg kilo kilogram', 'gram gr g', 'pack pak px pck', 'btl botol', 'pcs pc', 'ikat ikt',
+    'bks bungkus', 'liter ltr l', 'sisir', 'dus karton', 'box', 'slop', 'kaleng klg',
+    'buah bh bj', 'galon', 'sak', 'renteng rtg', 'roll rol', 'kotak ktk', 'butir btr',
+    'ons hg', 'mg miligram', 'ml mililiter cc', 'batang btg', 'siung', 'lembar lbr',
+    'sachet sct', 'porsi', 'pax', 'biji', 'ekor', 'potong ptg', 'papan', 'tray',
+]) {
+    const aliases = group.split(' ');
+    for (const alias of aliases) contractUnits.set(alias, aliases[0]);
+}
+
+export function normalizeContractUnit(unit: string): string {
+    const clean = unit.trim().toLowerCase().replace(/\s+/g, ' ');
+    return contractUnits.get(clean.replace(/ /g, '')) ?? clean;
+}
+
+export function isKnownContractUnit(unit: string): boolean {
+    return contractUnits.has(normalizeContractUnit(unit));
+}
+
+export interface RupiahInputOptions {
+    allowDecimal?: boolean;
+    allowNegative?: boolean;
+    maxDecimals?: number;
+}
+
+/**
+ * Format angka input Rupiah dengan pemisah ribuan titik otomatis (mis. 90000 -> 90.000, 90000,5 -> 90.000,5).
+ * Menerima input ketikan langsung, nilai kanonik backend ("90000.5"), maupun tempelan ("Rp 90.000").
+ */
+export function formatRupiahInput(
+    raw: string | number | null | undefined,
+    options: RupiahInputOptions = {},
+): string {
+    const { allowDecimal = false, allowNegative = false, maxDecimals = 2 } = options;
+    if (raw === null || raw === undefined) {
+        return '';
+    }
+    const text = String(raw).trim();
+    if (text === '') {
+        return '';
+    }
+
+    const negative = allowNegative && text.startsWith('-');
+    let stripped = text.replace(/rp\.?/gi, '').replace(/\s+/g, '');
+    if (negative) {
+        stripped = stripped.slice(1);
+    }
+
+    if (allowDecimal && !stripped.includes(',') && /^\d+\.\d{1,2}$/.test(stripped)) {
+        stripped = stripped.replace('.', ',');
+    }
+
+    let intPart = '';
+    let decPart = '';
+    let hasComma = false;
+
+    if (allowDecimal && stripped.includes(',')) {
+        const commaIdx = stripped.indexOf(',');
+        intPart = stripped.slice(0, commaIdx).replace(/\D/g, '');
+        decPart = stripped.slice(commaIdx + 1).replace(/\D/g, '').slice(0, maxDecimals);
+        hasComma = true;
+    } else {
+        intPart = stripped.replace(/\D/g, '');
+    }
+
+    if (intPart === '' && !hasComma) {
+        return negative ? '-' : '';
+    }
+
+    const normalizedInt = intPart === '' ? '0' : intPart.replace(/^0+(?=\d)/, '');
+    const groupedInt = normalizedInt.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const prefix = negative ? '-' : '';
+
+    return hasComma ? `${prefix}${groupedInt},${decPart}` : `${prefix}${groupedInt}`;
+}
 export function daysOverdue(
     dateStr: string | null | undefined,
     todayStr?: string,

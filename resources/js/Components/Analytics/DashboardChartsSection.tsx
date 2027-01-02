@@ -2,7 +2,10 @@ import type { ChartConfiguration } from 'chart.js';
 import { useMemo, useState } from 'react';
 import ChartCanvas from '@/Components/Charts/ChartCanvas';
 import FulfillmentRatioChart from '@/Components/Charts/FulfillmentRatioChart';
+import { DateInput } from '@/Components/Forms/FormInputs';
+import AppLink from '@/Components/Navigation/AppLink';
 import Badge, { type BadgeVariant } from '@/Components/Ui/Badge';
+import Combobox, { type ComboboxOption } from '@/Components/Ui/Combobox';
 import { formatCompactDate, formatDecimal, formatPercent, formatPeriodMonth, formatRupiah } from '@/lib/units';
 import type { OwnerFinancialReport } from '@/types/ptmas';
 import {
@@ -15,10 +18,24 @@ import {
     type TopItemRow,
 } from '@/Components/Dashboard/types';
 
+type ComparisonMode = 'critical' | 'revenue' | 'latest';
+
+const COMPARISON_MODES: ReadonlyArray<{ id: ComparisonMode; label: string; subtitle: string }> = [
+    { id: 'critical', label: 'Kritis', subtitle: 'paling kritis' },
+    { id: 'revenue', label: 'Omzet', subtitle: 'omzet tertinggi' },
+    { id: 'latest', label: 'Terbaru', subtitle: 'harga beli terbaru' },
+];
+
+const REVISION_STATUS_META: Record<string, { label: string; variant: BadgeVariant }> = {
+    approved: { label: 'Disetujui', variant: 'success' },
+    pending: { label: 'Menunggu', variant: 'warning' },
+    rejected: { label: 'Ditolak', variant: 'danger' },
+};
+
 const ALERT_META: Record<MarginAlertCode, { label: string; variant: BadgeVariant }> = {
     ambiguous_price: { label: 'Urutan harga beli belum pasti', variant: 'warning' },
     missing_sell_price: { label: 'Harga belum tersedia', variant: 'info' },
-    zero_sell_price: { label: 'Harga jual nol', variant: 'warning' },
+    zero_sell_price: { label: 'Harga kontrak nol', variant: 'warning' },
     missing_buy_data: { label: 'Belum ada data', variant: 'neutral' },
     unit_mismatch: { label: 'Satuan tidak sebanding', variant: 'warning' },
     loss: { label: 'Merugi', variant: 'danger' },
@@ -48,6 +65,7 @@ interface DashboardChartsSectionProps {
         qty: TopItemRow[];
     } | null;
     fulfillmentAnalytics: FulfillmentAnalytics | null | undefined;
+    onOpenRiskTab?: () => void;
 }
 
 export default function DashboardChartsSection({
@@ -58,13 +76,18 @@ export default function DashboardChartsSection({
     topItems,
     topItemsByMetric,
     fulfillmentAnalytics,
+    onOpenRiskTab,
 }: DashboardChartsSectionProps) {
     const periodLabel = formatPeriodMonth(period);
     const [selectedCommodityId, setSelectedCommodityId] = useState<number>(
         marketTrendAnalytics[0]?.ingredient_id ?? 0,
     );
+    const [trendDateFrom, setTrendDateFrom] = useState('');
+    const [trendDateTo, setTrendDateTo] = useState('');
+    const [comparisonMode, setComparisonMode] = useState<ComparisonMode>('critical');
+    const [compDateFrom, setCompDateFrom] = useState('');
+    const [compDateTo, setCompDateTo] = useState('');
     const [topItemMetric, setTopItemMetric] = useState<TopItemMetric>('revenue');
-    const [showAllPrices, setShowAllPrices] = useState(false);
     const [showAllTopItems, setShowAllTopItems] = useState(false);
     const [pinnedPriceIdx, setPinnedPriceIdx] = useState<number | null>(null);
     const [hoveredPriceIdx, setHoveredPriceIdx] = useState<number | null>(null);
@@ -72,18 +95,62 @@ export default function DashboardChartsSection({
     const [hoveredTopItemKey, setHoveredTopItemKey] = useState<string | null>(null);
     const [discrepancyFilter, setDiscrepancyFilter] = useState<'all' | 'short_return' | 'over_weight'>('all');
 
+    const commodityOptions = useMemo<ComboboxOption[]>(
+        () =>
+            marketTrendAnalytics.map((item) => ({
+                value: String(item.ingredient_id),
+                label: `${item.name} (${item.unit})`,
+                keywords: `${item.name} ${item.unit}`,
+            })),
+        [marketTrendAnalytics],
+    );
+
     const activeTrend = useMemo(
         () =>
-            marketTrendAnalytics.find((item) => item.ingredient_id === selectedCommodityId) ??
-            marketTrendAnalytics[0] ??
-            null,
+            selectedCommodityId > 0
+                ? (marketTrendAnalytics.find((item) => item.ingredient_id === selectedCommodityId) ??
+                  marketTrendAnalytics[0] ??
+                  null)
+                : null,
         [marketTrendAnalytics, selectedCommodityId],
     );
     const alertMeta = activeTrend ? ALERT_META[activeTrend.margin_alert] : null;
 
+    const filteredTrendPoints = useMemo(() => {
+        if (!activeTrend) {
+            return [];
+        }
+        const sourcePoints =
+            Array.isArray(activeTrend.history_points) && activeTrend.history_points.length > 0
+                ? activeTrend.history_points
+                : Array.isArray(activeTrend.points)
+                  ? activeTrend.points
+                  : [];
+
+        return sourcePoints.filter((pt) => {
+            if (!pt.date) {
+                return true;
+            }
+            if (trendDateFrom && pt.date < trendDateFrom) {
+                return false;
+            }
+            if (trendDateTo && pt.date > trendDateTo) {
+                return false;
+            }
+            return true;
+        });
+    }, [activeTrend, trendDateFrom, trendDateTo]);
+
     const trendLineConfig = useMemo<ChartConfiguration<'line'>>(() => {
-        const points = Array.isArray(activeTrend?.points) ? activeTrend.points : [];
-        const isRisingDanger = (activeTrend?.buy_change_pct ?? 0) > 0;
+        const points = filteredTrendPoints;
+        const firstBuy = points[0]?.buy_price ?? null;
+        const lastBuy = points[points.length - 1]?.buy_price ?? null;
+        const isRisingDanger =
+            firstBuy !== null && lastBuy !== null
+                ? lastBuy > firstBuy
+                : (activeTrend?.buy_change_pct ?? 0) > 0;
+        const buyColor = isRisingDanger ? '#DC2626' : '#EA580C';
+        const buyFill = isRisingDanger ? 'rgba(220, 38, 38, 0.12)' : 'rgba(234, 88, 12, 0.12)';
 
         return {
             type: 'line',
@@ -91,30 +158,31 @@ export default function DashboardChartsSection({
                 labels: points.map((p) => p.label),
                 datasets: [
                     {
-                        label: 'Harga Kontrak RS (Terkunci)',
+                        label: 'Harga Kontrak RS',
                         data: points.map((p) => p.contract_price),
-                        borderColor: '#B91C1C',
-                        backgroundColor: 'rgba(185, 28, 28, 0.05)',
-                        borderWidth: 2,
-                        borderDash: [4, 4],
-                        pointRadius: 3.5,
-                        pointBackgroundColor: '#B91C1C',
+                        borderColor: '#1D4ED8',
+                        backgroundColor: 'rgba(29, 78, 216, 0.08)',
+                        borderWidth: 2.5,
+                        borderDash: [6, 4],
+                        pointRadius: 4,
+                        pointHoverRadius: 6,
+                        pointBackgroundColor: '#1D4ED8',
+                        pointBorderColor: '#FFFFFF',
+                        pointBorderWidth: 1.5,
                         tension: 0,
                         fill: false,
                     },
                     {
-                        label: 'Harga Beli Nota Penerimaan',
+                        label: 'Harga Beli Aktual',
                         data: points.map((p) => p.buy_price),
-                        borderColor: isRisingDanger ? '#93000B' : '#15803D',
-                        backgroundColor: isRisingDanger
-                            ? 'rgba(147, 0, 11, 0.06)'
-                            : 'rgba(21, 128, 61, 0.06)',
-                        borderWidth: 2,
-                        pointRadius: 4,
-                        pointHoverRadius: 6,
-                        pointBackgroundColor: '#FFFFFF',
-                        pointBorderColor: isRisingDanger ? '#93000B' : '#15803D',
-                        pointBorderWidth: 2,
+                        borderColor: buyColor,
+                        backgroundColor: buyFill,
+                        borderWidth: 2.5,
+                        pointRadius: 4.5,
+                        pointHoverRadius: 6.5,
+                        pointBackgroundColor: buyColor,
+                        pointBorderColor: '#FFFFFF',
+                        pointBorderWidth: 1.5,
                         tension: 0.25,
                         fill: true,
                     },
@@ -136,10 +204,12 @@ export default function DashboardChartsSection({
                         align: 'start',
                         labels: {
                             usePointStyle: true,
-                            pointStyle: 'line',
-                            boxWidth: 22,
+                            pointStyle: 'circle',
+                            boxWidth: 10,
+                            boxHeight: 10,
                             padding: 16,
-                            color: '#5B666E',
+                            color: '#0F172A',
+                            font: { weight: 'bold', size: 11 },
                         },
                     },
                     tooltip: {
@@ -175,24 +245,24 @@ export default function DashboardChartsSection({
                     x: {
                         title: {
                             display: true,
-                            text: 'Tanggal Nota Belanja',
-                            color: '#5B666E',
-                            font: { size: 12, weight: 600 },
+                            text: 'Tanggal Pencatatan Harga',
+                            color: '#475569',
+                            font: { size: 11, weight: 'bold' },
                         },
-                        ticks: { color: '#5B666E', maxRotation: 0, autoSkip: true, font: { size: 12 } },
+                        ticks: { color: '#334155', maxRotation: 0, autoSkip: true, font: { size: 11 } },
                         grid: { color: 'rgba(230, 232, 235, 0.9)' },
                     },
                     y: {
                         beginAtZero: false,
                         title: {
                             display: true,
-                            text: 'Harga (Rp)',
-                            color: '#5B666E',
-                            font: { size: 12, weight: 600 },
+                            text: activeTrend ? `Harga per ${activeTrend.unit} (Rp)` : 'Harga per Satuan (Rp)',
+                            color: '#475569',
+                            font: { size: 11, weight: 'bold' },
                         },
                         ticks: {
-                            color: '#5B666E',
-                            font: { size: 12 },
+                            color: '#334155',
+                            font: { size: 11 },
                             callback: (val) => formatCompactRp(Number(val)),
                         },
                         grid: { color: 'rgba(230, 232, 235, 0.9)' },
@@ -200,7 +270,7 @@ export default function DashboardChartsSection({
                 },
             },
         };
-    }, [activeTrend]);
+    }, [activeTrend, filteredTrendPoints]);
 
     const allTopItems = useMemo(() => {
         if (!ownerReport && topItemsByMetric) {
@@ -231,20 +301,137 @@ export default function DashboardChartsSection({
         return rows.sort((a, b) => b[key] - a[key]);
     }, [ownerReport, topItems, topItemsByMetric, topItemMetric]);
 
-    const totalPriceCount = priceComparisonChart.labels.length;
-    const visiblePriceLabels = showAllPrices
-        ? priceComparisonChart.labels
-        : priceComparisonChart.labels.slice(0, 6);
+    const topFiveComparisonRows = useMemo(() => {
+        const hasDateFilter = Boolean(compDateFrom || compDateTo);
+        if (marketTrendAnalytics.length > 0) {
+            const rows: Array<{
+                key: string;
+                label: string;
+                sell: number | null;
+                buy: number | null;
+                spreadPct: number | null;
+                revenue: number;
+                date: string | null;
+            }> = [];
+
+            for (const series of marketTrendAnalytics) {
+                const label = `${series.name} (${series.unit})`;
+                const sourcePoints =
+                    Array.isArray(series.history_points) && series.history_points.length > 0
+                        ? series.history_points
+                        : series.points;
+
+                let sell = series.contract_price;
+                let buy = series.current_buy_price;
+                let date = series.latest_price_date ?? null;
+                let spreadPct = series.spread_pct;
+
+                if (hasDateFilter) {
+                    const rangedPoints = sourcePoints.filter((pt) => {
+                        if (!pt.date) return false;
+                        if (compDateFrom && pt.date < compDateFrom) return false;
+                        if (compDateTo && pt.date > compDateTo) return false;
+                        return true;
+                    });
+                    if (rangedPoints.length === 0) continue;
+                    const latestPoint = rangedPoints[rangedPoints.length - 1];
+                    buy = latestPoint.buy_price;
+                    sell = latestPoint.contract_price ?? series.contract_price;
+                    date = latestPoint.date ?? null;
+                    spreadPct =
+                        sell !== null && sell > 0 && buy !== null
+                            ? Math.round(((sell - buy) / sell) * 10000) / 100
+                            : null;
+                }
+
+                rows.push({
+                    key: String(series.ingredient_id),
+                    label,
+                    sell,
+                    buy,
+                    spreadPct,
+                    revenue: series.revenue ?? 0,
+                    date,
+                });
+            }
+
+            rows.sort((a, b) => {
+                if (comparisonMode === 'revenue') {
+                    if (b.revenue !== a.revenue) return b.revenue - a.revenue;
+                    const aSpread = a.spreadPct ?? Number.POSITIVE_INFINITY;
+                    const bSpread = b.spreadPct ?? Number.POSITIVE_INFINITY;
+                    if (aSpread !== bSpread) return aSpread - bSpread;
+                    return a.label.localeCompare(b.label, 'id-ID');
+                }
+                if (comparisonMode === 'latest') {
+                    const aDate = a.date ?? '';
+                    const bDate = b.date ?? '';
+                    if (aDate !== bDate) return bDate.localeCompare(aDate);
+                    const aSpread = a.spreadPct ?? Number.POSITIVE_INFINITY;
+                    const bSpread = b.spreadPct ?? Number.POSITIVE_INFINITY;
+                    if (aSpread !== bSpread) return aSpread - bSpread;
+                    return a.label.localeCompare(b.label, 'id-ID');
+                }
+                const aHasSpread = a.spreadPct !== null ? 0 : 1;
+                const bHasSpread = b.spreadPct !== null ? 0 : 1;
+                if (aHasSpread !== bHasSpread) return aHasSpread - bHasSpread;
+                if (a.spreadPct !== null && b.spreadPct !== null && a.spreadPct !== b.spreadPct) {
+                    return a.spreadPct - b.spreadPct;
+                }
+                if (b.revenue !== a.revenue) return b.revenue - a.revenue;
+                return a.label.localeCompare(b.label, 'id-ID');
+            });
+
+            return rows.slice(0, 5);
+        }
+
+        return priceComparisonChart.labels
+            .map((label, idx) => {
+                const sell = priceComparisonChart.sellPrices[idx] ?? null;
+                const buy = priceComparisonChart.buyPrices[idx] ?? null;
+                const date = priceComparisonChart.dates?.[idx] ?? null;
+                const spreadPct =
+                    sell !== null && sell > 0 && buy !== null
+                        ? Math.round(((sell - buy) / sell) * 10000) / 100
+                        : null;
+                return {
+                    key: `${label}-${idx}`,
+                    label,
+                    sell,
+                    buy,
+                    spreadPct,
+                    revenue: 0,
+                    date,
+                };
+            })
+            .filter((row) => {
+                if (!hasDateFilter) return true;
+                if (!row.date) return false;
+                if (compDateFrom && row.date < compDateFrom) return false;
+                if (compDateTo && row.date > compDateTo) return false;
+                return true;
+            })
+            .slice(0, 5);
+    }, [marketTrendAnalytics, priceComparisonChart, comparisonMode, compDateFrom, compDateTo]);
+
+    const activeComparisonModeMeta =
+        COMPARISON_MODES.find((m) => m.id === comparisonMode) ?? COMPARISON_MODES[0];
+    const comparisonSubtitle =
+        compDateFrom || compDateTo
+            ? `Top 5 ${activeComparisonModeMeta.subtitle} · ${compDateFrom ? formatCompactDate(compDateFrom) : 'awal'} s.d. ${compDateTo ? formatCompactDate(compDateTo) : 'akhir'}`
+            : `Top 5 ${activeComparisonModeMeta.subtitle} · hingga ${periodLabel}`;
+
     const maxPrice = Math.max(
         1,
-        ...priceComparisonChart.sellPrices.map((v) => v ?? 0),
-        ...priceComparisonChart.buyPrices.map((v) => v ?? 0),
+        ...topFiveComparisonRows.map((r) => r.sell ?? 0),
+        ...topFiveComparisonRows.map((r) => r.buy ?? 0),
     );
     const displayedPriceIdx = hoveredPriceIdx ?? pinnedPriceIdx;
     const shownPriceIdx =
-        displayedPriceIdx !== null && displayedPriceIdx < visiblePriceLabels.length ? displayedPriceIdx : null;
-    const activeSell = shownPriceIdx !== null ? priceComparisonChart.sellPrices[shownPriceIdx] : null;
-    const activeBuy = shownPriceIdx !== null ? priceComparisonChart.buyPrices[shownPriceIdx] : null;
+        displayedPriceIdx !== null && displayedPriceIdx < topFiveComparisonRows.length ? displayedPriceIdx : null;
+    const activeComparisonRow = shownPriceIdx !== null ? topFiveComparisonRows[shownPriceIdx] : null;
+    const activeSell = activeComparisonRow?.sell ?? null;
+    const activeBuy = activeComparisonRow?.buy ?? null;
     const activeDiff = activeSell !== null && activeBuy !== null ? activeSell - activeBuy : null;
 
     const visibleTopItems = showAllTopItems ? allTopItems : allTopItems.slice(0, 6);
@@ -265,37 +452,31 @@ export default function DashboardChartsSection({
     const filteredDiscrepancies = discrepancies.filter(
         (d) => discrepancyFilter === 'all' || d.type === discrepancyFilter,
     );
+    const revisionEntries = Array.isArray(fulfillmentAnalytics?.revision_entries)
+        ? fulfillmentAnalytics.revision_entries
+        : [];
+    const revisionsCount = fulfillmentAnalytics?.revisions_count ?? 0;
 
     return (
         <div className="space-y-6">
-            {/* Baris 1: Tren Harga Beli vs Kontrak + Harga Jual vs Beli */}
+            {/* Baris 1: Tren Harga Beli vs Harga Kontrak + Top 5 Harga Kontrak vs Beli */}
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                 <div className="bento-card flex min-w-0 flex-col justify-between p-5 lg:col-span-7">
-                    <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="min-w-0 flex-1">
-                            <h2 className="text-sm font-semibold text-ink">
-                                Tren Harga Beli vs Kontrak
-                            </h2>
-                            <p className="mt-0.5 text-xs text-muted">
-                                {`Harga terakhir hingga ${periodLabel} dari nota terverifikasi & catatan pasar.`}
-                                {activeTrend?.latest_price_date && (
-                                    <span>
-                                        {` · Tercatat ${formatCompactDate(activeTrend.latest_price_date)}`}
-                                        {activeTrend.is_carry_over
-                                            ? ` (harga terakhir sebelum ${periodLabel})`
-                                            : ''}
-                                    </span>
-                                )}
-                                {activeTrend?.margin_alert === 'ambiguous_price' &&
-                                    ' · Beberapa harga pada hari yang sama'}
-                            </p>
-                        </div>
-                        <div className="flex min-w-0 flex-col items-stretch gap-2 sm:shrink-0 sm:items-end">
-                            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+                    <div className="mb-3 space-y-3">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                            <div className="min-w-0 flex-1">
+                                <h2 className="text-sm font-semibold text-ink">
+                                    Tren Harga Beli vs Harga Kontrak
+                                </h2>
+                                <p className="mt-0.5 text-xs text-muted">
+                                    {`Perbandingan harga beli aktual terhadap kontrak hingga ${periodLabel}.`}
+                                </p>
+                            </div>
+                            <div className="flex min-w-0 flex-col items-stretch gap-2 sm:shrink-0 sm:items-end">
                                 {activeTrend && (
                                     <div className="text-left sm:text-right">
-                                        <p className="text-xs font-semibold uppercase tracking-wider text-muted">
-                                            Sisa Selisih Margin
+                                        <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                                            Selisih Kontrak - Beli
                                         </p>
                                         <p
                                             className={`text-xs font-bold tabular-nums ${
@@ -310,81 +491,136 @@ export default function DashboardChartsSection({
                                         </p>
                                     </div>
                                 )}
-                                {marketTrendAnalytics.length > 0 && (
-                                    <select
-                                        aria-label="Pilih komoditas tren harga"
-                                        value={activeTrend?.ingredient_id ?? ''}
-                                        onChange={(e) => setSelectedCommodityId(Number(e.target.value))}
-                                        className="w-full max-w-full rounded-full border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20 sm:w-auto sm:max-w-[220px]"
-                                    >
-                                        {marketTrendAnalytics.map((item) => (
-                                            <option key={item.ingredient_id} value={item.ingredient_id}>
-                                                {item.name}
-                                            </option>
-                                        ))}
-                                    </select>
-                                )}
                             </div>
-                            {(alertMeta || activeTrend?.price_source_label) && (
-                                <div className="flex flex-wrap items-center justify-start gap-1.5 sm:justify-end">
-                                    {alertMeta && <Badge variant={alertMeta.variant}>{alertMeta.label}</Badge>}
-                                    {activeTrend?.price_source_label && (
-                                        <Badge
-                                            variant={
-                                                activeTrend.price_source === 'purchase_receipt'
-                                                    ? 'info'
-                                                    : 'warning'
-                                            }
-                                        >
-                                            {activeTrend.price_source_label}
-                                        </Badge>
-                                    )}
-                                </div>
-                            )}
                         </div>
+
+                        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_9.5rem_9.5rem]">
+                            <Combobox
+                                aria-label="Pilih komoditas tren harga"
+                                value={selectedCommodityId > 0 ? String(selectedCommodityId) : ''}
+                                options={commodityOptions}
+                                clearable
+                                onValueChange={(val) => setSelectedCommodityId(val ? Number(val) : 0)}
+                                placeholder="Cari & pilih bahan baku..."
+                                emptyText="Komoditas tidak ditemukan."
+                                className="h-9 rounded-lg py-1.5 text-xs"
+                            />
+                            <DateInput
+                                aria-label="Filter tanggal awal tren"
+                                value={trendDateFrom}
+                                max={trendDateTo || undefined}
+                                onChange={setTrendDateFrom}
+                                className="h-9 rounded-lg px-2.5 py-1 text-xs"
+                            />
+                            <DateInput
+                                aria-label="Filter tanggal akhir tren"
+                                value={trendDateTo}
+                                min={trendDateFrom || undefined}
+                                onChange={setTrendDateTo}
+                                className="h-9 rounded-lg px-2.5 py-1 text-xs"
+                            />
+                        </div>
+                        {(trendDateFrom || trendDateTo) && (
+                            <div className="flex items-center justify-between text-[11px] text-muted">
+                                <span>{`Filter tanggal: ${trendDateFrom ? formatCompactDate(trendDateFrom) : 'awal'} s.d. ${trendDateTo ? formatCompactDate(trendDateTo) : 'akhir'}`}</span>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setTrendDateFrom('');
+                                        setTrendDateTo('');
+                                    }}
+                                    className="font-semibold text-primary hover:underline"
+                                >
+                                    Reset tanggal
+                                </button>
+                            </div>
+                        )}
                     </div>
 
-                    {!activeTrend || !Array.isArray(activeTrend.points) || activeTrend.points.length === 0 ? (
+                    {!activeTrend ? (
                         <div className="flex h-[240px] items-center justify-center rounded-xl border border-dashed border-line px-4 text-center text-xs text-muted">
-                            {`Belum ada data pembelian terverifikasi hingga ${periodLabel}.`}
+                            Pilih komoditas di atas untuk menampilkan grafik tren harga beli terhadap kontrak.
+                        </div>
+                    ) : filteredTrendPoints.length === 0 ? (
+                        <div className="flex h-[240px] items-center justify-center rounded-xl border border-dashed border-line px-4 text-center text-xs text-muted">
+                            {`Belum ada pencatatan harga beli untuk ${activeTrend.name} pada rentang tanggal ini.`}
                         </div>
                     ) : (
                         <div className="relative h-[270px] w-full min-w-0 flex-1 overflow-hidden">
                             <ChartCanvas
                                 config={trendLineConfig}
-                                ariaLabel={`Grafik tren ${activeTrend.price_source_label ?? 'harga beli'} dibanding harga kontrak untuk ${activeTrend.name}`}
+                                ariaLabel={`Grafik tren harga beli aktual dibanding harga kontrak untuk ${activeTrend.name}`}
                             />
                         </div>
                     )}
                 </div>
 
-                {/* Harga Kontrak vs Beli (Vortex dashed gridlines + keyboard button rows) */}
+                {/* Top 5 Harga Kontrak vs Harga Beli */}
                 <div className="bento-card flex min-w-0 max-w-full flex-col p-5 lg:col-span-5">
-                    <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0">
-                            <h2 className="text-sm font-semibold text-ink">Harga Kontrak vs Beli</h2>
-                            <p className="text-xs text-muted">
-                                {`Harga terakhir hingga ${periodLabel} dari nota atau catatan pasar.`}
-                            </p>
-                        </div>
-                        {totalPriceCount > 6 && (
-                            <button
-                                type="button"
-                                onClick={() => setShowAllPrices((prev) => !prev)}
-                                className="shrink-0 text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
+                    <div className="mb-3 space-y-2.5">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div className="min-w-0">
+                                <h2 className="text-sm font-semibold text-ink">Harga Kontrak vs Harga Beli</h2>
+                                <p className="text-xs text-muted">{comparisonSubtitle}</p>
+                            </div>
+                            <div
+                                role="group"
+                                aria-label="Urutan Top 5 perbandingan harga"
+                                className="inline-flex rounded-full border border-line bg-surface-low p-0.5 text-[11px]"
                             >
-                                {showAllPrices
-                                    ? 'Ringkas'
-                                    : `Menampilkan ${visiblePriceLabels.length} dari ${totalPriceCount} · Lihat semua`}
-                            </button>
+                                {COMPARISON_MODES.map((m) => (
+                                    <button
+                                        key={m.id}
+                                        type="button"
+                                        aria-pressed={comparisonMode === m.id}
+                                        onClick={() => setComparisonMode(m.id)}
+                                        className={`min-h-7 rounded-full px-2.5 py-0.5 font-semibold transition-colors ${
+                                            comparisonMode === m.id
+                                                ? 'bg-white text-ink shadow-xs'
+                                                : 'text-muted hover:text-ink'
+                                        }`}
+                                    >
+                                        {m.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                            <DateInput
+                                aria-label="Tanggal awal perbandingan harga"
+                                value={compDateFrom}
+                                max={compDateTo || undefined}
+                                onChange={setCompDateFrom}
+                                className="h-8 rounded-lg px-2 py-1 text-xs"
+                            />
+                            <DateInput
+                                aria-label="Tanggal akhir perbandingan harga"
+                                value={compDateTo}
+                                min={compDateFrom || undefined}
+                                onChange={setCompDateTo}
+                                className="h-8 rounded-lg px-2 py-1 text-xs"
+                            />
+                        </div>
+                        {(compDateFrom || compDateTo) && (
+                            <div className="flex justify-end">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        setCompDateFrom('');
+                                        setCompDateTo('');
+                                    }}
+                                    className="text-[11px] font-semibold text-primary hover:underline"
+                                >
+                                    Reset tanggal
+                                </button>
+                            </div>
                         )}
                     </div>
 
-                    {totalPriceCount === 0 ||
-                    (priceComparisonChart.buyPrices.every((p) => p === null) &&
-                        priceComparisonChart.sellPrices.every((p) => p === null)) ? (
-                        <div className="flex h-[260px] items-center justify-center rounded-xl border border-dashed border-line px-4 text-center text-xs text-muted">
-                            {`Belum ada data pembelian terverifikasi hingga ${periodLabel}.`}
+                    {topFiveComparisonRows.length === 0 ? (
+                        <div className="flex h-[240px] items-center justify-center rounded-xl border border-dashed border-line px-4 text-center text-xs text-muted">
+                            {`Belum ada data pembelian terverifikasi pada rentang ini.`}
                         </div>
                     ) : (
                         <div className="flex flex-1 flex-col justify-between gap-3">
@@ -392,10 +628,10 @@ export default function DashboardChartsSection({
                                 aria-live="polite"
                                 className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-low px-3 py-2 text-xs tabular-nums"
                             >
-                                {shownPriceIdx !== null ? (
+                                {activeComparisonRow ? (
                                     <>
                                         <span className="min-w-0 truncate font-semibold text-ink">
-                                            {visiblePriceLabels[shownPriceIdx]}
+                                            {activeComparisonRow.label}
                                         </span>
                                         <span className="flex flex-wrap items-center gap-1.5 text-muted">
                                             <span>{`Kontrak ${activeSell === null ? '—' : formatRupiah(activeSell)}`}</span>
@@ -429,28 +665,28 @@ export default function DashboardChartsSection({
                                     <div className="border-r border-dashed border-line/70" />
                                     <div className="border-r border-dashed border-line/70" />
                                 </div>
-                                {visiblePriceLabels.map((label, idx) => {
-                                    const sell = priceComparisonChart.sellPrices[idx];
-                                    const buy = priceComparisonChart.buyPrices[idx];
+                                {topFiveComparisonRows.map((row, idx) => {
                                     const sellWidth =
-                                        sell !== null && sell > 0
-                                            ? Math.max(4, Math.round((sell / maxPrice) * 100))
+                                        row.sell !== null && row.sell > 0
+                                            ? Math.max(4, Math.round((row.sell / maxPrice) * 100))
                                             : 0;
                                     const buyWidth =
-                                        buy !== null && buy > 0
-                                            ? Math.max(4, Math.round((buy / maxPrice) * 100))
+                                        row.buy !== null && row.buy > 0
+                                            ? Math.max(4, Math.round((row.buy / maxPrice) * 100))
                                             : 0;
-                                    const sellText = sell === null ? 'Belum tersedia' : formatCompactRp(sell);
-                                    const buyText = buy === null ? 'Belum ada data' : formatCompactRp(buy);
+                                    const sellText = row.sell === null ? 'Belum tersedia' : formatCompactRp(row.sell);
+                                    const buyText = row.buy === null ? 'Belum ada data' : formatCompactRp(row.buy);
+                                    const isOverContract =
+                                        row.sell !== null && row.buy !== null && row.buy >= row.sell;
                                     const isPinned = pinnedPriceIdx === idx;
                                     const isActive = shownPriceIdx === idx;
 
                                     return (
                                         <button
-                                            key={label}
+                                            key={row.key}
                                             type="button"
                                             aria-pressed={isPinned}
-                                            aria-label={`${label}: Kontrak ${sellText}, Beli ${buyText}`}
+                                            aria-label={`${row.label}: Kontrak ${sellText}, Beli ${buyText}`}
                                             onMouseEnter={() => setHoveredPriceIdx(idx)}
                                             onFocus={() => setHoveredPriceIdx(idx)}
                                             onBlur={() => setHoveredPriceIdx((prev) => (prev === idx ? null : prev))}
@@ -460,22 +696,30 @@ export default function DashboardChartsSection({
                                             }`}
                                         >
                                             <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs">
-                                                <span className="min-w-0 truncate font-medium text-ink">{label}</span>
-                                                <span className="text-muted tabular-nums">{`${sellText} vs ${buyText}`}</span>
+                                                <span className="min-w-0 truncate font-medium text-ink">{row.label}</span>
+                                                <span className="tabular-nums">
+                                                    <span className="font-semibold text-[#1D4ED8]">{sellText}</span>
+                                                    <span className="mx-1 text-muted">vs</span>
+                                                    <span className={`font-semibold ${isOverContract ? 'text-[#DC2626]' : 'text-[#EA580C]'}`}>
+                                                        {buyText}
+                                                    </span>
+                                                </span>
                                             </div>
                                             <div className="w-full space-y-1">
-                                                {sell !== null && (
+                                                {row.sell !== null && (
                                                     <div className="h-2 w-full overflow-hidden rounded-full bg-surface-low">
                                                         <div
-                                                            className="h-full rounded-full bg-primary transition-[width] duration-200"
+                                                            className="h-full rounded-full bg-[#1D4ED8] transition-[width] duration-200"
                                                             style={{ width: `${sellWidth}%` }}
                                                         />
                                                     </div>
                                                 )}
-                                                {buy !== null && (
+                                                {row.buy !== null && (
                                                     <div className="h-2 w-full overflow-hidden rounded-full bg-surface-low">
                                                         <div
-                                                            className="h-full rounded-full bg-amber-600 transition-[width] duration-200"
+                                                            className={`h-full rounded-full transition-[width] duration-200 ${
+                                                                isOverContract ? 'bg-[#DC2626]' : 'bg-[#EA580C]'
+                                                            }`}
                                                             style={{ width: `${buyWidth}%` }}
                                                         />
                                                     </div>
@@ -487,18 +731,28 @@ export default function DashboardChartsSection({
                             </div>
 
                             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3 text-xs text-muted">
-                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                                     <span className="inline-flex items-center gap-1.5">
-                                        <span className="h-2.5 w-2.5 rounded-full bg-primary" />
+                                        <span className="h-2.5 w-2.5 rounded-full bg-[#1D4ED8]" />
                                         Harga Kontrak RS
                                     </span>
                                     <span className="inline-flex items-center gap-1.5">
-                                        <span className="h-2.5 w-2.5 rounded-full bg-amber-600" />
-                                        Harga Beli Terbaru
+                                        <span className="h-2.5 w-2.5 rounded-full bg-[#EA580C]" />
+                                        Harga Beli Aktual
+                                    </span>
+                                    <span className="inline-flex items-center gap-1.5">
+                                        <span className="h-2.5 w-2.5 rounded-full bg-[#DC2626]" />
+                                        Beli &ge; Kontrak
                                     </span>
                                 </div>
-                                {totalPriceCount <= 6 && (
-                                    <span className="tabular-nums">{`${totalPriceCount} komoditas`}</span>
+                                {onOpenRiskTab && (
+                                    <button
+                                        type="button"
+                                        onClick={onOpenRiskTab}
+                                        className="font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/50"
+                                    >
+                                        Lihat semua risiko -&gt;
+                                    </button>
                                 )}
                             </div>
                         </div>
@@ -696,6 +950,74 @@ export default function DashboardChartsSection({
                             shortCount={fulfillmentAnalytics.short_return_count}
                             overCount={fulfillmentAnalytics.over_count}
                         />
+                    )}
+
+                    {fulfillmentAnalytics && fulfillmentAnalytics.revisions_count !== undefined && (
+                        <>
+                            <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-line bg-surface-low/60 p-3 text-center text-xs tabular-nums">
+                                <div>
+                                    <p className="text-[11px] text-muted">Revisi Pesanan</p>
+                                    <p className="mt-0.5 font-bold text-ink">{revisionsCount}</p>
+                                    <p className="text-[10px] text-muted">{`${fulfillmentAnalytics.revised_orders_count ?? 0} PO`}</p>
+                                </div>
+                                <div>
+                                    <p className="text-[11px] text-muted">Disetujui / Menunggu</p>
+                                    <p className="mt-0.5 font-bold text-ink">
+                                        <span className="text-mas-green-dark">{fulfillmentAnalytics.approved_revisions_count ?? 0}</span>
+                                        {' / '}
+                                        <span className="text-warning-text">{fulfillmentAnalytics.pending_revisions_count ?? 0}</span>
+                                    </p>
+                                    <p className="text-[10px] text-muted">{`${fulfillmentAnalytics.rejected_revisions_count ?? 0} ditolak`}</p>
+                                </div>
+                                <div>
+                                    <p className="text-[11px] text-muted">Dampak Revisi</p>
+                                    <p
+                                        className={`mt-0.5 font-bold ${
+                                            (fulfillmentAnalytics.revision_net_value_rp ?? 0) < 0
+                                                ? 'text-danger-text'
+                                                : 'text-primary'
+                                        }`}
+                                    >
+                                        {formatRupiah(fulfillmentAnalytics.revision_net_value_rp ?? 0, { signed: true })}
+                                    </p>
+                                    <p className="text-[10px] text-muted">{`${fulfillmentAnalytics.revised_lines_count ?? 0} baris`}</p>
+                                </div>
+                            </div>
+
+                            {revisionEntries.length > 0 && (
+                                <details className="mt-3 border-t border-line pt-3">
+                                    <summary className="cursor-pointer select-none text-xs font-semibold text-primary hover:underline">
+                                        {`Catatan revisi pesanan (${revisionsCount})`}
+                                    </summary>
+                                    <div className="mt-2.5 space-y-2">
+                                        {revisionEntries.slice(0, 4).map((rev) => {
+                                            const st = REVISION_STATUS_META[rev.status] ?? {
+                                                label: rev.status,
+                                                variant: 'neutral' as BadgeVariant,
+                                            };
+                                            return (
+                                                <div key={rev.id} className="rounded-lg bg-surface-low/75 px-3 py-2.5 text-xs">
+                                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                                        <AppLink
+                                                            href={route('supply-orders.show', rev.order_id)}
+                                                            routeName="supply-orders.show"
+                                                            className="font-semibold text-primary hover:underline"
+                                                        >
+                                                            {`${rev.nota_number} (v${rev.version})`}
+                                                        </AppLink>
+                                                        <Badge variant={st.variant}>{st.label}</Badge>
+                                                    </div>
+                                                    <p className="mt-0.5 text-[11px] text-muted">
+                                                        {`${rev.customer_name} · ${rev.created_at}`}
+                                                    </p>
+                                                    <p className="mt-1 text-ink">{rev.message}</p>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </details>
+                            )}
+                        </>
                     )}
 
                     {discrepancies.length > 0 && (

@@ -3,6 +3,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { DateInput, FORM_INPUT_CLASS, RequiredFieldsLegend, RupiahInput } from '@/Components/Forms/FormInputs';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
+import Combobox, { type ComboboxOption } from '@/Components/Ui/Combobox';
 import {
     Dialog,
     DialogClose,
@@ -190,16 +191,31 @@ function DiffCell({
     );
 }
 
+const PERIOD_MONTH_OPTIONS: ComboboxOption[] = [
+    { value: '01', label: 'Januari', keywords: '01 1 januari jan' },
+    { value: '02', label: 'Februari', keywords: '02 2 februari feb' },
+    { value: '03', label: 'Maret', keywords: '03 3 maret mar' },
+    { value: '04', label: 'April', keywords: '04 4 april apr' },
+    { value: '05', label: 'Mei', keywords: '05 5 mei' },
+    { value: '06', label: 'Juni', keywords: '06 6 juni jun' },
+    { value: '07', label: 'Juli', keywords: '07 7 juli jul' },
+    { value: '08', label: 'Agustus', keywords: '08 8 agustus agu agt' },
+    { value: '09', label: 'September', keywords: '09 9 september sep' },
+    { value: '10', label: 'Oktober', keywords: '10 10 oktober okt' },
+    { value: '11', label: 'November', keywords: '11 11 november nov' },
+    { value: '12', label: 'Desember', keywords: '12 12 desember des' },
+];
+
 function resolveCustomerFilter(
     selectedCustomerId: number | string | null | undefined,
     customers: CustomerOption[],
 ): string {
     if (selectedCustomerId === null || selectedCustomerId === undefined || selectedCustomerId === '') {
-        return 'all';
+        return '';
     }
     const normalized = String(selectedCustomerId);
     if (customers.length > 0 && !customers.some((c) => String(c.id) === normalized)) {
-        return 'all';
+        return '';
     }
     return normalized;
 }
@@ -220,9 +236,8 @@ export default function Index({
     const [selectedCustomerFilter, setSelectedCustomerFilter] = useState<string>(() =>
         resolveCustomerFilter(selectedCustomerId, customers),
     );
-    const [selectedYearFilter, setSelectedYearFilter] = useState<string>('all');
-    const [selectedStatusFilter, setSelectedStatusFilter] = useState<'all' | 'published' | 'draft'>('all');
-    const [periodSearch, setPeriodSearch] = useState<string>('');
+    const [selectedMonthFilter, setSelectedMonthFilter] = useState<string>('');
+    const [selectedYearFilter, setSelectedYearFilter] = useState<string>('');
     const prevSelectedCustomerIdRef = useRef(selectedCustomerId);
     const draftSectionRef = useRef<HTMLFormElement>(null);
     const draftHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -235,7 +250,7 @@ export default function Index({
     const [baseLabel, setBaseLabel] = useState<string | null>(null);
     const [createScope, setCreateScope] = useState<string>(() => {
         const initial = resolveCustomerFilter(selectedCustomerId, customers);
-        return initial === 'global' ? 'all' : initial;
+        return !initial || initial === 'global' ? 'all' : initial;
     });
     const [draftCustomerLocked, setDraftCustomerLocked] = useState(false);
     const [initialFormSnapshot, setInitialFormSnapshot] = useState('');
@@ -332,39 +347,76 @@ export default function Index({
         return Array.from(years).sort((a, b) => b.localeCompare(a));
     }, [periods]);
 
+    const customerFilterOptions = useMemo<ComboboxOption[]>(
+        () => [
+            {
+                value: 'global',
+                label: 'Harga Umum (Semua RS)',
+                description: `${globalPeriods.length} periode`,
+                keywords: 'umum global semua rs',
+            },
+            ...customers.map((c) => {
+                const count = periods.filter((p) => p.customer_id === c.id).length;
+                return {
+                    value: String(c.id),
+                    label: c.nota_code ? `${c.nota_code} · ${c.name}` : c.name,
+                    description: `${c.city ? `${c.city} · ` : ''}${count} periode`,
+                    keywords: `${c.name} ${c.nota_code ?? ''} ${c.city ?? ''}`,
+                };
+            }),
+        ],
+        [customers, globalPeriods.length, periods],
+    );
+
+    const draftCustomerOptions = useMemo<ComboboxOption[]>(
+        () => [
+            { value: '', label: 'Harga Umum (Semua RS)', keywords: 'umum global semua rs' },
+            ...customers.map((c) => ({
+                value: String(c.id),
+                label: c.nota_code ? `Khusus RS · ${c.nota_code} — ${c.name}` : `Khusus RS · ${c.name}`,
+                description: c.city ?? undefined,
+                keywords: `${c.name} ${c.nota_code ?? ''} ${c.city ?? ''}`,
+            })),
+        ],
+        [customers],
+    );
+
+    const yearFilterOptions = useMemo<ComboboxOption[]>(
+        () => availableYears.map((yr) => ({ value: yr, label: yr, keywords: yr })),
+        [availableYears],
+    );
+
     const visiblePeriods = useMemo(() => {
-        const needle = periodSearch.trim().toLowerCase();
         return periods
             .filter((p) => {
                 if (selectedCustomerFilter === 'global' && p.customer_id !== null) {
                     return false;
                 }
                 if (
-                    selectedCustomerFilter !== 'all' &&
+                    selectedCustomerFilter !== '' &&
                     selectedCustomerFilter !== 'global' &&
                     p.customer_id !== Number(selectedCustomerFilter)
                 ) {
                     return false;
                 }
-                if (selectedYearFilter !== 'all' && !p.starts_on.startsWith(selectedYearFilter)) {
+                if (
+                    selectedMonthFilter !== '' &&
+                    p.starts_on.slice(5, 7) !== selectedMonthFilter &&
+                    p.ends_on.slice(5, 7) !== selectedMonthFilter
+                ) {
                     return false;
                 }
-                if (selectedStatusFilter === 'published' && !p.published_at) {
+                if (
+                    selectedYearFilter !== '' &&
+                    !p.starts_on.startsWith(selectedYearFilter) &&
+                    !p.ends_on.startsWith(selectedYearFilter)
+                ) {
                     return false;
-                }
-                if (selectedStatusFilter === 'draft' && p.published_at) {
-                    return false;
-                }
-                if (needle) {
-                    const hay = `${p.customer_name ?? 'Harga Umum'} ${p.customer_nota_code ?? ''} ${p.starts_on} ${p.ends_on}`.toLowerCase();
-                    if (!hay.includes(needle)) {
-                        return false;
-                    }
                 }
                 return true;
             })
             .sort((a, b) => b.starts_on.localeCompare(a.starts_on) || b.id - a.id);
-    }, [periods, selectedCustomerFilter, selectedYearFilter, selectedStatusFilter, periodSearch]);
+    }, [periods, selectedCustomerFilter, selectedMonthFilter, selectedYearFilter]);
 
     const groupedHospitalPeriods = useMemo(() => {
         const groups: Array<{
@@ -393,24 +445,21 @@ export default function Index({
         const filteredCustomers =
             selectedCustomerFilter === 'global'
                 ? []
-                : selectedCustomerFilter === 'all'
+                : selectedCustomerFilter === ''
                   ? customers
                   : customers.filter((c) => String(c.id) === selectedCustomerFilter);
 
         const isSingleCustomerSelected =
-            selectedCustomerFilter !== 'all' && selectedCustomerFilter !== 'global';
+            selectedCustomerFilter !== '' && selectedCustomerFilter !== 'global';
 
         for (const c of filteredCustomers) {
             const list = byCustomer.get(c.id) ?? [];
-            const needle = periodSearch.trim().toLowerCase();
             if (
                 !isSingleCustomerSelected &&
                 list.length === 0 &&
-                (selectedYearFilter !== 'all' || selectedStatusFilter !== 'all' || needle !== '')
+                (selectedMonthFilter !== '' || selectedYearFilter !== '')
             ) {
-                if (!needle || !`${c.name} ${c.nota_code ?? ''} ${c.city ?? ''}`.toLowerCase().includes(needle)) {
-                    continue;
-                }
+                continue;
             }
             const customerPeriods = periods.filter((p) => p.customer_id === c.id);
             const latestPub =
@@ -430,7 +479,7 @@ export default function Index({
             });
         }
 
-        if (selectedCustomerFilter === 'all' || selectedCustomerFilter === 'global') {
+        if (selectedCustomerFilter === '' || selectedCustomerFilter === 'global') {
             if (globalList.length > 0 || selectedCustomerFilter === 'global') {
                 groups.push({
                     key: 'global',
@@ -454,9 +503,8 @@ export default function Index({
         displayPublishedGlobal,
         todayIso,
         selectedCustomerFilter,
+        selectedMonthFilter,
         selectedYearFilter,
-        selectedStatusFilter,
-        periodSearch,
     ]);
 
     const latestPublished = useMemo(
@@ -472,7 +520,7 @@ export default function Index({
     );
 
     const selectedCustomerObj = useMemo(() => {
-        if (selectedCustomerFilter === 'all' || selectedCustomerFilter === 'global') {
+        if (selectedCustomerFilter === '' || selectedCustomerFilter === 'global') {
             return null;
         }
         return customers.find((c) => String(c.id) === selectedCustomerFilter) ?? null;
@@ -556,7 +604,7 @@ export default function Index({
                 ? customerIdOverride
                 : period?.customer_id != null
                   ? String(period.customer_id)
-                  : selectedCustomerFilter !== 'all' && selectedCustomerFilter !== 'global'
+                  : selectedCustomerFilter !== '' && selectedCustomerFilter !== 'global'
                     ? selectedCustomerFilter
                     : '';
 
@@ -1166,7 +1214,7 @@ export default function Index({
             <section className="space-y-4 text-ink">
                 <PageHeader
                     title="Harga Kontrak per Rumah Sakit"
-                    subtitle="Kelola kontrak harga jual per rumah sakit atau harga umum. Pilih kartu rumah sakit untuk membuat atau memperpanjang periode kontrak; harga PO mengacu pada tanggal pesanan asli dan sumber kontrak yang berlaku."
+                    subtitle="Kelola kontrak harga jual khusus per rumah sakit atau harga umum. Pembuatan periode harga baru dilakukan langsung dari kartu masing-masing rumah sakit di bawah; harga PO mengacu pada tanggal pesanan asli."
                 />
 
                 {queryRangeAlert && (
@@ -1352,19 +1400,16 @@ export default function Index({
                                             <label htmlFor="draft-customer" className="mb-1 block text-xs font-semibold text-ink">
                                                 Sumber Harga (RS / Umum)
                                             </label>
-                                            <select
+                                            <Combobox
                                                 id="draft-customer"
-                                                className={FORM_INPUT_CLASS}
                                                 value={form.data.customer_id}
-                                                onChange={(e) => form.setData('customer_id', e.target.value)}
-                                            >
-                                                <option value="">Harga Umum (Semua RS)</option>
-                                                {customers.map((c) => (
-                                                    <option key={c.id} value={c.id}>
-                                                        {c.nota_code ? `Khusus RS · ${c.nota_code} — ${c.name}` : `Khusus RS · ${c.name}`}
-                                                    </option>
-                                                ))}
-                                            </select>
+                                                options={draftCustomerOptions}
+                                                clearable
+                                                onValueChange={(val) => form.setData('customer_id', val)}
+                                                placeholder="Harga Umum (Semua RS) atau cari RS..."
+                                                emptyText="Rumah sakit tidak ditemukan."
+                                                className="py-1.5 text-xs"
+                                            />
                                         </>
                                     )}
                                 </div>
@@ -1830,6 +1875,7 @@ export default function Index({
                                                                     draftRowInputRefs.current[x.id] = el;
                                                                 }}
                                                                 aria-label={`Harga ${x.name} ${x.unit}`}
+                                                                allowDecimal
                                                                 placeholder="Kosong"
                                                                 className={`h-8 w-32 px-2.5 py-1 text-right text-xs tabular-nums ${
                                                                     isZero ? 'border-amber-500 bg-amber-50/70' : ''
@@ -2051,81 +2097,77 @@ export default function Index({
                     </form>
                 )}
 
-                {/* Filter Dropdown Ringkas: Rumah Sakit, Tahun, Status & Cari */}
+                {/* Filter Dropdown Ringkas: Rumah Sakit, Bulan Periode, Tahun Kontrak */}
                 <div className="space-y-3 rounded-[20px] border border-line bg-white p-4">
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="grid gap-3 sm:grid-cols-3">
                         <div>
                             <label htmlFor="filter-rs" className="mb-1 block text-xs font-semibold text-muted">
                                 Rumah Sakit
                             </label>
-                            <select
+                            <Combobox
                                 id="filter-rs"
-                                className={FORM_INPUT_CLASS}
                                 value={selectedCustomerFilter}
-                                onChange={(e) => setSelectedCustomerFilter(e.target.value)}
-                            >
-                                <option value="all">{`Semua Rumah Sakit (${periods.length} periode)`}</option>
-                                <option value="global">{`Harga Umum (${globalPeriods.length})`}</option>
-                                {customers.map((c) => {
-                                    const count = periods.filter((p) => p.customer_id === c.id).length;
-                                    return (
-                                        <option key={c.id} value={String(c.id)}>
-                                            {`${c.nota_code ? `${c.nota_code} · ` : ''}${c.name} (${count})`}
-                                        </option>
-                                    );
-                                })}
-                            </select>
+                                options={customerFilterOptions}
+                                clearable
+                                onValueChange={setSelectedCustomerFilter}
+                                placeholder="Cari rumah sakit..."
+                                emptyText="Rumah sakit tidak ditemukan."
+                                className="py-2 text-sm"
+                            />
+                        </div>
+
+                        <div>
+                            <label htmlFor="filter-month" className="mb-1 block text-xs font-semibold text-muted">
+                                Bulan Periode
+                            </label>
+                            <Combobox
+                                id="filter-month"
+                                value={selectedMonthFilter}
+                                options={PERIOD_MONTH_OPTIONS}
+                                clearable
+                                onValueChange={setSelectedMonthFilter}
+                                placeholder="Cari bulan periode..."
+                                emptyText="Bulan tidak ditemukan."
+                                className="py-2 text-sm"
+                            />
                         </div>
 
                         <div>
                             <label htmlFor="filter-year" className="mb-1 block text-xs font-semibold text-muted">
                                 Tahun Kontrak
                             </label>
-                            <select
+                            <Combobox
                                 id="filter-year"
-                                className={FORM_INPUT_CLASS}
                                 value={selectedYearFilter}
-                                onChange={(e) => setSelectedYearFilter(e.target.value)}
-                            >
-                                <option value="all">Semua Tahun</option>
-                                {availableYears.map((yr) => (
-                                    <option key={yr} value={yr}>
-                                        {yr}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-
-                        <div>
-                            <label htmlFor="filter-status" className="mb-1 block text-xs font-semibold text-muted">
-                                Status Periode
-                            </label>
-                            <select
-                                id="filter-status"
-                                className={FORM_INPUT_CLASS}
-                                value={selectedStatusFilter}
-                                onChange={(e) => setSelectedStatusFilter(e.target.value as 'all' | 'published' | 'draft')}
-                            >
-                                <option value="all">Semua Status</option>
-                                <option value="published">Sudah Terbit</option>
-                                <option value="draft">Draf</option>
-                            </select>
-                        </div>
-
-                        <div>
-                            <label htmlFor="filter-search" className="mb-1 block text-xs font-semibold text-muted">
-                                Cari RS / Bulan
-                            </label>
-                            <input
-                                id="filter-search"
-                                type="search"
-                                placeholder="Nama RS atau YYYY-MM..."
-                                className={FORM_INPUT_CLASS}
-                                value={periodSearch}
-                                onChange={(e) => setPeriodSearch(e.target.value)}
+                                options={yearFilterOptions}
+                                clearable
+                                onValueChange={setSelectedYearFilter}
+                                placeholder="Cari tahun..."
+                                emptyText="Tahun tidak ditemukan."
+                                className="py-2 text-sm"
                             />
                         </div>
                     </div>
+
+                    {(selectedCustomerFilter !== '' || selectedMonthFilter !== '' || selectedYearFilter !== '') && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5 text-xs">
+                            <span className="text-muted">
+                                {`Menampilkan ${visiblePeriods.length} periode harga yang sesuai filter.`}
+                            </span>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                    setSelectedCustomerFilter('');
+                                    setSelectedMonthFilter('');
+                                    setSelectedYearFilter('');
+                                }}
+                            >
+                                Atur Ulang Filter
+                            </Button>
+                        </div>
+                    )}
 
                     {selectedCustomerObj && (() => {
                         const selectedStatus = displayPublished
@@ -2156,7 +2198,7 @@ export default function Index({
 
                 {groupedHospitalPeriods.length === 0 && (
                     <div className="rounded-[20px] border border-dashed border-line bg-white px-6 py-10 text-center text-sm text-muted">
-                        Belum ada periode kontrak yang cocok dengan filter ini. Hapus filter atau pilih rumah sakit lalu klik tombol buat periode pada kartu rumah sakit.
+                        Belum ada periode kontrak yang cocok dengan filter ini. Atur ulang filter atau pilih rumah sakit lalu klik tombol buat periode pada kartu rumah sakit.
                     </div>
                 )}
 
@@ -2164,7 +2206,7 @@ export default function Index({
                 <div className="space-y-3">
                     {groupedHospitalPeriods.map((group, groupIndex) => {
                         const shouldOpenDefault =
-                            selectedCustomerFilter !== 'all' ||
+                            selectedCustomerFilter !== '' ||
                             groupedHospitalPeriods.length === 1 ||
                             (groupIndex === 0 && group.periods.length > 0);
 

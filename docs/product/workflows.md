@@ -86,8 +86,9 @@ Periksa ketersediaan setelah cadangan PO lain. Pilih Isi sesuai PO atau koreksi 
 
 | Modul / Alur | Super Admin (Pemilik) | Admin Operasional | Gudang | Customer (Portal RS) |
 |---|---|---|---|---|
-| Dashboard Margin & Analitik BI (`/admin/margin`) & Biaya Lain | Penuh | Tidak (403) | Tidak (403) | Tidak (403) |
+| Dashboard Margin & Analitik BI (`/admin/margin`) & Biaya Operasional | Penuh | Tidak (403) | Tidak (403) | Tidak (403) |
 | Manajemen Pengguna, Reset Password, Pengajuan Akun & Riwayat Transaksi | Penuh | Tidak (403) | Tidak (403) | Tidak (403) |
+| Harga Beli Harian, Catatan Pasar & Upload Nota Multi-Format (`/admin/purchase-prices`) | Penuh (+ tautan ke draf Harga Kontrak) | Tidak (403) | Catat harga beli harian & verifikasi nota beli multi-format (**tanpa akses Harga Kontrak RS & Margin**) | Tidak (403) |
 | Master Rumah Sakit & Harga Kontrak (`/customers`, `/admin/price-periods`) | Penuh termasuk `publish` & `save_to_contract` | Kelola profil, lihat/draft/impor (tanpa `publish`) | Tidak | Lihat katalog kontrak sendiri (`/portal/catalog`) |
 | Master Bahan Baku / SKU (`/ingredients`, `/lookup/ingredients`) | Penuh + `selling_price`, `standard_price`, stok, Impor CSV | Katalog SKU non-gudang + `selling_price`, Impor CSV (`name,category,unit`) (**tanpa stok & `standard_price`**) | Lihat katalog dan stok (**kunci `standard_price` & `selling_price` dihilangkan; tanpa impor CSV**) | Tidak |
 | Master Vendor / Pasar (`/suppliers`) | Penuh | Tidak (403) | Lihat daftar & detail | Tidak |

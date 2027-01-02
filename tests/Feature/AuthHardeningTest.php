@@ -130,8 +130,10 @@ class AuthHardeningTest extends TestCase
         $this->assertTrue($superAdmin->canAccessIntendedPath('/admin/price-periods/purchase-reference'));
         $this->assertTrue($superAdmin->canAccessIntendedPath('/admin/purchase-prices'));
         $this->assertFalse($admin->canAccessIntendedPath('/admin/purchase-prices'));
-        $this->assertFalse($gudang->canAccessIntendedPath('/admin/purchase-prices'));
-        $this->assertFalse($gudang->canAccessIntendedPath('/admin/price-periods/purchase-reference'));
+        $this->assertTrue($gudang->canAccessIntendedPath('/admin/purchase-prices'));
+        $this->assertTrue($gudang->canAccessIntendedPath('/admin/price-periods/purchase-reference'));
+        $this->assertFalse($gudang->canAccessIntendedPath('/admin/price-periods'));
+        $this->assertFalse($gudang->canAccessIntendedPath('/admin/margin'));
         $this->assertFalse($admin->canAccessIntendedPath('/admin/price-periods/market-notes'));
     }
 

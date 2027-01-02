@@ -1,10 +1,11 @@
-﻿import { router, useForm, usePage } from "@inertiajs/react";
+import { router, useForm, usePage } from "@inertiajs/react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { DateInput, RequiredFieldsLegend } from "@/Components/Forms/FormInputs";
 import AppLink from "@/Components/Navigation/AppLink";
 import Pagination from "@/Components/Tables/Pagination";
 import Badge from "@/Components/Ui/Badge";
 import Button from "@/Components/Ui/Button";
+import Combobox, { type ComboboxOption } from "@/Components/Ui/Combobox";
 import {
     Dialog,
     DialogContent,
@@ -228,6 +229,16 @@ export default function OrderIntakesIndex({
         Boolean(filters.customer_id) ||
         (filters.sort && filters.sort !== "latest") ||
         (filters.dir && filters.dir !== "desc");
+
+    const customerOptions = useMemo<ComboboxOption[]>(
+        () =>
+            customers.map((c) => ({
+                value: String(c.id),
+                label: c.city ? `${c.name} (${c.city})` : c.name,
+                keywords: `${c.name} ${c.city ?? ''}`,
+            })),
+        [customers],
+    );
 
     const form = useForm<{
         customer_id: string;
@@ -514,9 +525,14 @@ export default function OrderIntakesIndex({
             {/* Header + 3 Kartu Ringkas Status */}
             <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
                 <div className="min-w-0">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-primary">
-                        Operasional Rumah Sakit · PT MAS
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-primary">
+                            Operasional Rumah Sakit · PT MAS
+                        </p>
+                        <Badge variant={geminiEnabled ? "success" : "info"}>
+                            {geminiEnabled ? "Gemini Vision Aktif" : "Mode Parser Lokal"}
+                        </Badge>
+                    </div>
                     <h1 className="mt-1 text-2xl font-bold tracking-tight text-ink">
                         Pesanan (PO) Masuk
                     </h1>
@@ -592,7 +608,6 @@ export default function OrderIntakesIndex({
                     })}
                 </div>
             </div>
-
 
             {!createOpen && manualDraftRestored && (
                 <div className="mb-4">
@@ -760,25 +775,21 @@ export default function OrderIntakesIndex({
                                 >
                                     Filter rumah sakit
                                 </label>
-                                <select
+                                <Combobox
                                     id="intake-filter-customer"
+                                    aria-label="Filter rumah sakit"
                                     value={filters.customer_id ?? ""}
-                                    onChange={(e) =>
+                                    options={customerOptions}
+                                    clearable
+                                    onValueChange={(nextCustomerId) =>
                                         applyFilters({
-                                            customer_id: e.target.value,
+                                            customer_id: nextCustomerId,
                                         })
                                     }
-                                    className="h-11 w-full rounded-full border border-line bg-white pl-5 pr-9 text-[13px] text-ink focus:border-sage-teal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage-teal/50"
-                                >
-                                    <option value="">Semua Rumah Sakit</option>
-                                    {customers.map((c) => (
-                                        <option key={c.id} value={c.id}>
-                                            {c.nota_code
-                                                ? `${c.nota_code} · ${c.name}`
-                                                : c.name}
-                                        </option>
-                                    ))}
-                                </select>
+                                    placeholder="Cari rumah sakit..."
+                                    emptyText="Rumah sakit tidak ditemukan."
+                                    className="h-11 rounded-full py-2 text-[13px]"
+                                />
                             </div>
 
                             <div className="w-full sm:w-[170px]">
@@ -1170,10 +1181,23 @@ export default function OrderIntakesIndex({
                 }}
             >
                 <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
-                    <DialogTitle>Unggah / Input PO</DialogTitle>
-                    <DialogDescription className="mt-1">
-                        Pilih rumah sakit pengirim terlebih dahulu, lalu unggah berkas PO, tempel pesan WhatsApp, atau lanjutkan input manual.
-                    </DialogDescription>
+                    <div className="flex flex-wrap items-start justify-between gap-3 pr-6">
+                        <div>
+                            <DialogTitle>Unggah / Input PO</DialogTitle>
+                            <DialogDescription className="mt-1">
+                                Pilih cara memasukkan PO, tentukan rumah sakit pengirim dan rencana kirim, lalu proses.
+                            </DialogDescription>
+                        </div>
+                        {today && (
+                            <div className="flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-1.5 text-blue-950 ring-1 ring-inset ring-blue-200">
+                                <Icon name="calendar" className="size-4 shrink-0 text-primary" />
+                                <span className="text-xs text-blue-900">Tanggal pesanan</span>
+                                <time dateTime={today} className="border-l border-blue-200 pl-2 text-xs font-bold tabular-nums">
+                                    {formatCompactDate(today)}
+                                </time>
+                            </div>
+                        )}
+                    </div>
 
                     <div className="mt-4">{manualDraftNotice}</div>
 
@@ -1182,7 +1206,56 @@ export default function OrderIntakesIndex({
 
                         <fieldset className="space-y-3 rounded-xl border border-line bg-slate-50/50 p-4">
                             <legend className="px-1 text-xs font-bold uppercase tracking-wide text-primary">
-                                Langkah 1: Pilih Rumah Sakit (Wajib)
+                                1. Pilih Cara Masukkan PO
+                            </legend>
+                            <div className="grid gap-3 sm:grid-cols-2" role="group" aria-label="Pilih cara input sumber PO">
+                                {[
+                                    { key: "file" as const, label: "Unggah Berkas PO", sub: "Excel · PDF · Foto · CSV", icon: "inbox" },
+                                    { key: "text" as const, label: "Tempel Teks WA", sub: "Salin & tempel daftar pesanan WhatsApp", icon: "file" },
+                                ].map((item) => {
+                                    const isSelected = mode === item.key;
+                                    return (
+                                        <button
+                                            key={item.key}
+                                            type="button"
+                                            aria-pressed={isSelected}
+                                            onClick={() => {
+                                                if (item.key === "text") {
+                                                    form.setData({
+                                                        ...form.data,
+                                                        source_type: "text",
+                                                        file: null,
+                                                    });
+                                                } else if (form.data.source_type === "text") {
+                                                    form.setData("source_type", "excel");
+                                                }
+                                            }}
+                                            className={`min-h-14 cursor-pointer rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                                                isSelected
+                                                    ? "border-primary/60 bg-primary-soft/45 ring-2 ring-primary/10"
+                                                    : "border-outline bg-white hover:bg-slate-50"
+                                            }`}
+                                        >
+                                            <div className="flex items-center gap-2.5">
+                                                <span
+                                                    className={`inline-flex h-8 w-8 items-center justify-center rounded-lg ${
+                                                        isSelected ? "bg-primary text-white" : "bg-surface-low text-muted"
+                                                    }`}
+                                                >
+                                                    <Icon name={item.icon} className="h-4 w-4" />
+                                                </span>
+                                                <span className="text-sm font-semibold text-ink">{item.label}</span>
+                                            </div>
+                                            <p className="mt-1 pl-[42px] text-xs text-muted">{item.sub}</p>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </fieldset>
+
+                        <fieldset className="space-y-4 rounded-xl border border-line bg-white p-4">
+                            <legend className="px-1 text-xs font-bold uppercase tracking-wide text-primary">
+                                2. Isi Tujuan RS, Rencana Kirim &amp; Sumber PO
                             </legend>
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <div>
@@ -1202,35 +1275,28 @@ export default function OrderIntakesIndex({
                                             (wajib diisi)
                                         </span>
                                     </label>
-                                    <select
+                                    <Combobox
                                         id="po-customer"
                                         value={form.data.customer_id}
-                                        data-error="po-customer-error"
+                                        options={customerOptions}
+                                        clearable
+                                        required
                                         aria-invalid={Boolean(form.errors.customer_id)}
                                         aria-describedby={form.errors.customer_id ? "po-customer-error" : !form.data.customer_id ? "po-customer-hint" : undefined}
-                                        onChange={(e) => {
+                                        onValueChange={(nextId) => {
                                             setSubmitError(null);
                                             form.clearErrors("customer_id");
-                                            form.setData(
-                                                "customer_id",
-                                                e.target.value,
-                                            );
+                                            form.setData("customer_id", nextId);
                                         }}
-                                        className="w-full cursor-pointer rounded-[20px] border border-outline bg-white px-4 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary aria-[invalid=true]:border-danger-text"
-                                        required
-                                        aria-required="true"
-                                    >
-                                        <option value="">Pilih rumah sakit</option>
-                                        {customers.map((c) => (
-                                            <option key={c.id} value={c.id}>
-                                                {c.name}{" "}
-                                                {c.city ? `(${c.city})` : ""}
-                                            </option>
-                                        ))}
-                                    </select>
+                                        placeholder="Cari & pilih rumah sakit..."
+                                        emptyText="Rumah sakit tidak ditemukan."
+                                        className={`py-2 text-sm ${
+                                            form.errors.customer_id ? "border-danger-text ring-2 ring-danger-border" : ""
+                                        }`}
+                                    />
                                     {!form.data.customer_id && !form.errors.customer_id && (
                                         <p id="po-customer-hint" className="mt-1 text-xs text-amber-800">
-                                            Pilih rumah sakit sebelum memilih sumber PO atau memproses pesanan.
+                                            Pilih rumah sakit sebelum memproses pesanan.
                                         </p>
                                     )}
                                     {form.errors.customer_id && (
@@ -1244,7 +1310,7 @@ export default function OrderIntakesIndex({
                                         htmlFor="po-delivery"
                                         className="mb-1.5 block text-xs font-semibold text-ink"
                                     >
-                                        Tanggal Pengiriman
+                                        Rencana Kirim
                                     </label>
                                     <DateInput
                                         id="po-delivery"
@@ -1275,250 +1341,159 @@ export default function OrderIntakesIndex({
                                     )}
                                 </div>
                             </div>
-                        </fieldset>
 
-                        <fieldset className="space-y-4 rounded-xl border border-line bg-white p-4">
-                            <legend className="px-1 text-xs font-bold uppercase tracking-wide text-primary">
-                                Langkah 2: Pilih Sumber PO
-                            </legend>
-                            <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Pilih cara input sumber PO">
-                                <button
-                                    type="button"
-                                    aria-pressed={mode === "file"}
-                                    onClick={() => {
-                                        if (form.data.source_type === "text")
-                                            form.setData("source_type", "excel");
-                                    }}
-                                    className={`flex min-h-11 cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                                        mode === "file"
-                                            ? "border-primary bg-blue-50/70 ring-1 ring-primary"
-                                            : "border-outline bg-white hover:bg-slate-50"
-                                    }`}
-                                >
-                                    <Icon name="inbox" className={`mt-0.5 h-4 w-4 shrink-0 ${mode === "file" ? "text-primary" : "text-muted"}`} />
-                                    <span>
-                                        <span className="block text-xs font-bold text-ink">Upload File PO</span>
-                                        <span className="block text-[11px] text-muted">PDF, Foto, Excel, atau CSV</span>
-                                    </span>
-                                </button>
-                                <button
-                                    type="button"
-                                    aria-pressed={mode === "text"}
-                                    onClick={() => {
-                                        form.setData({
-                                            ...form.data,
-                                            source_type: "text",
-                                            file: null,
-                                        });
-                                    }}
-                                    className={`flex min-h-11 cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                                        mode === "text"
-                                            ? "border-primary bg-blue-50/70 ring-1 ring-primary"
-                                            : "border-outline bg-white hover:bg-slate-50"
-                                    }`}
-                                >
-                                    <Icon name="file" className={`mt-0.5 h-4 w-4 shrink-0 ${mode === "text" ? "text-primary" : "text-muted"}`} />
-                                    <span>
-                                        <span className="block text-xs font-bold text-ink">Tempel Teks WA</span>
-                                        <span className="block text-[11px] text-muted">Daftar belanja pesan WhatsApp</span>
-                                    </span>
-                                </button>
-                            </div>
-
-                        <div className="grid gap-4">
-                            <div>
-                                <div className="mb-1 flex flex-wrap items-center gap-2">
-                                    <label
-                                        htmlFor="po-nota-category"
-                                        className="block text-xs font-semibold text-ink"
-                                    >
-                                        Peruntukan Nota{" "}
-                                        <span className="font-normal text-muted">
-                                            (opsional)
-                                        </span>
-                                    </label>
-                                    {form.data.nota_category.trim() && (
-                                        <Badge variant="info">
-                                            {`Kode: ${formatPurposeCode(form.data.nota_category)}`}
-                                        </Badge>
-                                    )}
-                                </div>
-                                <input
-                                    id="po-nota-category"
-                                    type="text"
-                                    maxLength={40}
-                                    list="intake-create-purposes"
-                                    value={form.data.nota_category}
-                                    data-error="po-nota-category-error"
-                                    aria-invalid={Boolean(
-                                        form.errors.nota_category,
-                                    )}
-                                    aria-describedby={
-                                        form.errors.nota_category
-                                            ? "po-nota-category-error"
-                                            : undefined
-                                    }
-                                    onChange={(e) => {
-                                        setSubmitError(null);
-                                        form.clearErrors("nota_category");
-                                        form.setData(
-                                            "nota_category",
-                                            e.target.value,
-                                        );
-                                    }}
-                                    placeholder="Pasien, Dokter, Karyawan, dll."
-                                    className="w-full rounded-lg border border-outline bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary aria-[invalid=true]:border-danger-text"
-                                />
-                                {form.errors.nota_category && (
-                                    <p
-                                        id="po-nota-category-error"
-                                        role="alert"
-                                        className="mt-1 text-xs font-medium text-red-600"
-                                    >
-                                        {form.errors.nota_category}
-                                    </p>
-                                )}
-                                <datalist id="intake-create-purposes">
-                                    <option value="Pasien" />
-                                    <option value="Dokter" />
-                                    <option value="Karyawan" />
-                                </datalist>
-                            </div>
-                        </div>
-
-                        <div className="grid gap-4 sm:grid-cols-2">
-                            <div>
-                                <label
-                                    htmlFor="po-number"
-                                    className="mb-1 block text-xs font-semibold text-ink"
-                                >
-                                    Nomor PO Otomatis
-                                </label>
-                                <input
-                                    id="po-number"
-                                    type="text"
-                                    readOnly
-                                    value={
-                                        numberPattern ??
-                                        "Otomatis saat RS dipilih"
-                                    }
-                                    className="w-full cursor-default rounded-lg border border-outline bg-slate-50 px-3 py-2 font-mono text-sm text-muted"
-                                />
-                                <p className="mt-1 text-xs text-muted">
-                                    Nomor PO dibuat otomatis oleh sistem (atau
-                                    dibaca otomatis dari dokumen RS).
-                                </p>
-                            </div>
-                            <div>
-                                <label
-                                    htmlFor="po-source"
-                                    className="mb-1 block text-xs font-semibold text-ink"
-                                >
-                                    Jenis Format Sumber
-                                </label>
-                                <select
-                                    id="po-source"
-                                    value={form.data.source_type}
-                                    onChange={(e) => {
-                                        const source = e.target.value;
-                                        form.setData({
-                                            ...form.data,
-                                            source_type: source,
-                                            file:
-                                                source === "text"
-                                                    ? null
-                                                    : form.data.file,
-                                        });
-                                    }}
-                                    className="w-full rounded-lg border border-outline bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
-                                >
-                                    <option value="excel">Excel (.xlsx)</option>
-                                    <option value="csv">CSV (.csv)</option>
-                                    <option value="pdf">
-                                        Dokumen PDF (Surat PO / Scan)
-                                    </option>
-                                    <option value="image">
-                                        Foto Nota / Gambar (JPG/PNG)
-                                    </option>
-                                    <option value="text">
-                                        Teks Pesan WhatsApp
-                                    </option>
-                                </select>
-                            </div>
-                        </div>
-
-                        {mode === "file" ? (
-                            <div>
-                                <div className="flex flex-wrap items-center gap-3 rounded-[16px] border border-dashed border-outline bg-[#F5F7FA]/60 p-4 focus-within:ring-2 focus-within:ring-primary">
+                            <div className="grid gap-4 sm:grid-cols-2">
+                                <div>
+                                    <div className="mb-1 flex flex-wrap items-center gap-2">
+                                        <label
+                                            htmlFor="po-nota-category"
+                                            className="block text-xs font-semibold text-ink"
+                                        >
+                                            Peruntukan Nota{" "}
+                                            <span className="font-normal text-muted">
+                                                (opsional)
+                                            </span>
+                                        </label>
+                                        {form.data.nota_category.trim() && (
+                                            <Badge variant="info">
+                                                {`Kode: ${formatPurposeCode(form.data.nota_category)}`}
+                                            </Badge>
+                                        )}
+                                    </div>
                                     <input
-                                        id="po-file"
-                                        type="file"
-                                        className="peer sr-only"
-                                        aria-describedby="po-formats"
-                                        accept=".pdf,.xlsx,.xls,.csv,.jpg,.jpeg,.png,.webp"
-                                        onChange={(event) => {
+                                        id="po-nota-category"
+                                        type="text"
+                                        maxLength={40}
+                                        list="intake-create-purposes"
+                                        value={form.data.nota_category}
+                                        data-error="po-nota-category-error"
+                                        aria-invalid={Boolean(
+                                            form.errors.nota_category,
+                                        )}
+                                        aria-describedby={
+                                            form.errors.nota_category
+                                                ? "po-nota-category-error"
+                                                : undefined
+                                        }
+                                        onChange={(e) => {
                                             setSubmitError(null);
-                                            form.clearErrors("file");
-                                            handleFileChange(
-                                                event.target.files?.[0] ?? null,
+                                            form.clearErrors("nota_category");
+                                            form.setData(
+                                                "nota_category",
+                                                e.target.value,
                                             );
                                         }}
+                                        placeholder="Pasien, Dokter, Karyawan, dll."
+                                        className="w-full rounded-lg border border-outline bg-white px-3 py-2 text-sm text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary aria-[invalid=true]:border-danger-text"
                                     />
-                                    <label
-                                        htmlFor="po-file"
-                                        className="inline-flex min-h-8 cursor-pointer items-center rounded-full border border-outline bg-white px-4 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-[#F0F4F9] peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2"
-                                    >
-                                        Pilih Berkas PO
-                                    </label>
-                                    <span
-                                        role="status"
-                                        className="min-w-0 break-all text-sm text-muted"
-                                    >
-                                        {form.data.file?.name ||
-                                            "Belum ada berkas dipilih"}
-                                    </span>
+                                    {form.errors.nota_category && (
+                                        <p
+                                            id="po-nota-category-error"
+                                            role="alert"
+                                            className="mt-1 text-xs font-medium text-red-600"
+                                        >
+                                            {form.errors.nota_category}
+                                        </p>
+                                    )}
+                                    <datalist id="intake-create-purposes">
+                                        <option value="Pasien" />
+                                        <option value="Dokter" />
+                                        <option value="Karyawan" />
+                                    </datalist>
                                 </div>
-                                <p
-                                    id="po-formats"
-                                    className="mt-1 text-xs text-muted"
-                                >
-                                    PDF, Excel, CSV, JPG, PNG, atau WebP.
-                                </p>
-                                {form.errors.file && (
-                                    <p className="mt-1 text-xs text-red-600">
-                                        {form.errors.file}
-                                    </p>
-                                )}
+                                <div>
+                                    <label
+                                        htmlFor="po-number"
+                                        className="mb-1 block text-xs font-semibold text-ink"
+                                    >
+                                        Nomor PO Otomatis
+                                    </label>
+                                    <input
+                                        id="po-number"
+                                        type="text"
+                                        readOnly
+                                        value={
+                                            numberPattern ??
+                                            "Otomatis saat RS dipilih"
+                                        }
+                                        className="w-full cursor-default rounded-lg border border-outline bg-slate-50 px-3 py-2 font-mono text-sm text-muted"
+                                    />
+                                </div>
                             </div>
-                        ) : (
-                            <div>
-                                <label
-                                    htmlFor="po-message"
-                                    className="mb-1 block text-xs font-semibold text-ink"
-                                >
-                                    Tempel Daftar Belanja / Pesan WA
-                                </label>
-                                <textarea
-                                    id="po-message"
-                                    rows={5}
-                                    value={form.data.raw_text}
-                                    onChange={(e) => {
-                                        setSubmitError(null);
-                                        form.clearErrors("raw_text");
-                                        form.setData("raw_text", e.target.value);
-                                    }}
-                                    placeholder={
-                                        "PO/RSWH/2026/12/205\nKirim besok:\n- Ayam Dada 15 kg\n- Selada Keriting 5 ikat\n- Bawang Merah 3,5 kg\n- Sawi Hijau 4 kg @16500"
-                                    }
-                                    className="w-full rounded-lg border border-outline bg-white px-3 py-2 font-mono text-xs text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
-                                />
-                                {form.errors.raw_text && (
-                                    <p className="mt-1 text-xs text-red-600">
-                                        {form.errors.raw_text}
+
+                            {mode === "file" ? (
+                                <div>
+                                    <div className="flex flex-wrap items-center gap-3 rounded-[16px] border border-dashed border-outline bg-[#F5F7FA]/60 p-4 focus-within:ring-2 focus-within:ring-primary">
+                                        <input
+                                            id="po-file"
+                                            type="file"
+                                            className="peer sr-only"
+                                            aria-describedby="po-formats"
+                                            accept=".pdf,.xlsx,.xls,.csv,.jpg,.jpeg,.png,.webp"
+                                            onChange={(event) => {
+                                                setSubmitError(null);
+                                                form.clearErrors("file");
+                                                handleFileChange(
+                                                    event.target.files?.[0] ?? null,
+                                                );
+                                            }}
+                                        />
+                                        <label
+                                            htmlFor="po-file"
+                                            className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-full border border-outline bg-white px-4 py-1.5 text-xs font-semibold text-ink transition-colors duration-150 hover:bg-[#F0F4F9] peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2"
+                                        >
+                                            <Icon name="inbox" className="h-3.5 w-3.5" />
+                                            Pilih Berkas PO
+                                        </label>
+                                        <span
+                                            role="status"
+                                            className="min-w-0 break-all text-sm text-muted"
+                                        >
+                                            {form.data.file?.name ||
+                                                "Belum ada berkas dipilih"}
+                                        </span>
+                                    </div>
+                                    <p
+                                        id="po-formats"
+                                        className="mt-1 text-xs text-muted"
+                                    >
+                                        Format otomatis terdeteksi: PDF, Excel, CSV, JPG, PNG, atau WebP.
                                     </p>
-                                )}
-                            </div>
-                        )}
+                                    {form.errors.file && (
+                                        <p className="mt-1 text-xs text-red-600">
+                                            {form.errors.file}
+                                        </p>
+                                    )}
+                                </div>
+                            ) : (
+                                <div>
+                                    <label
+                                        htmlFor="po-message"
+                                        className="mb-1 block text-xs font-semibold text-ink"
+                                    >
+                                        Tempel Daftar Belanja / Pesan WA
+                                    </label>
+                                    <textarea
+                                        id="po-message"
+                                        rows={5}
+                                        value={form.data.raw_text}
+                                        onChange={(e) => {
+                                            setSubmitError(null);
+                                            form.clearErrors("raw_text");
+                                            form.setData("raw_text", e.target.value);
+                                        }}
+                                        placeholder={
+                                            "PO/RSWH/2026/12/205\nKirim besok:\n- Ayam Dada 15 kg\n- Selada Keriting 5 ikat\n- Bawang Merah 3,5 kg\n- Sawi Hijau 4 kg @16500"
+                                        }
+                                        className="w-full rounded-lg border border-outline bg-white px-3 py-2 font-mono text-xs text-ink focus:border-primary focus-visible:ring-2 focus-visible:ring-primary"
+                                    />
+                                    {form.errors.raw_text && (
+                                        <p className="mt-1 text-xs text-red-600">
+                                            {form.errors.raw_text}
+                                        </p>
+                                    )}
+                                </div>
+                            )}
                         </fieldset>
 
                         {bannerErrors.length > 0 && (

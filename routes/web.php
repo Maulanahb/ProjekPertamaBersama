@@ -85,9 +85,6 @@ Route::middleware(['auth', 'active', 'role:super_admin'])->prefix('admin')->name
     Route::put('/account-requests/{accountRequest}/approve', [AdminAccountRequestController::class, 'approve'])->name('account-requests.approve');
     Route::patch('/account-requests/{accountRequest}/reject', [AdminAccountRequestController::class, 'reject'])->name('account-requests.reject');
 
-    Route::get('/purchase-prices', [PricePeriodController::class, 'purchasePrices'])->name('purchase-prices.index');
-    Route::get('/price-periods/purchase-reference', [PricePeriodController::class, 'purchaseReference'])->middleware('throttle:60,1')->name('price-periods.purchase-reference');
-    Route::post('/price-periods/market-notes', [PricePeriodController::class, 'storeMarketNote'])->middleware('throttle:60,1')->name('price-periods.market-notes.store');
     Route::post('/price-periods/{id}/publish', [PricePeriodController::class, 'publish'])->whereNumber('id')->name('price-periods.publish');
 
     // Dashboard Margin & Profit Bersih Owner + Harga Beli Pasar & Beban Operasional
@@ -96,10 +93,20 @@ Route::middleware(['auth', 'active', 'role:super_admin'])->prefix('admin')->name
     Route::get('/margin', [MarginDashboardController::class, 'index'])->name('margin.index');
     Route::post('/market-prices', [MarginDashboardController::class, 'updateMarketPrice'])->name('market-prices.update');
     Route::post('/expenses', [MarginDashboardController::class, 'storeExpense'])->name('expenses.store');
+    Route::delete('/expenses/{operationalExpense}', [MarginDashboardController::class, 'destroyExpense'])->name('expenses.destroy');
 
     Route::get('/owner-signature/preset', [OwnerSignatureController::class, 'preset'])->name('owner-signature.preset');
     Route::post('/owner-signature', [OwnerSignatureController::class, 'store'])->name('owner-signature.store');
     Route::delete('/owner-signature', [OwnerSignatureController::class, 'destroy'])->name('owner-signature.destroy');
+});
+
+// 1c. Harga Beli Harian & Pembacaan Foto Nota Beli (Super Admin & Gudang; tanpa harga kontrak RS)
+Route::middleware(['auth', 'active', 'role:super_admin,gudang'])->prefix('admin')->name('admin.')->group(function () {
+    Route::get('/purchase-prices', [PricePeriodController::class, 'purchasePrices'])->name('purchase-prices.index');
+    Route::get('/price-periods/purchase-reference', [PricePeriodController::class, 'purchaseReference'])->middleware('throttle:60,1')->name('price-periods.purchase-reference');
+    Route::post('/price-periods/market-notes', [PricePeriodController::class, 'storeMarketNote'])->middleware('throttle:60,1')->name('price-periods.market-notes.store');
+    Route::post('/purchase-prices/interpret-receipt', [PricePeriodController::class, 'interpretReceiptNote'])->middleware('throttle:10,1')->name('purchase-prices.interpret-receipt');
+    Route::post('/purchase-prices/save-receipt-notes', [PricePeriodController::class, 'saveReceiptNotes'])->middleware('throttle:30,1')->name('purchase-prices.save-receipt-notes');
 });
 
 // 2. Staff Gudang & Pengiriman (khusus Super Admin & Gudang)

@@ -2,7 +2,7 @@ import { Form, router, useForm, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useState } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import { DateInput, FORM_LABEL_CLASS, FormField, parseDate, RequiredFieldsLegend, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
+import { DateInput, FORM_LABEL_CLASS, FormField, parseDate, RequiredFieldsLegend, RupiahInput, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
 import AdminFlowTabs from '@/Components/Navigation/AdminFlowTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import { Alert, AlertDescription, AlertTitle } from '@/Components/Ui/Alert';
@@ -661,19 +661,18 @@ function PaymentForms({ invoice, today }: Props) {
                                 )}
                             </FormField>
                             <FormField htmlFor="paid-amount" label="Dana masuk (Rp)" required>
-                                <TextInput
+                                <RupiahInput
                                     id="paid-amount"
                                     name="paid_amount"
-                                    type="number"
-                                    min="0"
-                                    step="0.01"
+                                    allowDecimal
                                     required
+                                    placeholder="Contoh: 1.500.000"
                                     value={payment.data.paid_amount}
                                     aria-invalid={Boolean(paidAmountError)}
                                     aria-describedby={paidAmountError ? 'paid-amount-error' : undefined}
-                                    className={paidAmountError ? 'border-danger-text' : ''}
-                                    onChange={(event) => {
-                                        payment.setData('paid_amount', event.target.value);
+                                    className={`text-right ${paidAmountError ? 'border-danger-text' : ''}`}
+                                    onValueChange={(raw) => {
+                                        payment.setData('paid_amount', raw);
                                         clearPaidFieldError('paid_amount');
                                     }}
                                 />
@@ -890,18 +889,19 @@ function CorrectionForm({ invoice }: { invoice: Invoice }) {
             >
                 <div className="grid items-start gap-4 lg:grid-cols-[1fr_2fr_auto]">
                     <FormField htmlFor="delta" label="Nominal koreksi (Rp)" required>
-                        <TextInput
+                        <RupiahInput
                             id="delta"
                             name="delta_amount"
-                            type="number"
-                            step="0.01"
+                            allowDecimal
+                            allowNegative
                             required
+                            placeholder="Contoh: -50.000 atau 50.000"
                             value={correction.data.delta_amount}
                             aria-invalid={Boolean(deltaError)}
                             aria-describedby={deltaError ? 'delta-help delta-error' : 'delta-help'}
-                            className={deltaError ? 'border-danger-text' : ''}
-                            onChange={(event) => {
-                                correction.setData('delta_amount', event.target.value);
+                            className={`text-right ${deltaError ? 'border-danger-text' : ''}`}
+                            onValueChange={(raw) => {
+                                correction.setData('delta_amount', raw);
                                 setClientErrors((prev) =>
                                     prev.delta_amount ? { ...prev, delta_amount: undefined } : prev,
                                 );

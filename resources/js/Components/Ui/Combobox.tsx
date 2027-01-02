@@ -19,10 +19,7 @@ export interface ComboboxOption {
 
 export interface ComboboxProps {
     id?: string;
-    required?: boolean;
-    'aria-required'?: boolean;
-    'aria-invalid'?: boolean;
-    'aria-describedby'?: string;
+    name?: string;
     value: string;
     options: ComboboxOption[];
     onValueChange: (value: string) => void;
@@ -32,9 +29,17 @@ export interface ComboboxProps {
     emptyText?: string;
     loading?: boolean;
     disabled?: boolean;
+    required?: boolean;
+    clearable?: boolean;
+    hideSearchIcon?: boolean;
     shouldFilter?: boolean;
     matchKeywordsOnly?: boolean;
     className?: string;
+    'aria-label'?: string;
+    'aria-labelledby'?: string;
+    'aria-required'?: boolean;
+    'aria-invalid'?: boolean;
+    'aria-describedby'?: string;
 }
 
 function normalizeSearchText(text: string): string {
@@ -43,25 +48,31 @@ function normalizeSearchText(text: string): string {
 
 export default function Combobox({
     id,
-    required = false,
-    'aria-required': ariaRequired,
-    'aria-invalid': invalid,
-    'aria-describedby': describedBy,
+    name,
     value,
     options,
     onValueChange,
     onSearchChange,
-    placeholder = 'Pilih item...',
+    placeholder = 'Ketik untuk mencari...',
     searchPlaceholder,
     emptyText = 'Data tidak ditemukan.',
     loading = false,
     disabled = false,
+    required = false,
+    clearable = false,
+    hideSearchIcon = false,
     shouldFilter = true,
     matchKeywordsOnly = false,
     className,
+    'aria-label': ariaLabel,
+    'aria-labelledby': ariaLabelledBy,
+    'aria-required': ariaRequired,
+    'aria-invalid': ariaInvalid,
+    'aria-describedby': ariaDescribedBy,
 }: ComboboxProps) {
     const reactId = useId();
     const listId = `${reactId}-listbox`;
+    const wrapperRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
     const listRef = useRef<HTMLUListElement>(null);
 
@@ -69,46 +80,48 @@ export default function Combobox({
     const [isTyping, setIsTyping] = useState(false);
     const [query, setQuery] = useState('');
     const [activeIndex, setActiveIndex] = useState(0);
+    const [insideDialog, setInsideDialog] = useState(false);
 
     const selected = useMemo(
-        () => options.find((option) => option.value === value) ?? null,
+        () =>
+            value === ''
+                ? null
+                : (options.find((option) => option.value === value) ?? null),
         [options, value],
     );
 
     const visibleOptions = useMemo(() => {
         const normalizedQuery = isTyping ? normalizeSearchText(query) : '';
-        if (!normalizedQuery) {
+        if (!normalizedQuery || (!shouldFilter && !matchKeywordsOnly)) {
             return options;
         }
-        if (matchKeywordsOnly) {
-            return options.filter((option) =>
-                normalizeSearchText(option.keywords ?? '').includes(normalizedQuery),
-            );
-        }
-        if (!shouldFilter) {
-            return options;
-        }
-        return options.filter((option) =>
-            normalizeSearchText(
-                `${option.label} ${option.description ?? ''} ${option.keywords ?? ''}`,
-            ).includes(normalizedQuery),
-        );
+        const tokens = normalizedQuery.split(' ').filter(Boolean);
+        return options.filter((option) => {
+            const haystack = matchKeywordsOnly
+                ? normalizeSearchText(option.keywords ?? '')
+                : normalizeSearchText(
+                      `${option.label} ${option.description ?? ''} ${option.keywords ?? ''}`,
+                  );
+            return tokens.every((token) => haystack.includes(token));
+        });
     }, [isTyping, matchKeywordsOnly, options, query, shouldFilter]);
 
     useEffect(() => {
-        if (!open) {
+        if (visibleOptions.length === 0) {
+            setActiveIndex(-1);
             return;
         }
+        const selectedIdx = visibleOptions.findIndex((o) => o.value === value);
         setActiveIndex((prev) => {
-            if (visibleOptions.length === 0) {
-                return -1;
+            if (isTyping) {
+                return 0;
             }
-            if (prev >= 0 && prev < visibleOptions.length) {
-                return prev;
+            if (selectedIdx >= 0) {
+                return selectedIdx;
             }
-            return 0;
+            return prev >= 0 && prev < visibleOptions.length ? prev : 0;
         });
-    }, [open, visibleOptions.length]);
+    }, [visibleOptions, value, isTyping]);
 
     useEffect(() => {
         if (!open || activeIndex < 0 || !listRef.current) {
@@ -120,50 +133,50 @@ export default function Combobox({
         activeEl?.scrollIntoView({ block: 'nearest' });
     }, [open, activeIndex]);
 
-    const closeMenu = () => {
-        setOpen(false);
-        setIsTyping(false);
-        setQuery('');
-    };
-
     const openMenu = () => {
         if (disabled) {
             return;
         }
-        const selectedIndex = visibleOptions.findIndex(
-            (option) => option.value === value,
-        );
+        setInsideDialog(Boolean(wrapperRef.current?.closest('[role="dialog"]')));
+        const selectedIndex = visibleOptions.findIndex((o) => o.value === value);
         setActiveIndex(selectedIndex >= 0 ? selectedIndex : visibleOptions.length > 0 ? 0 : -1);
         setOpen(true);
     };
 
+    const closeMenu = () => {
+        setOpen(false);
+        setIsTyping(false);
+        setQuery('');
+        if (onSearchChange && query !== '') {
+            onSearchChange('');
+        }
+    };
+
     const selectOption = (option: ComboboxOption) => {
         onValueChange(option.value);
-        closeMenu();
-        if (matchKeywordsOnly) {
-            onSearchChange?.('');
+        setOpen(false);
+        setIsTyping(false);
+        setQuery('');
+        if (onSearchChange) {
+            onSearchChange('');
         }
         inputRef.current?.focus({ preventScroll: true });
     };
 
     const handleInputChange = (next: string) => {
+        if (!open) {
+            openMenu();
+        }
         setIsTyping(true);
         setQuery(next);
         setActiveIndex(0);
-        if (!open) {
-            setOpen(true);
-        }
         onSearchChange?.(next);
     };
 
     const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-        if (disabled) {
+        if (disabled || event.nativeEvent.isComposing) {
             return;
         }
-        if (event.nativeEvent.isComposing) {
-            return;
-        }
-
         if (event.key === 'ArrowDown') {
             event.preventDefault();
             if (!open) {
@@ -171,13 +184,10 @@ export default function Combobox({
                 return;
             }
             if (visibleOptions.length > 0) {
-                setActiveIndex((prev) =>
-                    prev < visibleOptions.length - 1 ? prev + 1 : 0,
-                );
+                setActiveIndex((prev) => (prev + 1) % visibleOptions.length);
             }
             return;
         }
-
         if (event.key === 'ArrowUp') {
             event.preventDefault();
             if (!open) {
@@ -185,33 +195,27 @@ export default function Combobox({
                 return;
             }
             if (visibleOptions.length > 0) {
-                setActiveIndex((prev) =>
-                    prev > 0 ? prev - 1 : visibleOptions.length - 1,
+                setActiveIndex(
+                    (prev) => (prev - 1 + visibleOptions.length) % visibleOptions.length,
                 );
             }
             return;
         }
-
-        if (event.key === 'Enter') {
-            if (!open) {
-                return;
-            }
+        if (event.key === 'Enter' && open) {
             event.preventDefault();
             if (activeIndex >= 0 && visibleOptions[activeIndex]) {
                 selectOption(visibleOptions[activeIndex]);
             }
             return;
         }
-
-        if (event.key === 'Escape') {
-            if (open) {
-                event.preventDefault();
-                event.stopPropagation();
-                closeMenu();
-                if (matchKeywordsOnly) {
-                    onSearchChange?.('');
-                }
-            }
+        if (event.key === 'Escape' && open) {
+            event.preventDefault();
+            event.stopPropagation();
+            closeMenu();
+            return;
+        }
+        if (event.key === 'Tab' && open) {
+            closeMenu();
         }
     };
 
@@ -223,6 +227,90 @@ export default function Combobox({
     const effectivePlaceholder = open && isTyping
         ? (searchPlaceholder ?? placeholder)
         : placeholder;
+    const showClear =
+        !disabled && ((isTyping && query !== '') || ((clearable || !required) && value !== ''));
+
+    const dropdownContent = (
+        <PopoverPrimitive.Content
+            align="start"
+            sideOffset={4}
+            onOpenAutoFocus={(event) => event.preventDefault()}
+            onCloseAutoFocus={(event) => event.preventDefault()}
+            onInteractOutside={(event) => {
+                if (wrapperRef.current?.contains(event.target as Node)) {
+                    event.preventDefault();
+                }
+            }}
+            className="z-[60] w-[var(--radix-popover-trigger-width)] min-w-[220px] rounded-2xl border border-line bg-white p-1.5 shadow-popover"
+        >
+            <ul
+                ref={listRef}
+                id={listId}
+                role="listbox"
+                className="max-h-60 overflow-y-auto overscroll-contain"
+            >
+                {loading && visibleOptions.length === 0 ? (
+                    <li
+                        role="presentation"
+                        className="flex items-center justify-center gap-2 px-3 py-5 text-center text-small text-muted"
+                    >
+                        <Icon name="loader" className="h-4 w-4 animate-spin text-primary" />
+                        <span>Memuat data...</span>
+                    </li>
+                ) : visibleOptions.length === 0 ? (
+                    <li
+                        role="presentation"
+                        className="px-3 py-5 text-center text-small text-muted"
+                    >
+                        {emptyText}
+                    </li>
+                ) : (
+                    visibleOptions.map((option, index) => {
+                        const isSelected = option.value === value;
+                        const isActive = index === activeIndex;
+                        return (
+                            <li
+                                key={`${option.value}-${index}`}
+                                id={`${listId}-option-${index}`}
+                                data-option-index={index}
+                                role="option"
+                                aria-selected={isSelected}
+                                onMouseEnter={() => setActiveIndex(index)}
+                                onMouseDown={(event) => {
+                                    event.preventDefault();
+                                    selectOption(option);
+                                }}
+                                className={cn(
+                                    'flex cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm transition',
+                                    isActive
+                                        ? 'bg-lime-tint text-pine-dark'
+                                        : isSelected
+                                          ? 'bg-lime-tint/70 font-semibold text-pine-dark'
+                                          : 'text-ink hover:bg-surface-low',
+                                    isSelected && 'font-semibold',
+                                )}
+                            >
+                                <div className="min-w-0">
+                                    <div className="truncate">{option.label}</div>
+                                    {option.description && (
+                                        <div className="truncate text-xs text-muted">
+                                            {option.description}
+                                        </div>
+                                    )}
+                                </div>
+                                {isSelected && (
+                                    <Icon
+                                        name="check-plain"
+                                        className="h-4 w-4 shrink-0 text-pine-dark"
+                                    />
+                                )}
+                            </li>
+                        );
+                    })
+                )}
+            </ul>
+        </PopoverPrimitive.Content>
+    );
 
     return (
         <PopoverPrimitive.Root
@@ -237,15 +325,22 @@ export default function Combobox({
         >
             <PopoverPrimitive.Anchor asChild>
                 <div
+                    ref={wrapperRef}
                     className={cn(
-                        'relative flex w-full items-center gap-1.5 rounded-full border bg-white px-4 py-2 text-sm text-ink shadow-card transition-colors',
-                        invalid
+                        'relative flex w-full items-center gap-1.5 rounded-full border bg-white px-3.5 py-2 text-sm text-ink shadow-card transition-colors',
+                        ariaInvalid
                             ? 'border-danger-text focus-within:border-danger-text focus-within:ring-2 focus-within:ring-danger-text/20'
                             : 'border-line hover:border-sage-teal/60 focus-within:border-sage-teal focus-within:ring-2 focus-within:ring-sage-teal/20',
                         disabled && 'cursor-not-allowed bg-surface-low text-muted hover:border-line',
                         className,
                     )}
                 >
+                    {!hideSearchIcon && (
+                        <Icon
+                            name="search"
+                            className="h-3.5 w-3.5 shrink-0 text-muted"
+                        />
+                    )}
                     <input
                         ref={inputRef}
                         id={id}
@@ -255,14 +350,17 @@ export default function Combobox({
                         aria-expanded={open}
                         aria-controls={open ? listId : undefined}
                         aria-activedescendant={activeOptionId}
+                        aria-label={ariaLabel}
+                        aria-labelledby={ariaLabelledBy}
                         aria-required={required || ariaRequired ? true : undefined}
-                        aria-invalid={invalid}
-                        aria-describedby={describedBy}
+                        aria-invalid={ariaInvalid}
+                        aria-describedby={ariaDescribedBy}
                         autoComplete="off"
                         autoCorrect="off"
                         autoCapitalize="none"
                         spellCheck={false}
                         disabled={disabled}
+                        required={required && !value}
                         value={inputValue}
                         placeholder={effectivePlaceholder}
                         onFocus={(event) => {
@@ -280,9 +378,6 @@ export default function Combobox({
                         onBlur={() => {
                             if (open) {
                                 closeMenu();
-                                if (matchKeywordsOnly) {
-                                    onSearchChange?.('');
-                                }
                             } else if (isTyping) {
                                 setIsTyping(false);
                                 setQuery('');
@@ -290,21 +385,33 @@ export default function Combobox({
                         }}
                         className="w-full min-w-0 border-0 bg-transparent p-0 text-inherit placeholder:text-muted focus:outline-none focus:ring-0 disabled:cursor-not-allowed"
                     />
+                    {name && (
+                        <input
+                            type="hidden"
+                            name={name}
+                            value={value}
+                            disabled={disabled}
+                        />
+                    )}
                     {loading && (
                         <Icon
                             name="loader"
                             className="h-4 w-4 shrink-0 animate-spin text-primary"
                         />
                     )}
-                    {!required && !disabled && value !== '' && (
+                    {showClear && (
                         <button
                             type="button"
                             tabIndex={-1}
                             aria-label="Hapus pilihan"
                             onMouseDown={(event) => event.preventDefault()}
                             onClick={() => {
-                                onValueChange('');
+                                setQuery('');
+                                setIsTyping(false);
                                 onSearchChange?.('');
+                                if ((clearable || !required) && value !== '') {
+                                    onValueChange('');
+                                }
                                 closeMenu();
                                 inputRef.current?.focus({ preventScroll: true });
                             }}
@@ -334,76 +441,12 @@ export default function Combobox({
                 </div>
             </PopoverPrimitive.Anchor>
 
-            <PopoverPrimitive.Portal>
-                <PopoverPrimitive.Content
-                    align="start"
-                    sideOffset={4}
-                    onOpenAutoFocus={(event) => event.preventDefault()}
-                    onCloseAutoFocus={(event) => event.preventDefault()}
-                    className="z-50 w-[var(--radix-popover-trigger-width)] min-w-[240px] rounded-2xl border border-line bg-white p-1.5 shadow-popover"
-                >
-                    <ul
-                        ref={listRef}
-                        id={listId}
-                        role="listbox"
-                        className="max-h-60 overflow-y-auto overscroll-contain"
-                    >
-                        {visibleOptions.length === 0 ? (
-                            <li
-                                role="presentation"
-                                className="px-3 py-5 text-center text-small text-muted"
-                            >
-                                {loading ? 'Memuat data...' : emptyText}
-                            </li>
-                        ) : (
-                            visibleOptions.map((option, index) => {
-                                const isSelected = option.value === value;
-                                const isActive = index === activeIndex;
-                                return (
-                                    <li
-                                        key={`${option.value}-${index}`}
-                                        id={`${listId}-option-${index}`}
-                                        data-option-index={index}
-                                        role="option"
-                                        aria-selected={isSelected}
-                                        onMouseEnter={() => setActiveIndex(index)}
-                                        onMouseDown={(event) => {
-                                            event.preventDefault();
-                                            selectOption(option);
-                                        }}
-                                        className={cn(
-                                            'flex cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm transition',
-                                            isActive
-                                                ? 'bg-lime-tint text-pine-dark'
-                                                : isSelected
-                                                  ? 'bg-lime-tint/70 font-semibold text-pine-dark'
-                                                  : 'text-ink hover:bg-surface-low',
-                                            isSelected && 'font-semibold',
-                                        )}
-                                    >
-                                        <div className="min-w-0">
-                                            <div className="truncate">
-                                                {option.label}
-                                            </div>
-                                            {option.description && (
-                                                <div className="truncate text-xs text-muted">
-                                                    {option.description}
-                                                </div>
-                                            )}
-                                        </div>
-                                        {isSelected && (
-                                            <Icon
-                                                name="check-plain"
-                                                className="h-4 w-4 shrink-0 text-pine-dark"
-                                            />
-                                        )}
-                                    </li>
-                                );
-                            })
-                        )}
-                    </ul>
-                </PopoverPrimitive.Content>
-            </PopoverPrimitive.Portal>
+            {open &&
+                (insideDialog ? (
+                    dropdownContent
+                ) : (
+                    <PopoverPrimitive.Portal>{dropdownContent}</PopoverPrimitive.Portal>
+                ))}
         </PopoverPrimitive.Root>
     );
 }

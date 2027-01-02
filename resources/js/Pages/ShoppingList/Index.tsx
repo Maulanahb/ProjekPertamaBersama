@@ -10,7 +10,7 @@ import BelanjaPackingWorkspace, {
     type ShoppingOrder,
 } from '@/Components/Shopping/BelanjaPackingWorkspace';
 import Badge from '@/Components/Ui/Badge';
-import Combobox from '@/Components/Ui/Combobox';
+import Combobox, { type ComboboxOption } from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
@@ -326,23 +326,28 @@ function Allocation({ sources, chosen, rows, purchaseHref }: Pick<Props, 'source
             <p className="mt-1 text-xs text-muted">
                 Hanya penerimaan kondisi baik yang sudah dikonfirmasi gudang. Alokasi dibatasi sisa nota dan saldo bebas bersama (tidak dihitung ganda).
             </p>
-            <select
-                className="mt-2 block w-full rounded-xl border border-outline bg-white px-3 py-2 text-xs font-medium text-ink focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                aria-label="Nota pembelian"
-                value={id}
-                onChange={(e) => {
-                    setId(e.target.value);
-                    setManual({});
-                    setError('');
-                }}
-            >
-                <option value="">Pilih nota pembelian dan barang</option>
-                {sources.map((s) => (
-                    <option key={s.id} value={s.id}>
-                        {formatDate(s.date)} · {s.receipt} · {s.name} · {remainingText(s.remaining, s.unit)}
-                    </option>
-                ))}
-            </select>
+            <div className="mt-2">
+                <Combobox
+                    id="allocation-source-select"
+                    aria-label="Nota pembelian"
+                    value={id}
+                    options={sources.map((s): ComboboxOption => ({
+                        value: String(s.id),
+                        label: `${formatDate(s.date)} · ${s.receipt} · ${s.name}`,
+                        description: remainingText(s.remaining, s.unit),
+                        keywords: `${s.date} ${s.receipt} ${s.name} ${s.unit}`,
+                    }))}
+                    clearable
+                    onValueChange={(nextId) => {
+                        setId(nextId);
+                        setManual({});
+                        setError('');
+                    }}
+                    placeholder="Cari & pilih nota penerimaan & barang..."
+                    emptyText="Nota penerimaan tidak ditemukan."
+                    className="bg-white py-2 text-xs"
+                />
+            </div>
             {source && (
                 <form
                     className="mt-3 space-y-3"

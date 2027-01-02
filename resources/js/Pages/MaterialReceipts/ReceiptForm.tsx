@@ -988,17 +988,16 @@ export default function ReceiptForm(props: ReceiptFormProps) {
                                     <label htmlFor="invoice_total" className="block text-xs font-semibold text-ink">
                                         Total tertulis di nota (opsional)
                                     </label>
-                                    <input
+                                    <RupiahInput
                                         id="invoice_total"
-                                        type="number"
-                                        min="0"
-                                        step="0.01"
-                                        className={`${FORM_INPUT_CLASS} mt-1`}
+                                        allowDecimal
+                                        placeholder="Contoh: 250.000"
+                                        className="mt-1 text-right tabular-nums"
                                         value={data.invoice_total}
                                         aria-invalid={Boolean(combinedErrors.invoice_total)}
                                         aria-describedby={combinedErrors.invoice_total ? 'invoice_total-error' : undefined}
-                                        onChange={(e) => {
-                                            setData('invoice_total', e.target.value);
+                                        onValueChange={(raw) => {
+                                            setData('invoice_total', raw);
                                             clearFieldError('invoice_total');
                                         }}
                                     />
@@ -1492,8 +1491,9 @@ export default function ReceiptForm(props: ReceiptFormProps) {
                                         >
                                             <RupiahInput
                                                 id={`${prefix}.unit_price`}
+                                                allowDecimal
                                                 required={!data.purchase_order_id}
-                                                placeholder="0"
+                                                placeholder="Contoh: 35.000"
                                                 value={String(item.unit_price ?? '')}
                                                 aria-invalid={Boolean(combinedErrors[`${prefix}.unit_price`])}
                                                 aria-describedby={priceDescribedBy}
