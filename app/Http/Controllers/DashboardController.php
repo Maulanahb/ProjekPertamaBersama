@@ -31,10 +31,14 @@ class DashboardController extends Controller
         /** @var User $user */
         $user = $request->user();
         $period = is_string($request->query('period')) ? $request->query('period') : null;
+        $rawCustomerId = $request->query('customer_id');
+        $customerId = (is_string($rawCustomerId) || is_int($rawCustomerId)) && ctype_digit((string) $rawCustomerId)
+            ? (int) $rawCustomerId
+            : null;
         $canViewProfit = $user->canViewProfitAndMargin();
 
         return Inertia::render('Dashboards/PtMasAdmin', [
-            ...$analytics->summary($period, $canViewProfit),
+            ...$analytics->summary($period, $canViewProfit, $customerId),
             'canViewProfit' => $canViewProfit,
         ]);
     }

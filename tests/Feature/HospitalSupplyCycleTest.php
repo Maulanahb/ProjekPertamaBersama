@@ -207,7 +207,7 @@ class HospitalSupplyCycleTest extends TestCase
                     $labels = collect($groups)->flatMap(fn ($g) => collect($g['items'])->pluck('label'))->values()->all();
 
                     return $labels === [
-                        'Beranda & Margin',
+                        'Dashboard',
                         'Intake PO Masuk',
                         'Pesanan & Nota Kirim',
                         'Harga Beli',

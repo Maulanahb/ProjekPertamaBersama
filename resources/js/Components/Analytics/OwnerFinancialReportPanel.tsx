@@ -20,13 +20,23 @@ interface Props {
     period: string;
     report: OwnerFinancialReport;
     reconciliation: TimeReconciliationSummary;
+    selectedCustomerName?: string | null;
 }
 
 type ReportRow = OwnerReportHospitalRow | OwnerReportItemRow;
 type BreakdownRow = OwnerReportHospitalItemBreakdown | OwnerReportItemHospitalBreakdown;
 
 const tabs = ['Ringkasan Usaha', 'Per Rumah Sakit', 'Per Barang'];
-const financialColumns = ['Omzet', 'Estimasi HPP', 'Estimasi Laba Kotor', 'Estimasi Margin Kotor'];
+const financialColumns = ['Omzet', 'HPP (Modal Barang)', 'Laba Kotor', 'Margin Kotor'];
+const EXPENSE_CATEGORY_LABELS: Record<string, string> = {
+    salary: 'Gaji Karyawan',
+    tax: 'Pajak',
+    manpower: 'Tenaga Kerja / Sortir',
+    shipping: 'Ongkir / Pengiriman',
+    transport: 'Armada / Pendingin',
+    waste: 'Susut / Bahan Rusak',
+    other: 'Operasional Lainnya',
+};
 const linkStyle = 'inline-flex min-h-8 items-center focus-visible:ring-2 focus-visible:ring-primary font-semibold text-primary underline underline-offset-2 hover:text-primary-dark';
 
 export function formatInvoiceAdjustment(value = 0) {
@@ -92,35 +102,113 @@ function Reconciliation({ data }: { data: TimeReconciliationSummary }) {
     );
 }
 
-function BusinessSummary({ business }: { business: OwnerFinancialReport['business'] }) {
+function BusinessSummary({
+    business,
+    selectedCustomerName,
+}: {
+    business: OwnerFinancialReport['business'];
+    selectedCustomerName?: string | null;
+}) {
     const complete = business.is_cost_complete;
     const adjustment = business.invoice_adjustment ?? 0;
     const correction = formatInvoiceAdjustment(adjustment);
-    const operatingLoss = complete && (business.estimated_operating_profit ?? 0) < 0;
-    const entries = [
-        ...(correction ? [
-            ['Omzet Bruto Nota', formatRupiah(business.gross_revenue ?? business.total_revenue - adjustment)],
-            ['Koreksi Invoice Final', correction],
-        ] : []),
-        [correction ? 'Omzet Terkoreksi' : 'Omzet', formatRupiah(business.total_revenue)],
-        ['Estimasi HPP', estimate(business.estimated_cogs, complete)],
-        ['Estimasi Laba Kotor', estimate(business.estimated_gross_profit, complete), estimate(business.estimated_gross_margin_pct, complete, true)],
-        ['Biaya Operasional', formatRupiah(business.operational_expenses)],
-        ['Estimasi Laba Operasional', estimate(business.estimated_operating_profit, complete), estimate(business.estimated_operating_margin_pct, complete, true)],
-    ] as const;
+    const isFilteredHospital = Boolean(selectedCustomerName);
+    const operatingLoss = !isFilteredHospital && complete && (business.estimated_operating_profit ?? 0) < 0;
+    const expenseCategories = business.expenses_by_category ?? [];
 
     return (
         <>
+            {isFilteredHospital && (
+                <p className="mb-3 rounded-lg border border-info-border bg-info-bg px-3.5 py-2.5 text-xs text-info-text">
+                    {`Filter aktif untuk ${selectedCustomerName}. Omzet, HPP, dan Laba Kotor mencerminkan transaksi RS ini. Biaya operasional (gaji, pajak, operasional) dicatat di tingkat seluruh usaha sehingga Laba Bersih dihitung pada tampilan Semua Rumah Sakit.`}
+                </p>
+            )}
             <dl className="divide-y divide-line text-sm text-ink">
-                {entries.map(([label, value, margin]) => (
-                    <div key={label} className={`flex flex-wrap items-baseline justify-between gap-2 px-3 py-3 last:bg-canvas last:font-bold ${operatingLoss ? 'last:text-danger-text' : ''}`}>
-                        <dt>{label}</dt>
-                        <dd className="ml-auto flex flex-wrap items-baseline justify-end gap-x-5 text-right tabular-nums">
-                            {margin && <span className="text-xs font-medium">Estimasi Margin · {margin}</span>}
-                            <span className="min-w-32 font-semibold">{value}</span>
-                        </dd>
-                    </div>
-                ))}
+                {correction && (
+                    <>
+                        <div className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-3">
+                            <dt>Omzet Bruto Nota</dt>
+                            <dd className="ml-auto min-w-32 text-right font-semibold tabular-nums">
+                                {formatRupiah(business.gross_revenue ?? business.total_revenue - adjustment)}
+                            </dd>
+                        </div>
+                        <div className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-3">
+                            <dt>Koreksi Invoice Final</dt>
+                            <dd className="ml-auto min-w-32 text-right font-semibold tabular-nums">{correction}</dd>
+                        </div>
+                    </>
+                )}
+                <div className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-3">
+                    <dt>
+                        <span className="font-semibold">{correction ? 'Omzet Bersih (Terkoreksi)' : 'Omzet (Total Penjualan)'}</span>
+                        <span className="block text-xs text-muted">Jumlah barang terkirim dikali Harga Kontrak RS</span>
+                    </dt>
+                    <dd className="ml-auto min-w-32 text-right font-semibold tabular-nums">
+                        {formatRupiah(business.total_revenue)}
+                    </dd>
+                </div>
+                <div className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-3">
+                    <dt>
+                        <span className="font-semibold">HPP (Modal Barang)</span>
+                        <span className="block text-xs text-muted">Total modal pembelian bahan baku yang terkirim</span>
+                    </dt>
+                    <dd className="ml-auto min-w-32 text-right font-semibold tabular-nums">
+                        {estimate(business.estimated_cogs, complete)}
+                    </dd>
+                </div>
+                <div className="flex flex-wrap items-baseline justify-between gap-2 bg-slate-50/70 px-3 py-3">
+                    <dt>
+                        <span className="font-semibold">Laba Kotor (Omzet - HPP)</span>
+                        <span className="block text-xs text-muted">Keuntungan penjualan sebelum dikurangi biaya operasional</span>
+                    </dt>
+                    <dd className="ml-auto flex flex-wrap items-baseline justify-end gap-x-5 text-right tabular-nums">
+                        <span className="text-xs font-medium text-muted">
+                            Margin Kotor · {estimate(business.estimated_gross_margin_pct, complete, true)}
+                        </span>
+                        <span className="min-w-32 font-bold">
+                            {estimate(business.estimated_gross_profit, complete)}
+                        </span>
+                    </dd>
+                </div>
+                {!isFilteredHospital && (
+                    <>
+                        <div className="px-3 py-3">
+                            <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                <dt>
+                                    <span className="font-semibold">Biaya Operasional</span>
+                                    <span className="block text-xs text-muted">Gaji karyawan, pajak, pengiriman, armada, dan biaya rutin lainnya</span>
+                                </dt>
+                                <dd className="ml-auto min-w-32 text-right font-semibold tabular-nums">
+                                    {formatRupiah(business.operational_expenses)}
+                                </dd>
+                            </div>
+                            {expenseCategories.length > 0 && (
+                                <ul className="mt-2 space-y-1 border-t border-dashed border-line pt-2 pl-3 text-xs text-muted">
+                                    {expenseCategories.map((cat) => (
+                                        <li key={cat.category} className="flex items-center justify-between gap-2 tabular-nums">
+                                            <span>{`${EXPENSE_CATEGORY_LABELS[cat.category] ?? cat.category} (${cat.count})`}</span>
+                                            <span className="font-medium text-ink">{formatRupiah(cat.total)}</span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </div>
+                        <div className={`flex flex-wrap items-baseline justify-between gap-2 bg-canvas px-3 py-3.5 font-bold ${operatingLoss ? 'text-danger-text' : 'text-ink'}`}>
+                            <dt>
+                                <span>Laba Bersih (Laba Kotor - Biaya Operasional)</span>
+                                <span className="block text-xs font-normal text-muted">Keuntungan bersih usaha setelah seluruh pengeluaran</span>
+                            </dt>
+                            <dd className="ml-auto flex flex-wrap items-baseline justify-end gap-x-5 text-right tabular-nums">
+                                <span className="text-xs font-semibold">
+                                    Margin Bersih · {estimate(business.estimated_operating_margin_pct, complete, true)}
+                                </span>
+                                <span className="min-w-32 text-base font-bold">
+                                    {estimate(business.estimated_operating_profit, complete)}
+                                </span>
+                            </dd>
+                        </div>
+                    </>
+                )}
             </dl>
             {correction && (
                 <p className="mt-3 text-sm text-muted">
@@ -206,7 +294,7 @@ function ReportDetails({ row }: { row: ReportRow }) {
             ) : <p className="text-sm text-muted">Belum ada rincian penjualan.</p>}
 
             {row.notas.length > 0 ? (
-                <ReportTable title="Jejak Nota" columns={['Nota dan pesanan', 'Tanggal kirim', 'Omzet', 'Estimasi HPP', 'Estimasi Laba Kotor']} actions="Dokumen">
+                <ReportTable title="Jejak Nota" columns={['Nota dan pesanan', 'Tanggal kirim', 'Omzet', 'HPP (Modal Barang)', 'Laba Kotor']} actions="Dokumen">
                     {row.notas.map((nota, index) => (
                         <tr key={`${nota.order_id}-${index}`}>
                             <th scope="row">
@@ -380,7 +468,7 @@ function SalesReport({ rows, byItem = false }: { rows: ReportRow[]; byItem?: boo
     );
 }
 
-export default function OwnerFinancialReportPanel({ period, report, reconciliation }: Props) {
+export default function OwnerFinancialReportPanel({ period, report, reconciliation, selectedCustomerName }: Props) {
     const { business } = report;
     const unallocated = formatInvoiceAdjustment(report.unallocated_invoice_adjustment);
     const [activeTab, setActiveTab] = useState(0);
@@ -404,14 +492,16 @@ export default function OwnerFinancialReportPanel({ period, report, reconciliati
         <>
             <Reconciliation data={reconciliation} />
             <Card className="mb-6 min-w-0">
-                <h2 className="font-display text-h3 text-ink">Laporan Keuangan Periode {formatPeriodMonth(period)}</h2>
-                <p className="mt-1 text-sm text-muted">Metode HPP · {report.hpp_method_label}</p>
+                <h2 className="font-display text-h3 text-ink">
+                    {`Laporan Keuangan Periode ${formatPeriodMonth(period)}${selectedCustomerName ? ` — ${selectedCustomerName}` : ''}`}
+                </h2>
+                <p className="mt-1 text-sm text-muted">Dasar perhitungan HPP · {report.hpp_method_label}</p>
                 {!business.is_cost_complete && (
                     <div role="status" className="mt-4 rounded-lg border border-warning-border bg-warning-bg p-4 text-sm text-warning-text">
                         <Badge variant="warning">Biaya belum lengkap</Badge>
                         <p className="mt-2">
                             Omzet terverifikasi <strong>{formatRupiah(business.total_revenue)}</strong>.
-                            Biaya untuk {business.incomplete_lines_count} baris belum lengkap.
+                            Modal barang untuk {business.incomplete_lines_count} baris belum lengkap.
                             Laba tidak ditampilkan secara parsial.
                         </p>
                     </div>
@@ -437,7 +527,7 @@ export default function OwnerFinancialReportPanel({ period, report, reconciliati
                     ))}
                 </div>
                 <div role="tabpanel" aria-labelledby={`${id}-tab-0`} hidden={activeTab !== 0} tabIndex={activeTab === 0 ? 0 : undefined}>
-                    <div className="pt-4"><BusinessSummary business={business} /></div>
+                    <div className="pt-4"><BusinessSummary business={business} selectedCustomerName={selectedCustomerName} /></div>
                 </div>
                 <div role="tabpanel" aria-labelledby={`${id}-tab-1`} hidden={activeTab !== 1} tabIndex={activeTab === 1 && !report.by_hospital.length ? 0 : undefined}>
                     <div className="pt-4">{activeTab === 1 && <SalesReport rows={report.by_hospital} />}</div>

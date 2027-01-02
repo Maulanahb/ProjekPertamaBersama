@@ -22,10 +22,14 @@ class MarginDashboardController extends Controller
     public function index(Request $request): InertiaResponse
     {
         $period = is_string($request->query('period')) ? $request->query('period') : null;
+        $rawCustomerId = $request->query('customer_id');
+        $customerId = (is_string($rawCustomerId) || is_int($rawCustomerId)) && ctype_digit((string) $rawCustomerId)
+            ? (int) $rawCustomerId
+            : null;
         $canViewProfit = $request->user()?->canViewProfitAndMargin() ?? false;
 
         return Inertia::render('Dashboards/PtMasAdmin', [
-            ...$this->analytics->summary($period, $canViewProfit),
+            ...$this->analytics->summary($period, $canViewProfit, $customerId),
             'canViewProfit' => $canViewProfit,
         ]);
     }
@@ -68,7 +72,7 @@ class MarginDashboardController extends Controller
     {
         $validated = $request->validate([
             'expense_date' => ['required', 'date_format:Y-m-d'],
-            'category' => ['required', 'in:shipping,manpower,waste,transport,other'],
+            'category' => ['required', 'in:salary,tax,shipping,manpower,waste,transport,other'],
             'description' => ['required', 'string', 'max:255'],
             'amount' => ['required', 'numeric', 'gt:0'],
         ]);
@@ -84,6 +88,13 @@ class MarginDashboardController extends Controller
             'created_by' => $actor->id,
         ]);
 
-        return back()->with('success', 'Beban operasional berhasil dicatat ke estimasi laba operasional usaha.');
+        return back()->with('success', 'Biaya operasional berhasil dicatat dan langsung mengurangi laba bersih.');
+    }
+
+    public function destroyExpense(OperationalExpense $operationalExpense): RedirectResponse
+    {
+        $operationalExpense->delete();
+
+        return back()->with('success', 'Biaya operasional berhasil dihapus.');
     }
 }

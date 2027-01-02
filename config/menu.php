@@ -10,7 +10,7 @@ return [
     // 1. Super Admin (Pemilik PT MAS) — Menu inti terkelompok rapi tanpa dropdown
     'super_admin' => [
         ['title' => 'Utama', 'items' => [
-            ['label' => 'Beranda & Margin', 'route' => 'dashboard', 'icon' => 'activity'],
+            ['label' => 'Dashboard', 'route' => 'dashboard', 'icon' => 'activity'],
         ]],
         ['title' => 'Operasional RS', 'items' => [
             ['label' => 'Intake PO Masuk', 'route' => ['order-intakes.index'], 'icon' => 'inbox'],
@@ -49,7 +49,7 @@ return [
         ]],
     ],
 
-    // 3. Gudang & Pengiriman — Operasional Fisik, Timbang Aktual & Retur (Harga Beli & Margin Dikunci)
+    // 3. Gudang & Pengiriman — Operasional Fisik, Timbang Aktual, Retur & Pencatatan Harga Beli Harian
     'gudang' => [
         ['title' => 'Utama', 'items' => [$dashboard]],
         ['title' => 'Pengiriman RS', 'items' => [
@@ -58,6 +58,7 @@ return [
         ]],
         ['title' => 'Persediaan', 'items' => [
             ['label' => 'Stok Bahan Baku', 'route' => ['ingredients.index'], 'icon' => 'package'],
+            ['label' => 'Harga Beli', 'route' => ['admin.purchase-prices.index'], 'icon' => 'book'],
             $kartuStok,
             $penerimaan,
         ]],

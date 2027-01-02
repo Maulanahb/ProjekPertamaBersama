@@ -5,6 +5,7 @@ import type {
     TextareaHTMLAttributes,
 } from 'react';
 import Icon from '@/Components/Ui/Icon';
+import Combobox from '@/Components/Ui/Combobox';
 import { cn } from '@/lib/utils';
 
 export const FORM_INPUT_CLASS =
@@ -219,13 +220,24 @@ const MONTHS = [
 ];
 
 export function MonthInput({
-    name, value, defaultValue = '', onChange, required, disabled, className, ...props
+    id, name, value, defaultValue = '', onChange, required, disabled, className,
+    'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledBy,
 }: MonthInputProps) {
-    const [field, draft, setDraft] = useCalendarField<HTMLSelectElement>(value, defaultValue);
+    const [, draft, setDraft] = useCalendarField<HTMLInputElement>(value, defaultValue);
     const [year, month = ''] = draft.split('-');
     const center = Number(year) || 2027;
     const first = Math.max(1, Math.min(2024, center - 3));
     const last = Math.min(9999, Math.max(2030, center + 3));
+
+    const monthOptions = MONTHS.map((label, index) => {
+        const val = String(index + 1).padStart(2, '0');
+        return { value: val, label, keywords: `${label} ${val} ${index + 1}` };
+    });
+
+    const yearOptions = Array.from({ length: last - first + 1 }, (_, index) => {
+        const option = String(first + index).padStart(4, '0');
+        return { value: option, label: option, keywords: option };
+    });
 
     function update(nextYear: string, nextMonth: string) {
         const next = `${nextYear}-${nextMonth}`;
@@ -235,30 +247,35 @@ export function MonthInput({
     }
 
     return (
-        <span className={cn('flex min-w-0 gap-2', className)}>
-            <select
-                {...props} ref={field} aria-label={props['aria-label'] ?? (props.id ? undefined : 'Bulan')}
-                className={cn(FORM_INPUT_CLASS, 'w-auto min-w-0 flex-auto pr-8')}
-                required={required || !!year} disabled={disabled} value={month}
-                onChange={(event) => update(year, event.target.value)}
-            >
-                <option value="" disabled={required}>Bulan</option>
-                {MONTHS.map((label, index) => (
-                    <option key={label} value={String(index + 1).padStart(2, '0')}>{label}</option>
-                ))}
-            </select>
-            <select
-                aria-label={props['aria-label'] ? `Tahun ${props['aria-label']}` : 'Tahun'}
-                className={cn(FORM_INPUT_CLASS, 'w-auto pr-8')}
-                required={required || !!month} disabled={disabled} value={year}
-                onChange={(event) => update(event.target.value, month)}
-            >
-                <option value="" disabled={required}>Tahun</option>
-                {Array.from({ length: last - first + 1 }, (_, index) => {
-                    const option = String(first + index).padStart(4, '0');
-                    return <option key={option}>{option}</option>;
-                })}
-            </select>
+        <span className={cn('flex min-w-0 items-center gap-2', className)}>
+            <span className="w-36 min-w-0 sm:w-40">
+                <Combobox
+                    id={id}
+                    value={month}
+                    options={monthOptions}
+                    onValueChange={(nextMonth) => update(year || String(center), nextMonth)}
+                    placeholder="Cari bulan..."
+                    emptyText="Bulan tidak ditemukan."
+                    disabled={disabled}
+                    required={required || !!year}
+                    aria-label={ariaLabel ?? (id ? undefined : 'Bulan')}
+                    aria-labelledby={ariaLabelledBy}
+                    className="h-9 rounded-[20px] py-1 text-xs leading-tight"
+                />
+            </span>
+            <span className="w-24 shrink-0 sm:w-28">
+                <Combobox
+                    value={year}
+                    options={yearOptions}
+                    onValueChange={(nextYear) => update(nextYear, month)}
+                    placeholder="Tahun..."
+                    emptyText="Tahun tidak ditemukan."
+                    disabled={disabled}
+                    required={required || !!month}
+                    aria-label={ariaLabel ? `Tahun ${ariaLabel}` : 'Tahun'}
+                    className="h-9 rounded-[20px] py-1 text-xs leading-tight tabular-nums"
+                />
+            </span>
             {name && <input type="hidden" name={name} value={year && month ? draft : ''} disabled={disabled} />}
         </span>
     );

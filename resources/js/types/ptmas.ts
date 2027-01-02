@@ -336,6 +336,12 @@ export interface OwnerReportItemRow {
     purchase_sources: OwnerReportPurchaseSource[];
 }
 
+export interface ExpenseCategorySubtotal {
+    category: string;
+    count: number;
+    total: number;
+}
+
 export interface OwnerFinancialReport {
     hpp_method_label: string;
     unallocated_invoice_adjustment?: number;
@@ -348,6 +354,7 @@ export interface OwnerFinancialReport {
         estimated_gross_profit: number | null;
         estimated_gross_margin_pct: number | null;
         operational_expenses: number;
+        expenses_by_category?: ExpenseCategorySubtotal[];
         estimated_operating_profit: number | null;
         estimated_operating_margin_pct: number | null;
         is_cost_complete: boolean;
@@ -397,6 +404,7 @@ export interface PurchasePriceRiskItem {
     active_price_period_label: string | null;
     latest_buy_price: number | null;
     latest_buy_date: string | null;
+    latest_buy_source?: 'purchase_receipt' | 'market_note' | 'none';
     latest_receipt_id: number | null;
     latest_receipt_number: string | null;
     latest_supplier_name: string | null;
