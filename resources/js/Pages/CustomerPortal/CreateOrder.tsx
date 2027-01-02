@@ -169,8 +169,8 @@ export default function CustomerCreateOrder({ poNumber, today, draftIntakes = []
                                 ? 'Pilih berkas PO (.xlsx, .pdf, .jpg, .png, atau .csv) terlebih dahulu.'
                                 : 'Tempel daftar pesanan WhatsApp pada kolom teks terlebih dahulu.'
                             : !intakeForm.data.delivery_date
-                              ? 'Isi Tanggal Kirim terlebih dahulu.'
-                              : `Tanggal kirim minimal hari ini (${formatCompactDate(todayIso)}).`}
+                              ? 'Isi Rencana Kirim terlebih dahulu.'
+                              : `Rencana kirim minimal hari ini (${formatCompactDate(todayIso)}).`}
                     </p>
                 ) : (
                     <p className="text-xs text-muted">
@@ -329,7 +329,7 @@ export default function CustomerCreateOrder({ poNumber, today, draftIntakes = []
                         </div>
                         <div>
                             <label htmlFor="file-date" className="mb-1 block text-base font-semibold text-ink">
-                                Tanggal Kirim{' '}
+                                Rencana Kirim{' '}
                                 <span aria-hidden="true" className="text-danger-text">*</span>
                                 <span className="sr-only"> (wajib diisi)</span>
                             </label>
@@ -400,7 +400,7 @@ export default function CustomerCreateOrder({ poNumber, today, draftIntakes = []
                         </div>
                         <div>
                             <label htmlFor="text-date" className="mb-1 block text-base font-semibold text-ink">
-                                Tanggal Kirim{' '}
+                                Rencana Kirim{' '}
                                 <span aria-hidden="true" className="text-danger-text">*</span>
                                 <span className="sr-only"> (wajib diisi)</span>
                             </label>
