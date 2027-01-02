@@ -216,8 +216,7 @@ class HospitalSupplyCycleTest extends TestCase
                         'Penerimaan Bahan',
                         'Kartu Stok',
                         'Katalog Bahan (SKU)',
-                        'Rumah Sakit (Klien)',
-                        'Kelola Akun',
+                        'Akun & Rumah Sakit',
                         'Cetak Laporan',
                     ];
                 })

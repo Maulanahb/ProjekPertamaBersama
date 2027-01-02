@@ -2069,16 +2069,11 @@ class MarginAnalyticsService
             }
 
             $points = [];
+            $historyPoints = [];
             $startBuy = null;
             foreach ($entries as $index => $entry) {
                 $prior = $entry['date'] < $start;
-                if ($prior && ($entries[$index + 1]['date'] ?? $start) < $start) {
-                    continue;
-                }
-                if ($points === [] && ! isset($ambiguousDates[$entry['date']])) {
-                    $startBuy = $entry['buy_price'];
-                }
-                $points[] = [
+                $pointItem = [
                     'label' => $formatLabel(Carbon::createFromFormat('!Y-m-d', $entry['date'])),
                     'date' => $entry['date'],
                     'buy_price' => round($entry['buy_price'], 2),
@@ -2088,6 +2083,18 @@ class MarginAnalyticsService
                     'receipt_number' => $entry['receipt_number'] ?? null,
                     'is_carry_over' => $prior,
                 ];
+                $historyPoints[] = $pointItem;
+
+                if ($prior && ($entries[$index + 1]['date'] ?? $start) < $start) {
+                    continue;
+                }
+                if ($points === [] && ! isset($ambiguousDates[$entry['date']])) {
+                    $startBuy = $entry['buy_price'];
+                }
+                $points[] = $pointItem;
+            }
+            if (count($historyPoints) > 60) {
+                $historyPoints = array_slice($historyPoints, -60);
             }
 
             $lastEntry = $entries !== [] ? $entries[array_key_last($entries)] : null;
@@ -2117,6 +2124,7 @@ class MarginAnalyticsService
                 'latest_price_date' => $lastPoint['date'] ?? null,
                 'is_carry_over' => $lastPoint['is_carry_over'] ?? false,
                 'points' => $points,
+                'history_points' => $historyPoints,
             ];
         }
 

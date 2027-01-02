@@ -24,6 +24,7 @@ export interface ComboboxProps {
     disabled?: boolean;
     required?: boolean;
     clearable?: boolean;
+    hideSearchIcon?: boolean;
     shouldFilter?: boolean;
     matchKeywordsOnly?: boolean;
     className?: string;
@@ -47,6 +48,7 @@ export default function Combobox({
     disabled = false,
     required = false,
     clearable = false,
+    hideSearchIcon = false,
     shouldFilter = true,
     matchKeywordsOnly = false,
     className,
@@ -294,10 +296,12 @@ export default function Combobox({
         >
             <PopoverPrimitive.Anchor asChild>
                 <div ref={wrapperRef} className="relative w-full">
-                    <Icon
-                        name="search"
-                        className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
-                    />
+                    {!hideSearchIcon && (
+                        <Icon
+                            name="search"
+                            className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
+                        />
+                    )}
                     <input
                         ref={inputRef}
                         id={id}
@@ -331,7 +335,8 @@ export default function Combobox({
                         onChange={(event) => handleInputChange(event.target.value)}
                         onKeyDown={handleKeyDown}
                         className={cn(
-                            'flex w-full rounded-input border border-line bg-white py-2 pl-8 pr-9 text-left text-body text-ink shadow-sm transition placeholder:text-muted hover:border-primary/40 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-muted aria-[invalid=true]:border-danger-text',
+                            'flex w-full rounded-input border border-line bg-white py-2 pr-8 text-left text-body text-ink shadow-sm transition placeholder:text-muted hover:border-primary/40 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-muted aria-[invalid=true]:border-danger-text',
+                            hideSearchIcon ? 'pl-3' : 'pl-8',
                             className,
                         )}
                     />
