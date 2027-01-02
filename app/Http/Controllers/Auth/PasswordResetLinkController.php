@@ -8,7 +8,6 @@ use App\Models\PasswordResetRequest;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -50,28 +49,22 @@ class PasswordResetLinkController extends Controller
         ]);
 
         $normalizedEmail = Str::lower(trim((string) $request->input('email')));
+        $user = User::whereRaw('LOWER(email) = ?', [$normalizedEmail])->first();
 
-        DB::transaction(function () use ($normalizedEmail): void {
-            $user = User::query()
-                ->whereRaw('LOWER(email) = ?', [$normalizedEmail])
-                ->lockForUpdate()
-                ->first();
-
-            if ($user?->isActive() && empty($user->google_id)) {
-                // Catat permohonan pemulihan password hanya untuk akun non-Google (akun Google masuk lewat Google SSO)
-                PasswordResetRequest::updateOrCreate(
-                    [
-                        'user_id' => $user->id,
-                        'status' => PasswordResetStatus::Diajukan,
-                    ],
-                    [
-                        'email' => $user->email,
-                        'created_at' => now(),
-                        'updated_at' => now(),
-                    ]
-                );
-            }
-        });
+        if ($user?->isActive() && empty($user->google_id)) {
+            // Catat permohonan pemulihan password hanya untuk akun non-Google (akun Google masuk lewat Google SSO)
+            PasswordResetRequest::updateOrCreate(
+                [
+                    'user_id' => $user->id,
+                    'status' => PasswordResetStatus::Diajukan,
+                ],
+                [
+                    'email' => $user->email,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]
+            );
+        }
 
         return back()->with('status', 'Jika alamat email tersebut terdaftar di sistem, permintaan pemulihan kata sandi telah diteruskan kepada Admin.');
     }

@@ -125,7 +125,8 @@ class BackfillIngredientOpeningStockCommand extends Command
         }
 
         $actorId = User::query()
-            ->where('role', UserRole::Admin)
+            ->whereIn('role', [UserRole::SuperAdmin->value, UserRole::Admin->value])
+            ->orderByRaw('CASE WHEN role = ? THEN 0 ELSE 1 END', [UserRole::SuperAdmin->value])
             ->orderBy('id')
             ->value('id') ?? User::query()->orderBy('id')->value('id');
 

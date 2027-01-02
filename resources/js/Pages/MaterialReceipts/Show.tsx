@@ -2,6 +2,7 @@ import { useForm, usePage } from '@inertiajs/react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
+import FlashAlert from '@/Components/Feedback/FlashAlert';
 import { FormField, TextareaInput, TextInput } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Badge from '@/Components/Ui/Badge';
@@ -29,15 +30,7 @@ const presets = [
     'Data draf perlu diperbaiki ulang oleh Admin.',
 ];
 
-function ReasonDialog({
-    receipt,
-    reject = false,
-    flowContext = {},
-}: {
-    receipt: ReceiptDetail;
-    reject?: boolean;
-    flowContext?: Record<string, string | number>;
-}) {
+function ReasonDialog({ receipt, reject = false }: { receipt: ReceiptDetail; reject?: boolean }) {
     const field = reject ? 'rejection_reason' : 'cancellation_reason';
     const label = reject ? 'Tolak Penerimaan' : 'Batalkan Draf';
     const [open, setOpen] = useState(false);
@@ -53,9 +46,9 @@ function ReasonDialog({
             },
         };
         if (reject) {
-            form.post(route('material-receipts.reject', { materialReceipt: receipt.id, ...flowContext }), options);
+            form.post(route('material-receipts.reject', receipt.id), options);
         } else {
-            form.patch(route('material-receipts.cancel', { materialReceipt: receipt.id, ...flowContext }), options);
+            form.patch(route('material-receipts.cancel', receipt.id), options);
         }
     }
 
@@ -125,13 +118,7 @@ function ReasonDialog({
     );
 }
 
-function WarehouseDecision({
-    receipt,
-    flowContext = {},
-}: {
-    receipt: ReceiptDetail;
-    flowContext?: Record<string, string | number>;
-}) {
+function WarehouseDecision({ receipt }: { receipt: ReceiptDetail }) {
     const [confirming, setConfirming] = useState(false);
     const form = useForm({ confirmation_notes: '' });
     const { clearDraft, notice } = useFormDraft({
@@ -173,7 +160,7 @@ function WarehouseDecision({
                 <Button onClick={() => setConfirming(true)} disabled={form.processing}>
                     <Icon name="check" className="h-4 w-4" /> Konfirmasi Penerimaan &amp; Tambah Stok
                 </Button>
-                <ReasonDialog receipt={receipt} reject flowContext={flowContext} />
+                <ReasonDialog receipt={receipt} reject />
             </div>
             <ConfirmDialog
                 open={confirming}
@@ -184,7 +171,7 @@ function WarehouseDecision({
                 confirmLabel="Ya, Konfirmasi"
                 onCancel={() => setConfirming(false)}
                 onConfirm={() =>
-                    form.post(route('material-receipts.confirm', { materialReceipt: receipt.id, ...flowContext }), {
+                    form.post(route('material-receipts.confirm', receipt.id), {
                         onSuccess: () => clearDraft(),
                         onFinish: () => setConfirming(false),
                     })
@@ -205,85 +192,30 @@ function AuditField({ label, children, time }: { label: string; children: ReactN
 }
 
 export default function Show({
-    allocations,
-    purchaseReview,
-    evidenceId,
+    allocations = [],
+    purchaseReview = null,
+    evidenceId = null,
     receipt,
     canViewPrices = false,
-    flowContext = {},
-    backUrl,
-    backLabel = 'Kembali ke Daftar',
-    nextActions,
 }: {
-    evidenceId: number | null;
-    allocations: {
-        detail_id: number;
-        name: string;
-        quantity: number;
-        unit: string;
-        order_id?: number;
-        order_number: string;
-        order_status?: string;
-        nota_category?: string | null;
-        customer_name?: string | null;
-    }[];
-    purchaseReview: {
-        source: string;
-        total: number | null;
-        rows: { ingredient_id: number; ingredient_name?: string | null; bought: number; short: number }[];
-    } | null;
+    evidenceId?: number | null;
+    allocations?: {detail_id:number;name:string;quantity:number;unit:string;order_number:string}[];
+    purchaseReview?: {source:string;total:number|null;rows:{ingredient_id:number;bought:number;short:number}[]}|null;
     receipt: ReceiptDetail;
     canViewPrices?: boolean;
-    flowContext?: Record<string, string | number>;
-    backUrl?: string;
-    backLabel?: string;
-    nextActions?: {
-        shopping_list_url: string;
-        stock_cards_url: string;
-        related_order: { id: number; order_number: string; customer_name: string | null; url: string } | null;
-        unallocated_good_qty: number;
-    };
 }) {
     const { auth, errors } = usePage().props;
     const pending = receipt.status === 'pending_confirmation';
-    const confirmed = receipt.status === 'confirmed';
-    const canEdit = pending && auth.user?.role === 'super_admin';
-    const canDecide = pending && auth.permissions['material-receipts.confirm'];
+    const canEdit = pending && Boolean(auth.permissions['material-receipts.edit']);
+    const canDecide = pending && Boolean(auth.permissions['material-receipts.confirm']);
     const canViewPo = Boolean(auth.permissions['purchase-orders.view']);
-    const showPriceColumn = canViewPrices && canViewPo;
-    const resolvedBackUrl = backUrl || route('material-receipts.index');
-    const backRouteName = resolvedBackUrl.includes('/shopping-list')
-        ? 'shopping-list.index'
-        : resolvedBackUrl.includes('/purchase-orders/')
-          ? 'purchase-orders.show'
-          : resolvedBackUrl.includes('/gudang/dashboard')
-            ? 'gudang.dashboard'
-            : resolvedBackUrl.includes('/stock-cards')
-              ? 'stock-cards.index'
-              : 'material-receipts.index';
-    const shoppingListHref = nextActions?.shopping_list_url || '/shopping-list';
-    const stockCardsHref = nextActions?.stock_cards_url || route('stock-cards.index');
-    const relatedOrder = nextActions?.related_order ?? null;
-    const unallocatedGoodQty = nextActions?.unallocated_good_qty ?? 0;
-
-    // Satu CTA utama pasca konfirmasi: terkait pesanan -> Timbang / Alokasi Belanja; dari daftar umum -> Belanja (Admin) atau Kartu Stok (Gudang) tanpa mengarang kaitan.
-    const confirmedPrimaryKey: 'order' | 'shopping' | 'stock' | null = (() => {
-        if (!confirmed) return null;
-        if (canViewPrices) {
-            if (relatedOrder && unallocatedGoodQty <= 0) return 'order';
-            if (unallocatedGoodQty > 0) return 'shopping';
-            if (relatedOrder) return 'order';
-            return 'stock';
-        }
-        if (relatedOrder) return 'order';
-        return 'stock';
-    })();
-
+    const showPrices = canViewPrices && Boolean(auth.permissions['ingredients.buy_price.view']);
+    const showPriceColumn = showPrices && canViewPo;
     const editButton = (
         <Button
             variant="outline"
             routeName="material-receipts.edit"
-            href={route('material-receipts.edit', { materialReceipt: receipt.id, ...flowContext })}
+            href={route('material-receipts.edit', receipt.id)}
         >
             Ubah Draf
         </Button>
@@ -291,17 +223,27 @@ export default function Show({
 
     return (
         <ErpLayout title={receipt.receipt_number}>
+            {evidenceId && <a href={'/operational-evidence/'+evidenceId} className="text-blue-700 underline">Unduh bukti nota asli</a>}
+            {purchaseReview && <Card className="mb-3 text-sm">
+                <h2 className="font-semibold">Pembelian · {purchaseReview.source==='document'?'Dokumen':'Manual'}</h2>
+                {showPrices && purchaseReview.total!=null && <p>Total nota Rp {Number(purchaseReview.total).toLocaleString('id-ID')}</p>}
+                {purchaseReview.rows.map((r,i)=><p key={i}>Bahan #{r.ingredient_id} · Dibeli {r.bought} · Kurang {r.short}</p>)}
+            </Card>}
+            {allocations.length>0 && <Card className="mb-3 text-sm">
+                <h2 className="font-semibold">Alokasi PO</h2>
+                {allocations.map((a,i)=><p key={i}>{a.order_number} · {a.name} · {a.quantity} {a.unit}</p>)}
+            </Card>}
             <nav
                 aria-label="Navigasi lokasi"
                 className="mb-2 flex flex-wrap items-center gap-2 text-small text-muted"
             >
-                Pengadaan &amp; Stok <Icon name="chevron-right" className="h-3 w-3" />
+                Pengadaan &amp; Penerimaan <Icon name="chevron-right" className="h-3 w-3" />
                 <AppLink
                     routeName="material-receipts.index"
                     href={route('material-receipts.index')}
                     className="hover:text-primary"
                 >
-                    Pembelian &amp; Penerimaan
+                    Penerimaan Bahan
                 </AppLink>
                 <Icon name="chevron-right" className="h-3 w-3" /> {receipt.receipt_number}
             </nav>
@@ -309,135 +251,22 @@ export default function Show({
                 title={receipt.receipt_number}
                 subtitle="Rincian penerimaan bahan baku, status konfirmasi gudang, dan jejak audit."
                 actions={
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-3">
                         <Badge variant={receipt.status_variant}>{receipt.status_label}</Badge>
+                        {canEdit && editButton}
                         <Button
                             variant="outline"
-                            routeName={backRouteName}
-                            href={resolvedBackUrl}
+                            routeName="material-receipts.index"
+                            href={route('material-receipts.index')}
                         >
-                            <Icon name="arrow-left" className="h-4 w-4" />
-                            <span>{backLabel}</span>
+                            Kembali ke Daftar
                         </Button>
-                        {canEdit && editButton}
-                        {confirmed && relatedOrder && (
-                            <Button
-                                variant={confirmedPrimaryKey === 'order' ? 'primary' : 'outline'}
-                                routeName="supply-orders.show"
-                                href={relatedOrder.url}
-                            >
-                                <span>{`Lanjut Timbang ${relatedOrder.order_number}`}</span>
-                                {confirmedPrimaryKey === 'order' && <Icon name="arrow-right" className="h-4 w-4" />}
-                            </Button>
-                        )}
-                        {confirmed && (
-                            <Button
-                                variant={confirmedPrimaryKey === 'shopping' ? 'primary' : 'outline'}
-                                routeName="shopping-list.index"
-                                href={shoppingListHref}
-                            >
-                                <span>{canViewPrices ? 'Alokasikan di Daftar Belanja' : 'Daftar Belanja'}</span>
-                                {confirmedPrimaryKey === 'shopping' && <Icon name="arrow-right" className="h-4 w-4" />}
-                            </Button>
-                        )}
-                        <Button
-                            variant={confirmedPrimaryKey === 'stock' ? 'primary' : 'outline'}
-                            routeName="stock-cards.index"
-                            href={stockCardsHref}
-                        >
-                            <span>{confirmedPrimaryKey === 'stock' ? 'Cek Kartu Stok' : 'Kartu Stok'}</span>
-                            {confirmedPrimaryKey === 'stock' && <Icon name="arrow-right" className="h-4 w-4" />}
-                        </Button>
-                        {confirmed && !canViewPrices && !relatedOrder && (
-                            <Button
-                                variant="outline"
-                                routeName="supply-orders.index"
-                                href="/supply-orders?tab=timbang"
-                            >
-                                Antrean Timbang
-                            </Button>
-                        )}
                     </div>
                 }
             />
             <div className="space-y-5">
+                <FlashAlert />
                 <ErrorSummary errors={errors} />
-                {(evidenceId || purchaseReview) && (
-                    <Card className="space-y-2 text-sm">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <h2 className="font-display text-h3 text-ink">
-                                {purchaseReview
-                                    ? `Ringkasan Pembelian · ${purchaseReview.source === 'document' ? 'Dokumen Nota' : 'Input Manual'}`
-                                    : 'Bukti Nota Pembelian'}
-                            </h2>
-                            {evidenceId && (
-                                <a
-                                    href={`/operational-evidence/${evidenceId}`}
-                                    className="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1 text-xs font-semibold text-primary hover:bg-primary/5"
-                                >
-                                    <Icon name="file" className="h-3.5 w-3.5" />
-                                    Unduh Bukti Nota Asli
-                                </a>
-                            )}
-                        </div>
-                        {purchaseReview && (
-                            <div className="space-y-1 text-xs text-muted">
-                                {purchaseReview.total != null && (
-                                    <p className="font-semibold text-ink tabular-nums">
-                                        {`Total nota tercatat: ${formatRupiah(Number(purchaseReview.total))}`}
-                                    </p>
-                                )}
-                                {purchaseReview.rows.map((r, i) => (
-                                    <p key={i} className="tabular-nums">
-                                        {`${r.ingredient_name || `Bahan #${r.ingredient_id}`} · Dibeli ${formatDecimal(r.bought, 3)} · Kurang ${formatDecimal(r.short, 3)}`}
-                                    </p>
-                                ))}
-                            </div>
-                        )}
-                    </Card>
-                )}
-                {allocations.length > 0 && (
-                    <Card className="space-y-2 text-sm">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                            <h2 className="font-display text-h3 text-ink">{`Alokasi ke Pesanan RS (${allocations.length})`}</h2>
-                            <AppLink
-                                href={shoppingListHref}
-                                routeName="shopping-list.index"
-                                className="text-xs font-semibold text-primary hover:underline"
-                            >
-                                Kelola di Daftar Belanja
-                            </AppLink>
-                        </div>
-                        <ul className="divide-y divide-line text-xs">
-                            {allocations.map((a, i) => (
-                                <li key={i} className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                        {a.order_id ? (
-                                            <AppLink
-                                                href={route('supply-orders.show', {
-                                                    supplyOrder: a.order_id,
-                                                    from: 'material-receipt',
-                                                    receipt_id: receipt.id,
-                                                })}
-                                                routeName="supply-orders.show"
-                                                className="font-semibold text-primary hover:underline"
-                                            >
-                                                {a.order_number}
-                                            </AppLink>
-                                        ) : (
-                                            <span className="font-semibold text-ink">{a.order_number}</span>
-                                        )}
-                                        {a.customer_name && <span className="text-muted">· {a.customer_name}</span>}
-                                        {a.nota_category && <Badge variant="info">{a.nota_category}</Badge>}
-                                    </div>
-                                    <span className="font-medium text-ink tabular-nums">
-                                        {`${a.name} · ${formatDecimal(Number(a.quantity), 3)} ${a.unit}`}
-                                    </span>
-                                </li>
-                            ))}
-                        </ul>
-                    </Card>
-                )}
                 {pending && (
                     <div className="flex items-start gap-3 rounded-input bg-warning-bg p-4 text-small text-warning-text">
                         <Icon name="clock" className="h-5 w-5 shrink-0" />
@@ -467,21 +296,17 @@ export default function Show({
                     <h2 className="mb-4 font-display text-h3 text-ink">Informasi Penerimaan &amp; Audit</h2>
                     <dl className="grid gap-5 text-body sm:grid-cols-2 lg:grid-cols-3">
                         <AuditField label="Tanggal Penerimaan">{formatCompactDate(receipt.receipt_date)}</AuditField>
-                        <AuditField label="Referensi Pembelian Vendor">
+                        <AuditField label="Referensi Pesanan Pembelian (PO)">
                             {receipt.purchase_order_id && receipt.po_number && canViewPo ? (
                                 <AppLink
                                     className="text-primary hover:underline"
                                     routeName="purchase-orders.show"
-                                    href={route('purchase-orders.show', {
-                                        purchaseOrder: receipt.purchase_order_id,
-                                        from: 'material-receipt',
-                                        receipt_id: receipt.id,
-                                    })}
+                                    href={route('purchase-orders.show', receipt.purchase_order_id)}
                                 >
                                     {receipt.po_number}
                                 </AppLink>
                             ) : (
-                                (receipt.po_number ?? 'Pembelian Langsung (Tanpa Pembelian Vendor)')
+                                (receipt.po_number ?? 'Penerimaan Langsung (Tanpa PO)')
                             )}
                         </AuditField>
                         <AuditField label="Vendor">
@@ -503,7 +328,7 @@ export default function Show({
                                 {receipt.canceller_name}
                             </AuditField>
                         )}
-                        {canViewPrices && receipt.notes && <AuditField label="Catatan Penerimaan">{receipt.notes}</AuditField>}
+                        {showPrices && receipt.notes && <AuditField label="Catatan Penerimaan">{receipt.notes}</AuditField>}
                         {receipt.confirmation_notes && (
                             <AuditField label="Catatan Konfirmasi Gudang">
                                 {receipt.confirmation_notes}
@@ -512,10 +337,7 @@ export default function Show({
                     </dl>
                 </Card>
                 <Card padding={false} className="overflow-hidden">
-                    <div className="flex flex-wrap items-center justify-between gap-2 p-5">
-                        <h2 className="font-display text-h3 text-ink">Barang &amp; Jumlah di Nota</h2>
-                        <span className="text-xs font-semibold text-muted">{`${receipt.details.length} baris`}</span>
-                    </div>
+                    <h2 className="p-5 font-display text-h3 text-ink">Rincian Bahan Baku</h2>
                     <div tabIndex={0} role="region" aria-label="Rincian bahan baku" className="table-region">
                         <table className="min-w-full text-left text-body [&_td]:px-5 [&_td]:py-4 [&_th]:px-5 [&_th]:py-3">
                             <thead className="whitespace-nowrap bg-primary/5 text-label uppercase text-muted">
@@ -550,11 +372,11 @@ export default function Show({
                                         </td>
                                         {showPriceColumn && (
                                             <td className="whitespace-nowrap text-right tabular-nums">
-                                                {item.unit_price == null ? '-' : formatRupiah(item.unit_price)}
+                                                {item.unit_price === null ? '-' : formatRupiah(item.unit_price)}
                                             </td>
                                         )}
                                         <td className="whitespace-pre-wrap text-small text-muted">
-                                            {(canViewPrices && item.notes) ||
+                                            {(showPrices && item.notes) ||
                                                 (item.accepted
                                                     ? 'Layak masuk stok gudang'
                                                     : 'Tidak menambah stok gudang')}
@@ -565,7 +387,7 @@ export default function Show({
                         </table>
                     </div>
                 </Card>
-                {canDecide && <WarehouseDecision receipt={receipt} flowContext={flowContext} />}
+                {canDecide && <WarehouseDecision receipt={receipt} />}
                 {canEdit && (
                     <Card className="flex flex-wrap items-center justify-between gap-4">
                         <div>
@@ -579,7 +401,7 @@ export default function Show({
                         </div>
                         <div className="flex flex-wrap gap-3">
                             {editButton}
-                            <ReasonDialog receipt={receipt} flowContext={flowContext} />
+                            <ReasonDialog receipt={receipt} />
                         </div>
                     </Card>
                 )}

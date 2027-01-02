@@ -6,11 +6,27 @@ use App\Http\Controllers\Controller;
 use App\Services\PtMas\OwnerSignatureService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class OwnerSignatureController extends Controller
 {
+    public function preset(Request $request, OwnerSignatureService $signatureService): BinaryFileResponse
+    {
+        abort_unless($request->user()?->isSuperAdmin(), 403);
+
+        $path = $signatureService->presetPath();
+        abort_unless(is_file($path), 404);
+
+        return response()->file($path, [
+            'Content-Type' => 'image/png',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
     public function store(Request $request, OwnerSignatureService $signatureService): JsonResponse
     {
+        abort_unless($request->user()?->isSuperAdmin(), 403);
+
         $validated = $request->validate([
             'signature_data_url' => ['required', 'string', 'max:750000'],
         ], [
@@ -26,8 +42,10 @@ class OwnerSignatureController extends Controller
         ]);
     }
 
-    public function destroy(OwnerSignatureService $signatureService): JsonResponse
+    public function destroy(Request $request, OwnerSignatureService $signatureService): JsonResponse
     {
+        abort_unless($request->user()?->isSuperAdmin(), 403);
+
         $signatureService->resetToDefault();
 
         return response()->json([

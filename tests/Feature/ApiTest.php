@@ -4,10 +4,12 @@ namespace Tests\Feature;
 
 use App\Enums\UserRole;
 use App\Enums\UserStatus;
+use App\Models\Customer;
 use App\Models\Ingredient;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -86,53 +88,75 @@ class ApiTest extends TestCase
         $response->assertStatus(401);
     }
 
-    public function test_authenticated_can_list_ingredients_with_pagination(): void
+    public function test_authenticated_can_list_ingredients_with_pagination_and_role_isolation(): void
     {
-        Ingredient::factory()->count(5)->create(['is_active' => true]);
+        Ingredient::factory()->count(5)->create(['is_active' => true, 'current_stock' => 25, 'minimum_stock' => 5]);
 
-        $superAdmin = User::factory()->superAdmin()->create();
-        Sanctum::actingAs($superAdmin, ['ingredients:read']);
-
-        $response = $this->getJson('/api/v1/ingredients?per_page=3');
-
-        $response->assertOk()
+        $owner = User::factory()->superAdmin()->create();
+        Sanctum::actingAs($owner, ['ingredients:read']);
+        $this->getJson('/api/v1/ingredients?per_page=3&sort=-current_stock')
+            ->assertOk()
             ->assertJsonStructure([
                 'data' => [
-                    '*' => ['id', 'name', 'category', 'unit', 'current_stock', 'minimum_stock'],
+                    '*' => ['id', 'name', 'category', 'unit', 'current_stock', 'minimum_stock', 'is_low_stock'],
                 ],
                 'links',
                 'meta',
             ])
             ->assertJsonPath('meta.per_page', 3);
 
+        // Admin operasional hanya menerima katalog tanpa saldo stok maupun harga beli, serta tidak boleh sort stok.
         Sanctum::actingAs($this->admin, ['ingredients:read']);
-        $adminResponse = $this->getJson('/api/v1/ingredients?per_page=3')->assertOk();
+        $adminResponse = $this->getJson('/api/v1/ingredients?per_page=3')
+            ->assertOk()
+            ->assertJsonPath('meta.per_page', 3);
         $this->assertArrayNotHasKey('current_stock', $adminResponse->json('data.0'));
         $this->assertArrayNotHasKey('minimum_stock', $adminResponse->json('data.0'));
+        $this->assertArrayNotHasKey('is_low_stock', $adminResponse->json('data.0'));
         $this->assertArrayNotHasKey('price_per_unit', $adminResponse->json('data.0'));
+        $this->getJson('/api/v1/ingredients?sort=current_stock')->assertUnprocessable();
+
+        // Gudang melihat saldo stok tetapi bebas harga beli.
+        $gudang = User::factory()->gudang()->create();
+        Sanctum::actingAs($gudang, ['ingredients:read']);
+        $gudangResponse = $this->getJson('/api/v1/ingredients?per_page=3')->assertOk();
+        $this->assertArrayHasKey('current_stock', $gudangResponse->json('data.0'));
+        $this->assertArrayNotHasKey('price_per_unit', $gudangResponse->json('data.0'));
     }
 
-    public function test_supply_order_api_endpoints_are_no_longer_registered(): void
+    public function test_supply_order_api_requires_idempotency_key_and_is_idempotent(): void
     {
-        Sanctum::actingAs($this->admin, ['ingredients:read']);
+        $rs = Customer::factory()->create(['name' => 'RSUD Malang']);
+        $sku = Ingredient::factory()->create(['name' => 'Wortel', 'unit' => 'kg', 'selling_price' => 12000]);
 
-        foreach (['/api/v1/supply-orders', '/api/supply-orders'] as $path) {
-            $this->postJson($path, [
-                'delivery_date' => now()->addDay()->format('Y-m-d'),
-                'items' => [['ingredient_id' => 1, 'quantity' => 1]],
-            ])->assertNotFound();
-        }
-    }
+        $this->publishTestPrices([$sku->id => 12000]);
+        Sanctum::actingAs($this->admin, ['supply-orders:create']);
 
-    public function test_customer_cannot_access_ingredients_api_even_with_wildcard_token(): void
-    {
-        $ingredient = Ingredient::factory()->create(['is_active' => true]);
-        $customer = User::factory()->customer()->create();
-        Sanctum::actingAs($customer, ['*']);
+        $payload = [
+            'customer_id' => $rs->id,
+            'external_po_number' => 'PO-API-001',
+            'delivery_date' => now()->addDay()->format('Y-m-d'),
+            'items' => [
+                ['ingredient_id' => $sku->id, 'quantity' => 5],
+            ],
+        ];
 
-        $this->getJson('/api/v1/ingredients')->assertForbidden();
-        $this->getJson("/api/v1/ingredients/{$ingredient->id}")->assertForbidden();
-        $this->getJson('/api/ingredients')->assertForbidden();
+        $this->postJson('/api/v1/supply-orders', $payload)
+            ->assertStatus(400)
+            ->assertJsonPath('message', 'Header Idempotency-Key wajib diisi (maksimal 64 karakter).');
+
+        $key = (string) Str::uuid();
+        $first = $this->withHeaders(['Idempotency-Key' => $key])
+            ->postJson('/api/v1/supply-orders', $payload)
+            ->assertStatus(201);
+
+        $second = $this->withHeaders(['Idempotency-Key' => $key])
+            ->postJson('/api/v1/supply-orders', $payload)
+            ->assertStatus(201)
+            ->assertHeader('Idempotent-Replayed', 'true');
+
+        $this->assertSame($first->json('data.id'), $second->json('data.id'));
+        $this->assertDatabaseCount('supply_orders', 1);
     }
 
     public function test_logout_revokes_token(): void

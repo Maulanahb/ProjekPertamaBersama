@@ -83,12 +83,6 @@ class GeminiOrderParser
     {
         $this->lastError = null;
         $this->geminiRetryableFailure = false;
-        if ($sourceType === 'text' && $rawText !== null && preg_match('/\d[oil]+\s*[a-z]/i', $rawText)) {
-            $local = (new LocalTextOrderParser)->parse($rawText);
-            if ($local['items'] !== [] && $local['warnings'] !== []) {
-                return $local;
-            }
-        }
         $provider = self::activeProvider();
 
         if ($provider === 'orcarouter') {
@@ -365,60 +359,10 @@ class GeminiOrderParser
             'Anda adalah asisten ekstraksi Purchase Order (PO) bahan makanan rumah sakit di Indonesia untuk PT MAS.',
             'Ekstrak daftar barang yang dipesan dari dokumen/teks berikut ke JSON valid dengan struktur EXACT:',
             '{"external_po_number": string|null, "customer_name": string|null, "order_date": "YYYY-MM-DD"|null, "delivery_date": "YYYY-MM-DD"|null, "items": [{"raw_name": string, "quantity": number, "unit": string, "po_unit_price": number|null, "notes": string|null}]}',
-            'Isi order_date hanya dari tanggal pemesanan yang tertulis jelas di PO asli. Jika hanya ada jadwal kirim, isi delivery_date dan biarkan order_date null. Jangan buat tanggal atau nomor PO sistem. Isi external_po_number HANYA jika dokumen/teks secara eksplisit menuliskan nomor PO/order (berawalan PO-/PO//WA-/ORD- atau didahului label seperti No. PO, Nomor PO, PO:, PO#, No. Order, No. Pesanan, Ref). Jangan pernah mengambil judul pesan, kode uji/catatan biasa, atau awalan nama barang sebagai external_po_number; jika tidak ada nomor PO eksplisit, isi null.',
-            'Jangan menebak nama RS, tanggal pesan, tanggal kirim, jumlah atau satuan. Gunakan null jika tidak tersedia. Contoh: Ayam 10 berarti quantity 10 dan unit null, bukan kg. Jika pesanan ditulis memakai nominal uang/rupiah (misal "wortel Rp10.000", "daun bawang 10 ribu", "bumbu 15rb"), JANGAN masukkan nominal uang sebagai quantity; isi quantity 0, unit null, dan tulis "Pesanan nominal Rp..." pada notes. Pertahankan satuan asli termasuk jika tidak dikenal (misal "satuan-X") tanpa mengubah ke kg/pcs. Pertahankan setiap baris termasuk jumlah 0/negatif (isi quantity 0 dan catat jumlah asli di notes). Aturan: quantity boleh desimal (misal 3.5); unit gunakan bentuk singkat standar (kg, ikat, pack, pcs, btl, liter, dus, kaleng, sisir); salin raw_name persis termasuk awalan teks/kode item dan salah ketik, jangan memotong nama atau mengarang item yang tidak ada.',
+            'Jangan menebak nama RS, tanggal pesan, tanggal kirim, jumlah atau satuan. Gunakan null jika tidak tersedia. Contoh: Ayam 10 berarti quantity 10 dan unit null, bukan kg. Pertahankan setiap baris, nama dan satuan asli termasuk satuan tak dikenal. Jangan mengarang item atau mengonversi satuan.',
+            'Jumlah 1.035 dan 1,035 sama-sama desimal 1.035. Untuk jumlah nol atau negatif, isi quantity 0 dan catat jumlah asli di notes.',
+            'Untuk pesanan nominal rupiah seperti tahu 10rb, wortel Rp10.000 atau daun bawang 10 ribu, isi quantity 0, unit null dan notes "Pesanan nominal Rp10.000". Harga satuan setelah @ tetap po_unit_price.',
         ]);
-    }
-
-    /**
-     * Memastikan nomor PO eksternal hasil ekstraksi AI benar-benar tertulis eksplisit
-     * pada pesan sumber (berprefiks PO/order atau didahului label nomor PO/order),
-     * bukan sekadar potongan judul pesan atau nama item.
-     */
-    private function isExplicitExternalPoNumber(string $candidate, string $sourceText): bool
-    {
-        $quoted = preg_quote($candidate, '/');
-
-        if (! preg_match('/(?<![\pL\pN])'.$quoted.'(?![\pL\pN])/iu', $sourceText)) {
-            return false;
-        }
-
-        if (preg_match('/^(?:PO|WA|ORD|SO|DO|PR|RFQ)[\/\-_#][A-Z0-9][A-Z0-9\/\-_.]+$/i', $candidate)) {
-            return true;
-        }
-
-        if (preg_match('/(?:^|[\r\n])\s*(?:no\.?|nomor|number|ref\.?|kode)?\s*(?:po|p\.o\.?|purchase\s+order|order|pesanan|dokumen|surat|faktur|nota)\s*(?:no\.?|nomor)?\s*[:#\-=]\s*'.$quoted.'(?=$|[\s,;)\r\n])/iu', $sourceText)) {
-            return true;
-        }
-
-        return (bool) preg_match('/(?:^|[\r\n])\s*(?:no\.?|nomor)\s+(?:po|p\.o\.?|purchase\s+order|order|pesanan)\s+'.$quoted.'(?=$|[\s,;)\r\n])/iu', $sourceText);
-    }
-
-    /**
-     * Mencegah nominal rupiah (mis. "wortel Rp10.000" / "wortel 10 ribu") terbaca AI sebagai qty fisik.
-     */
-    private function looksLikeRupiahNominalMisread(string $itemName, float $qty, string $sourceText): bool
-    {
-        if ($itemName === '' || $qty < 100) {
-            return false;
-        }
-
-        $quotedName = preg_quote($itemName, '/');
-        if (! preg_match('/'.$quotedName.'[^\r\n@]{0,25}?(?:(?:rp\.?|rupiah)\s*([\d\.,]+)(?:\s*(ribu|rb|k))?|([\d\.,]+)\s*(ribu|rb|k))/iu', $sourceText, $m)) {
-            return false;
-        }
-
-        $rawNum = ($m[1] ?? '') !== '' ? $m[1] : ($m[3] ?? '');
-        $suffix = strtolower(($m[2] ?? '') !== '' ? $m[2] : ($m[4] ?? ''));
-        if ($suffix !== '') {
-            $nominal = round((float) str_replace(',', '.', $rawNum) * 1000, 2);
-        } elseif (preg_match('/^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/', $rawNum)) {
-            $nominal = round((float) str_replace(',', '.', str_replace('.', '', $rawNum)), 2);
-        } else {
-            $nominal = round((float) str_replace(',', '.', $rawNum), 2);
-        }
-
-        return abs($nominal - $qty) < 0.01;
     }
 
     /**
@@ -445,6 +389,7 @@ class GeminiOrderParser
             return null;
         }
 
+        $sourceLines = preg_split('/\R/u', (string) $sourceText) ?: [];
         $warnings = [];
         $items = [];
         foreach ($decoded['items'] as $row) {
@@ -452,7 +397,9 @@ class GeminiOrderParser
                 continue;
             }
             $name = trim((string) ($row['raw_name'] ?? ''));
-            $qty = is_numeric($row['quantity'] ?? null) ? (float) $row['quantity'] : 0;
+            $rawQty = $row['quantity'] ?? null;
+            $number = is_string($rawQty) ? str_replace(',', '.', $rawQty) : $rawQty;
+            $qty = is_numeric($number) ? round((float) $number, 3) : 0.0;
             if ($name === '' && $qty <= 0) {
                 continue;
             }
@@ -460,33 +407,49 @@ class GeminiOrderParser
                 ? round((float) $row['po_unit_price'], 2)
                 : null;
             $rawUnit = trim((string) ($row['unit'] ?? ''));
-            $unit = $rawUnit === '' ? '' : UnitNormalizer::normalize($rawUnit);
-            $note = isset($row['notes']) && trim((string) $row['notes']) !== '' ? trim((string) $row['notes']) : null;
-
-            if ($qty < 0) {
-                $warnings[] = "Jumlah pada «{$name}» harus lebih dari 0. Perbaiki sebelum menyetujui.";
-                $note = trim(($note !== null ? $note.' · ' : '')."Jumlah asli tidak valid: {$qty}");
-                $qty = 0.0;
+            $unit = UnitNormalizer::normalize($rawUnit, '');
+            $notes = trim((string) ($row['notes'] ?? ''));
+            $nominal = null;
+            if ($name !== '') {
+                // Consume each source line once when a PO repeats a name with different quantities.
+                $pattern = '/^\s*(?:[-*•]+\s+|\d+[.)]\s+)?('.preg_quote($name, '/').'\s*[:=]?\s*-?\s*(?:rp|rupiah|\d).*?)\s*(?:\([^)]*\))?$/iu';
+                foreach ($sourceLines as $index => $line) {
+                    if (preg_match($pattern, $line, $match)) {
+                        $nominal = LocalTextOrderParser::rupiahOrder($match[1]);
+                        unset($sourceLines[$index]);
+                        break;
+                    }
+                }
             }
-
-            if ($sourceText !== null && $qty > 0 && $this->looksLikeRupiahNominalMisread($name, $qty, $sourceText)) {
-                $formattedRp = 'Rp'.number_format($qty, 0, ',', '.');
-                $warnings[] = "Baris «{$name}» memakai nominal rupiah ({$formattedRp}), bukan jumlah fisik. Konfirmasi jumlah dan satuan aktual sebelum menyetujui.";
-                $note = trim(($note !== null ? $note.' · ' : '')."Pesanan nominal {$formattedRp} — isi jumlah & satuan aktual sebelum menyetujui");
+            if ($nominal !== null) {
+                $warnings[] = $nominal['warning'];
+                if (! str_contains($notes, 'Pesanan nominal')) {
+                    $notes = ($notes !== '' ? $notes.' · ' : '').$nominal['note'];
+                }
                 $qty = 0.0;
                 $unit = '';
-            }
-
-            if ($unit !== '' && ! UnitNormalizer::isKnown($unit)) {
-                $warnings[] = "Satuan «{$rawUnit}» pada «{$name}» belum dikenali. Sesuaikan dengan satuan katalog/kontrak sebelum menyetujui.";
+                $poPrice = null;
+            } else {
+                if ($qty <= 0) {
+                    $warnings[] = "Jumlah pada «{$name}» harus lebih dari 0. Perbaiki sebelum menyetujui.";
+                    if ($qty < 0) {
+                        $notes = ($notes !== '' ? $notes.' · ' : '')."Jumlah asli tidak valid: {$rawQty}";
+                    }
+                    $qty = 0.0;
+                }
+                if ($unit === '') {
+                    $warnings[] = "Satuan belum tercantum pada «{$name}». Lengkapi satuan sebelum menyetujui.";
+                } elseif (! UnitNormalizer::isKnown($unit)) {
+                    $warnings[] = "Satuan «{$rawUnit}» pada «{$name}» belum dikenali. Sesuaikan dengan satuan kontrak.";
+                }
             }
 
             $items[] = [
                 'raw_name' => $name,
-                'quantity' => round($qty, 3),
+                'quantity' => $qty,
                 'unit' => $unit,
                 'po_unit_price' => $poPrice !== null && $poPrice > 0 ? $poPrice : null,
-                'notes' => $note,
+                'notes' => $notes !== '' ? $notes : null,
             ];
         }
 
@@ -495,20 +458,10 @@ class GeminiOrderParser
             'delivery_date' => ['nullable', 'date_format:Y-m-d'],
         ]);
 
-        if (isset($decoded['order_date']) && is_string($decoded['order_date']) && trim($decoded['order_date']) !== '' && $dates->errors()->has('order_date')) {
-            $warnings[] = 'Tanggal dokumen PO yang terbaca AI tidak valid sehingga diabaikan.';
-        }
-
-        $externalPo = is_string($decoded['external_po_number'] ?? null) ? trim($decoded['external_po_number']) : '';
-        if ($externalPo !== '' && $sourceText !== null && ! $this->isExplicitExternalPoNumber($externalPo, $sourceText)) {
-            $externalPo = '';
-            $warnings[] = 'Nomor PO dari AI tidak tertulis eksplisit pada pesan sumber dan diabaikan.';
-        }
-
         return [
             'customer_name' => is_string($decoded['customer_name'] ?? null) ? trim($decoded['customer_name']) : null,
             'order_date' => $dates->errors()->has('order_date') ? null : ($decoded['order_date'] ?? null),
-            'external_po_number' => $externalPo !== '' ? $externalPo : null,
+            'external_po_number' => isset($decoded['external_po_number']) && is_string($decoded['external_po_number']) ? trim($decoded['external_po_number']) : null,
             'delivery_date' => $dates->errors()->has('delivery_date') ? null : ($decoded['delivery_date'] ?? null),
             'items' => $items,
             'parser_engine' => $parserEngine,

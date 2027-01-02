@@ -595,3 +595,62 @@ progress.mas-progress::-moz-progress-bar {
         transition: none;
     }
 }
+
+@layer components {
+    .bento-card {
+        @apply rounded-card border border-line bg-surface-bright shadow-card;
+    }
+
+    .bento-interactive {
+        @apply transition-[transform,box-shadow,border-color,background-color] duration-200 hover:-translate-y-0.5 hover:border-outline motion-reduce:transition-none motion-reduce:hover:translate-y-0;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .login-brand {
+        animation: login-arrive 600ms ease-out both;
+    }
+
+    .login-brand img {
+        animation: login-float 3s ease-in-out infinite;
+    }
+
+    .login-fleet {
+        animation: login-pan 16s ease-in-out infinite alternate;
+    }
+
+    .login-wave {
+        animation: login-flow 9s linear infinite;
+    }
+
+    .login-wave-front {
+        animation-duration: 6s;
+        animation-direction: reverse;
+    }
+
+    .login-glow {
+        animation: login-drift 12s ease-in-out infinite alternate;
+    }
+}
+
+@keyframes login-arrive {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes login-drift {
+    from { transform: translate(-6%, -4%); }
+    to { transform: translate(6%, 4%); }
+}
+
+@keyframes login-float {
+    50% { transform: translateY(-8px); }
+}
+
+@keyframes login-flow {
+    to { transform: translateX(-50%); }
+}
+
+@keyframes login-pan {
+    to { transform: scale(1.08); }
+}

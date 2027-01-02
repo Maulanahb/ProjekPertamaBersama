@@ -8,12 +8,14 @@ use App\Http\Requests\ProfileUpdateRequest;
 use App\Models\User;
 use App\Services\TotpService;
 use App\Services\UserSessionRevocationService;
+use BackedEnum;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redirect;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -30,11 +32,13 @@ class ProfileController extends Controller
         /** @var User $user */
         $user = $request->user();
 
-        $canDeleteAccount = $user->isSuperAdmin() && User::notArchived()
-            ->where('role', UserRole::SuperAdmin)
-            ->where('status', UserStatus::Aktif)
-            ->where('id', '!=', $user->id)
-            ->exists();
+        $roleValue = $user->role instanceof BackedEnum ? (string) $user->role->value : (string) $user->role;
+        $roleLabel = [
+            'super_admin' => 'Super Admin (Pemilik)',
+            'admin' => 'Admin Operasional',
+            'gudang' => 'Staf Gudang & Pengiriman',
+            'customer' => 'Portal Rumah Sakit',
+        ][$roleValue] ?? ucfirst($roleValue);
 
         $canUseTwoFactor = $user->canUseTwoFactor();
         $formattedSecret = null;
@@ -67,12 +71,12 @@ class ProfileController extends Controller
             'profileUser' => [
                 'name' => $user->name,
                 'email' => $user->email,
-                'role' => $user->role->value,
-                'roleLabel' => $user->role->label(),
+                'role' => $roleValue,
+                'roleLabel' => $roleLabel,
                 'emailVerified' => $user->hasVerifiedEmail(),
                 'mustVerifyEmail' => $user instanceof MustVerifyEmail,
-                'canDeleteAccount' => $canDeleteAccount,
-                'canViewUsers' => $user->isSuperAdmin(),
+                'canDeleteAccount' => $user->isSuperAdmin(),
+                'canViewUsers' => $user->isSuperAdmin() && Route::has('admin.users.index'),
             ],
             'status' => is_string($request->session()->get('status'))
                 ? $request->session()->get('status')

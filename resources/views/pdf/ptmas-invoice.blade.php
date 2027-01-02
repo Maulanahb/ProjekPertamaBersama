@@ -47,7 +47,7 @@
                 {{ $invoice->customer?->city }}
             </td>
             <td>
-                <strong>Periode tagihan</strong> {{ $invoice->billing_period }}<br>
+                <strong>Periode tagihan</strong> {{ $invoice->periodLabel() }}<br>
                 <strong>{{ $invoice->isDraft() ? 'Rencana terbit' : 'Tanggal terbit' }}</strong> {{ $invoice->issue_date?->format('d/m/Y') ?? '-' }}<br>
                 <strong>Termin</strong> TOP {{ $invoice->resolvedPaymentTermDays() }} hari kalender sejak terbit<br>
                 <strong>Jatuh tempo</strong> {{ $invoice->due_date?->format('d/m/Y') ?? '-' }}<br>
@@ -79,13 +79,8 @@
                 <tr>
                     <td class="num">{{ $loop->iteration }}</td>
                     <td>{{ $order->realizationDate()->format('d/m/Y') }}@if (! $order->delivered_at) <small>(jadwal lama)</small>@endif</td>
-                    <td>{{ $order->intake?->documentOrderDate() ? \Illuminate\Support\Carbon::parse($order->intake->documentOrderDate())->format('d/m/Y') : ($order->order_date?->format('d/m/Y') ?? '-') }}</td>
-                    <td>
-                        <strong>{{ $order->nota_number ?? $order->order_number }}</strong>
-                        @if ($order->nota_category)
-                            <div style="font-size: 8.5px; color: #475569;">Peruntukan: {{ $order->nota_category }}</div>
-                        @endif
-                    </td>
+                    <td>{{ $order->order_date?->format('d/m/Y') ?? '-' }}</td>
+                    <td><strong>{{ $order->nota_number ?? $order->order_number }}</strong></td>
                     <td>{{ $order->external_po_number ?? '-' }}</td>
                     <td class="num">{{ $order->items->count() }}</td>
                     <td class="num">Rp {{ number_format((float) $order->total_sell_amount, 2, ',', '.') }}</td>
@@ -108,90 +103,6 @@
         </tbody>
     </table>
 
-    @php
-        $invoiceCorrections = collect(is_array($invoice->audit_trail) ? $invoice->audit_trail : [])
-            ->filter(static fn (array $e): bool => ($e['type'] ?? null) === 'correction' && isset($e['delta_amount']))
-            ->values();
-        $hasAnyItemLines = $invoice->supplyOrders->contains(static fn ($o): bool => $o->items->isNotEmpty());
-        $fmtQty = static fn (float $v): string => rtrim(rtrim(number_format($v, 3, ',', '.'), '0'), ',');
-    @endphp
-
-    @if ($invoiceCorrections->isNotEmpty())
-        <div style="margin-top: 12px; font-weight: bold; color: #1e3a8a; font-size: 10px; margin-bottom: 4px;">Rincian Koreksi Tagihan</div>
-        <table class="items">
-            <thead>
-                <tr>
-                    <th scope="col" style="width: 22%;">Waktu</th>
-                    <th scope="col" class="num" style="width: 22%;">Nominal</th>
-                    <th scope="col" style="width: 56%;">Alasan Koreksi</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach ($invoiceCorrections as $corr)
-                    <tr>
-                        <td>{{ isset($corr['at']) ? \Illuminate\Support\Carbon::parse($corr['at'])->timezone('Asia/Jakarta')->format('d/m/Y H:i').' WIB' : '-' }}</td>
-                        <td class="num">Rp {{ number_format((float) $corr['delta_amount'], 2, ',', '.') }}</td>
-                        <td>{{ $corr['reason'] ?? ($corr['detail'] ?? 'Koreksi tagihan') }}</td>
-                    </tr>
-                @endforeach
-            </tbody>
-        </table>
-    @endif
-
-    @if ($hasAnyItemLines)
-        <div style="margin-top: 14px; font-weight: bold; color: #1e3a8a; font-size: 10px; margin-bottom: 6px;">Rincian Barang per Nota (Qty Aktual &times; Harga Kontrak Tersimpan)</div>
-        @foreach ($invoice->supplyOrders as $order)
-            @if ($order->items->isNotEmpty())
-                <div style="margin-top: 8px; page-break-inside: avoid;">
-                    <div style="background: #f1f5f9; border: 1px solid #cbd5e1; border-bottom: 0; padding: 4px 6px; font-size: 9px;">
-                        <strong>{{ $order->nota_number ?? $order->order_number }}</strong>
-                        &middot; PO {{ $order->order_number }}
-                        @if ($order->external_po_number) &middot; Ref. PO RS: {{ $order->external_po_number }} @endif
-                        @if ($order->nota_category) &middot; Peruntukan: {{ $order->nota_category }} @endif
-                        &middot; Realisasi: {{ $order->realizationDate()->format('d/m/Y') }}
-                    </div>
-                    <table class="items">
-                        <thead>
-                            <tr>
-                                <th scope="col" class="num" style="width: 5%;">No</th>
-                                <th scope="col" style="width: 35%;">Nama Bahan</th>
-                                <th scope="col" style="width: 9%;">Satuan</th>
-                                <th scope="col" class="num" style="width: 11%;">Qty PO</th>
-                                <th scope="col" class="num" style="width: 11%;">Qty Aktual</th>
-                                <th scope="col" class="num" style="width: 14%;">Harga Kontrak</th>
-                                <th scope="col" class="num" style="width: 15%;">Subtotal</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @php $orderLineSum = 0.0; @endphp
-                            @foreach ($order->items as $item)
-                                @php
-                                    $actualQty = round($item->effectiveQuantity(), 3);
-                                    $contractPrice = round((float) $item->unit_sell_price, 2);
-                                    $lineSubtotal = round($actualQty * $contractPrice, 2);
-                                    $orderLineSum = round($orderLineSum + $lineSubtotal, 2);
-                                @endphp
-                                <tr>
-                                    <td class="num">{{ $loop->iteration }}</td>
-                                    <td>{{ $item->ingredient?->name ?? $item->raw_item_name }}</td>
-                                    <td>{{ $item->unit }}</td>
-                                    <td class="num">{{ $fmtQty((float) $item->quantity) }}</td>
-                                    <td class="num">{{ $fmtQty($actualQty) }}</td>
-                                    <td class="num">Rp {{ number_format($contractPrice, 2, ',', '.') }}</td>
-                                    <td class="num">Rp {{ number_format($lineSubtotal, 2, ',', '.') }}</td>
-                                </tr>
-                            @endforeach
-                            <tr>
-                                <td colspan="6" class="num"><strong>Subtotal {{ $order->nota_number ?? $order->order_number }}</strong></td>
-                                <td class="num"><strong>Rp {{ number_format($orderLineSum, 2, ',', '.') }}</strong></td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            @endif
-        @endforeach
-    @endif
-
     <div class="note-box">
         <strong>Catatan rekonsiliasi</strong><br>
         Silakan cocokkan nomor nota, referensi PO, dan nominal dengan dokumen penerimaan rumah sakit.
@@ -203,10 +114,10 @@
                 <div class="sign-label">Hormat kami,<br>PT MAS Supply</div>
                 <div class="sign-space">
                     @if (!$invoice->isDraft() && !empty($ownerSignatureDataUri))
-                        <img src="{{ $ownerSignatureDataUri }}" alt="Tanda tangan Pak Iwan" class="sign-img">
+                        <img src="{{ $ownerSignatureDataUri }}" alt="Tanda tangan Iwan" class="sign-img">
                     @endif
                 </div>
-                <div class="sign-line">Pak Iwan</div>
+                <div class="sign-line">Iwan</div>
                 <div class="sign-role">Pemilik PT MAS Supply</div>
             </td>
             <td>

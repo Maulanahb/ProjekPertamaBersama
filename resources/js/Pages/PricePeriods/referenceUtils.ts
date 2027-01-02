@@ -29,7 +29,10 @@ export const REFERENCE_ENDPOINT = '/admin/price-periods/purchase-reference';
 export const MARKET_NOTES_ENDPOINT = '/admin/price-periods/market-notes';
 export const MAX_REF_BATCH = 100;
 
-export function getTodayJakartaIso(): string {
+export function getTodayJakartaIso(today?: string): string {
+    if (today && isIsoDate(today)) {
+        return today;
+    }
     try {
         return new Intl.DateTimeFormat('en-CA', {
             timeZone: 'Asia/Jakarta',
@@ -193,7 +196,7 @@ export async function fetchPurchaseReferenceBatched({
                 response.status === 419
                     ? 'Sesi halaman berakhir. Muat ulang halaman lalu coba lagi.'
                     : response.status === 403
-                      ? 'Akses ditolak. Fitur ini khusus pemilik usaha.'
+                      ? 'Akses ditolak. Fitur ini khusus pemilik usaha dan staf gudang.'
                       : 'Gagal memuat referensi harga beli.';
             throw new Error(extractApiErrorMessage(payload, fallback));
         }
@@ -281,7 +284,7 @@ export async function postMarketNote(payload: SaveMarketNotePayload): Promise<Sa
             response.status === 419
                 ? 'Sesi halaman berakhir. Muat ulang halaman lalu coba kembali.'
                 : response.status === 403
-                  ? 'Hanya pemilik usaha yang dapat mencatat atau mengoreksi harga pasar.'
+                  ? 'Hanya pemilik usaha dan staf gudang yang dapat mencatat atau mengoreksi harga beli.'
                   : response.status === 409
                     ? 'Catatan ini sudah diperbarui sebelumnya. Muat ulang data terbaru sebelum menyimpan.'
                     : 'Gagal menyimpan catatan harga pasar.';

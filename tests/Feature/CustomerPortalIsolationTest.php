@@ -127,20 +127,24 @@ class CustomerPortalIsolationTest extends TestCase
         $this->assertSame(0, $user->tokens()->count());
     }
 
-    public function test_api_refuses_inactive_users_even_with_valid_ability(): void
+    public function test_api_refuses_inactive_users_and_inactive_hospitals_even_with_order_ability(): void
     {
+        $inactive = Customer::factory()->inactive()->create();
+        $payload = [
+            'customer_id' => $inactive->id, 'delivery_date' => today()->toDateString(),
+            'items' => [['ingredient_id' => Ingredient::factory()->create()->id, 'quantity' => 1]],
+        ];
         $users = [
             User::factory()->customer(Customer::factory()->create()->id)->inactive()->create(),
-            User::factory()->admin()->inactive()->create(),
+            User::factory()->customer($inactive->id)->create(),
+            User::factory()->admin()->create(),
         ];
         foreach ($users as $user) {
-            Sanctum::actingAs($user, ['ingredients:read']);
-            $this->getJson('/api/v1/ingredients')->assertForbidden();
+            Sanctum::actingAs($user, ['supply-orders:create']);
+            $this->withHeader('Idempotency-Key', 'blocked-'.$user->id)
+                ->postJson(route('api.v1.supply-orders.store'), $payload)->assertForbidden();
         }
-
-        $inactiveHospital = Customer::factory()->inactive()->create();
-        $hospitalUser = User::factory()->customer($inactiveHospital->id)->create();
-        $this->postJson(route('api.v1.login'), ['email' => $hospitalUser->email, 'password' => 'password'])->assertForbidden();
+        $this->assertDatabaseCount('supply_orders', 0);
     }
 
     public function test_user_updates_revoke_tokens_when_only_role_or_status_changes(): void
@@ -160,7 +164,7 @@ class CustomerPortalIsolationTest extends TestCase
     {
         $this->actingAs(User::factory()->superAdmin()->create());
         $user = User::factory()->customer(Customer::factory()->create()->id)->create();
-        $user->createToken('portal');
+        $user->createToken('simrs');
         $user->createToken('mobile');
         DB::table('sessions')->insert(['id' => 'old', 'user_id' => $user->id, 'payload' => '', 'last_activity' => time()]);
         $data = [
@@ -339,7 +343,7 @@ class CustomerPortalIsolationTest extends TestCase
             ->assertOk();
         $reviewRes->assertDontSee('35000');
 
-        // 4. RS A merevisi qty (8.5 -> 11.5) dan konfirmasi kirim ke PT MAS -> redirect ke halaman status PO baru
+        // 4. RS A merevisi qty (8.5 -> 11.5) dan konfirmasi kirim ke PT MAS
         $this->actingAs($userA)->post(route('portal.intakes.submit', $draft), [
             'delivery_date' => $deliveryDate,
             'notes' => 'Sudah saya revisi jumlah ayam dari 8,5 jadi 11,5 kg',
@@ -390,20 +394,43 @@ class CustomerPortalIsolationTest extends TestCase
         $this->assertDatabaseMissing('order_intakes', ['id' => $secondDraft->id]);
     }
 
-    public function test_hospital_supply_order_api_endpoint_is_no_longer_available(): void
+    public function test_hospital_api_endpoint_creates_supply_order_scoped_to_authenticated_customer(): void
     {
         $rs = Customer::query()->create(['name' => 'RS API Bali', 'email' => 'api@rsbali.test', 'city' => 'Denpasar', 'is_active' => true]);
         $apiUser = User::factory()->create(['role' => UserRole::Customer, 'customer_id' => $rs->id]);
 
-        Sanctum::actingAs($apiUser);
+        $ayam = Ingredient::query()->create([
+            'name' => 'ayam dada/paha',
+            'category' => 'Hewani & Frozen',
+            'unit' => 'kg',
+            'minimum_stock' => 5,
+            'current_stock' => 50,
+            'standard_price' => 35000,
+            'selling_price' => 42500,
+            'is_active' => true,
+        ]);
 
-        $this->postJson('/api/v1/supply-orders', [
-            'external_po_number' => 'RS-BALI-901',
-            'delivery_date' => now()->addDay()->toDateString(),
-            'items' => [],
-        ])->assertNotFound();
+        $this->publishTestPrices([$ayam->id => 42500]);
+        Sanctum::actingAs($apiUser, ['supply-orders:create']);
 
-        $this->assertDatabaseCount('supply_orders', 0);
+        $response = $this->withHeader('Idempotency-Key', 'simrs-bali-901')
+            ->postJson('/api/v1/supply-orders', [
+                'external_po_number' => 'SIMRS-BALI-901',
+                'delivery_date' => now()->addDay()->toDateString(),
+                'items' => [
+                    ['ingredient_id' => $ayam->id, 'quantity' => 10.5, 'notes' => 'beku'],
+                ],
+            ]);
+
+        $response->assertCreated()
+            ->assertJsonPath('data.customer_id', $rs->id)
+            ->assertJsonPath('data.external_po_number', 'SIMRS-BALI-901');
+
+        $this->assertDatabaseHas('supply_orders', [
+            'customer_id' => $rs->id,
+            'external_po_number' => 'SIMRS-BALI-901',
+            'source_type' => 'api',
+        ]);
     }
 
     public function test_inactive_rs_cannot_download_own_order_intake_file_and_valid_file_sets_security_headers(): void
@@ -465,129 +492,157 @@ class CustomerPortalIsolationTest extends TestCase
         $this->actingAs($customerUser)->get(route('order-intakes.file', $pdfIntake))->assertRedirect(route('login'));
     }
 
-    public function test_portal_submit_redirects_to_intake_status_ignores_open_redirect_and_isolates_history_and_badges(): void
+    public function test_customer_draft_autosaves_to_database_and_persists_after_relogin(): void
     {
-        $rsA = Customer::factory()->create(['name' => 'RS Alur A', 'is_active' => true]);
-        $rsB = Customer::factory()->create(['name' => 'RS Alur B', 'is_active' => true]);
-        $userA = User::factory()->customer($rsA->id)->create();
-        $userB = User::factory()->customer($rsB->id)->create();
-        $ayam = Ingredient::factory()->create(['name' => 'Ayam Alur', 'unit' => 'kg', 'standard_price' => 31000, 'selling_price' => 42000, 'is_active' => true]);
-        $this->publishTestPrices([$ayam->id => 42000]);
+        $customerA = Customer::factory()->create(['name' => 'RS Draft A', 'is_active' => true]);
+        $customerB = Customer::factory()->create(['name' => 'RS Draft B', 'is_active' => true]);
+        $userA = User::factory()->customer($customerA->id)->create();
+        $userB = User::factory()->customer($customerB->id)->create();
 
-        $deliveryDate = now()->addDay()->toDateString();
-        $draftA = OrderIntake::query()->create([
-            'customer_id' => $rsA->id,
+        $ayam = Ingredient::factory()->create(['name' => 'Ayam Draft', 'unit' => 'kg', 'standard_price' => 29000, 'selling_price' => 40000, 'is_active' => true]);
+        $wortel = Ingredient::factory()->create(['name' => 'Wortel Draft', 'unit' => 'kg', 'standard_price' => 9000, 'selling_price' => 14000, 'is_active' => true]);
+        $this->publishTestPrices([$ayam->id => 40000, $wortel->id => 14000], $customerA->id);
+
+        $deliveryDate = today()->addDays(2)->toDateString();
+        $draft = OrderIntake::query()->create([
+            'customer_id' => $customerA->id,
             'uploaded_by' => $userA->id,
             'source_type' => 'text',
-            'external_po_number' => 'PO-ALUR-A1',
-            'delivery_date' => $deliveryDate,
             'status' => 'customer_draft',
-            'parsed_payload' => [
-                'po_number' => 'PO-ALUR-A1',
-                'items' => [['raw_name' => 'Ayam Alur', 'quantity' => 5, 'unit' => 'kg']],
-            ],
-        ]);
-        $draftB = OrderIntake::query()->create([
-            'customer_id' => $rsB->id,
-            'uploaded_by' => $userB->id,
-            'source_type' => 'text',
-            'external_po_number' => 'PO-ALUR-B1',
             'delivery_date' => $deliveryDate,
-            'status' => 'customer_draft',
             'parsed_payload' => [
-                'po_number' => 'PO-ALUR-B1',
-                'items' => [['raw_name' => 'Ayam Alur', 'quantity' => 3, 'unit' => 'kg']],
-            ],
-        ]);
-        MonthlyInvoice::query()->create([
-            'invoice_number' => 'INV-ALUR-A1',
-            'customer_id' => $rsA->id,
-            'billing_period' => now()->format('Y-m'),
-            'issue_date' => now()->toDateString(),
-            'due_date' => now()->addDays(14)->toDateString(),
-            'status' => MonthlyInvoice::STATUS_ISSUED,
-            'total_amount' => 210000,
-            'nota_count' => 1,
-        ]);
-
-        // Saat masih customer_draft: menu Kirim Pesanan aktif, badge hanya milik RS A
-        $this->actingAs($userA)
-            ->get(route('portal.intakes.review', $draftA))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('intake.status', 'customer_draft')
-                ->where('navigation.groups.0.items.1.label', 'Kirim Pesanan')
-                ->where('navigation.groups.0.items.1.active', true)
-                ->where('navigation.groups.0.items.2.active', false)
-                ->where('navBadges', [
-                    'portal.orders.create' => 1,
-                    'portal.invoices.index' => 1,
-                ])
-            );
-
-        // Submit dengan parameter open-redirect berbahaya -> tetap redirect ketat ke status PO milik sendiri
-        $this->actingAs($userA)
-            ->post(route('portal.intakes.submit', $draftA), [
-                'delivery_date' => $deliveryDate,
-                'return' => 'https://evil.example/phish',
-                'redirect' => '//evil.example/phish',
-                'next' => 'https://evil.example/phish',
+                'po_number' => 'PO-AUTOSAVE-A1',
                 'items' => [
-                    ['raw_name' => 'Ayam Alur', 'ingredient_id' => $ayam->id, 'unit' => 'kg', 'quantity' => 5],
+                    ['raw_name' => 'Ayam PO', 'unit' => 'kg', 'quantity' => 5, 'po_unit_price' => 38000],
+                    ['raw_name' => 'Barang Hapus', 'unit' => 'pcs', 'quantity' => 2, 'po_unit_price' => 15000],
+                ],
+            ],
+        ]);
+
+        // Tamu dan RS lain tidak dapat mengubah draf RS A
+        $this->patchJson(route('portal.intakes.save-draft', $draft), ['items' => []])->assertUnauthorized();
+        $this->actingAs($userB)
+            ->patchJson(route('portal.intakes.save-draft', $draft), ['items' => []])
+            ->assertForbidden();
+
+        // RS A menghapus baris 1, mengubah qty baris 0, mengosongkan satuan (WIP), menambah baris baru, dan mencoba spoof harga
+        $this->actingAs($userA)
+            ->patchJson(route('portal.intakes.save-draft', $draft), [
+                'delivery_date' => $deliveryDate,
+                'notes' => 'Kirim jam 7 pagi',
+                'items' => [
+                    [
+                        'source_index' => 0,
+                        'raw_name' => 'Ayam Fillet Revisi',
+                        'ingredient_id' => $ayam->id,
+                        'unit' => '',
+                        'quantity' => 7.5,
+                        'po_unit_price' => 1,
+                        'contract_price' => 1,
+                        'notes' => 'Potong dadu',
+                    ],
+                    [
+                        'source_index' => null,
+                        'raw_name' => 'Wortel Tambahan',
+                        'ingredient_id' => $wortel->id,
+                        'unit' => 'kg',
+                        'quantity' => 3,
+                        'po_unit_price' => 999,
+                        'notes' => null,
+                    ],
                 ],
             ])
-            ->assertRedirect(route('portal.intakes.review', $draftA));
+            ->assertOk()
+            ->assertJsonPath('items_count', 2);
 
-        // Halaman status PO pasca-submit: status needs_review, submitted_at tersedia, Riwayat & Nota aktif, bebas cost_price
+        // Logout lalu login ulang: koreksi tersimpan di database, harga tidak ter-spoof, draf tampil di Kirim Pesanan
+        $this->post(route('logout'));
         $this->actingAs($userA)
-            ->get(route('portal.intakes.review', $draftA))
+            ->get(route('portal.orders.create'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->where('intake.status', 'needs_review')
-                ->where('intake.po_number', 'PO-ALUR-A1')
-                ->where('intake.submitted_at', fn ($val): bool => is_string($val) && $val !== '')
-                ->missing('matchedItems.0.cost_price')
-                ->where('navigation.groups.0.items.1.active', false)
-                ->where('navigation.groups.0.items.2.label', 'Riwayat & Nota')
-                ->where('navigation.groups.0.items.2.active', true)
-                ->where('navBadges', ['portal.invoices.index' => 1])
+                ->has('draftIntakes', 1)
+                ->where('draftIntakes.0.id', $draft->id)
+                ->where('draftIntakes.0.items_count', 2)
             );
 
-        // Riwayat & Nota menampilkan PO baru RS A yang menunggu verifikasi, terisolasi dari RS B
         $this->actingAs($userA)
-            ->get(route('portal.orders.index'))
+            ->get(route('portal.intakes.review', $draft))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('intake.notes', 'Kirim jam 7 pagi')
+                ->where('matchedItems.0.source_index', 0)
+                ->where('matchedItems.0.raw_name', 'Ayam Fillet Revisi')
+                ->where('matchedItems.0.unit', '')
+                ->where('matchedItems.0.quantity', 7.5)
+                ->where('matchedItems.0.po_unit_price', 38000)
+                ->where('matchedItems.0.contract_price', 40000)
+                ->where('matchedItems.0.notes', 'Potong dadu')
+                ->where('matchedItems.1.source_index', null)
+                ->where('matchedItems.1.po_unit_price', null)
+                ->where('matchedItems.1.ingredient_id', $wortel->id)
+                ->missing('matchedItems.0.cost_price')
+            );
+
+        // Lengkapi satuan & kirim; tampil di pendingIntakes Dashboard, autosave ditolak 409 Conflict
+        $this->actingAs($userA)
+            ->post(route('portal.intakes.submit', $draft), [
+                'delivery_date' => $deliveryDate,
+                'notes' => 'Kirim jam 7 pagi',
+                'items' => [
+                    ['source_index' => 0, 'raw_name' => 'Ayam Fillet Revisi', 'ingredient_id' => $ayam->id, 'unit' => 'kg', 'quantity' => 7.5, 'notes' => 'Potong dadu'],
+                    ['source_index' => null, 'raw_name' => 'Wortel Tambahan', 'ingredient_id' => $wortel->id, 'unit' => 'kg', 'quantity' => 3],
+                ],
+            ])
+            ->assertRedirect(route('portal.intakes.review', $draft));
+
+        $this->actingAs($userA)
+            ->get(route('portal.dashboard'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->has('pendingIntakes', 1)
-                ->where('pendingIntakes.0.id', $draftA->id)
-                ->where('pendingIntakes.0.external_po_number', 'PO-ALUR-A1')
-                ->has('draftIntakes', 0)
+                ->where('pendingIntakes.0.id', $draft->id)
+                ->missing('draftIntakes')
             );
 
-        $this->actingAs($userB)
-            ->get(route('portal.orders.index'))
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->has('pendingIntakes', 0)
-                ->has('draftIntakes', 1)
-                ->where('draftIntakes.0.id', $draftB->id)
-                ->where('navBadges', ['portal.orders.create' => 1])
-            );
-
-        $this->actingAs($userB)->get(route('portal.intakes.review', $draftA))->assertForbidden();
+        $this->actingAs($userA)
+            ->patchJson(route('portal.intakes.save-draft', $draft), ['items' => []])
+            ->assertStatus(409);
     }
 
-    public function test_portal_invoices_page_exposes_official_payment_guide_contact(): void
+    public function test_store_intake_order_uses_non_alarming_review_flash_wording(): void
     {
-        $customer = Customer::factory()->create(['name' => 'RS Kontak Resmi', 'is_active' => true]);
+        config(['services.gemini.api_key' => '']);
+        $customer = Customer::factory()->create();
         $user = User::factory()->customer($customer->id)->create();
+        Ingredient::factory()->create(['name' => 'Ayam', 'unit' => 'kg', 'is_active' => true]);
 
-        $this->actingAs($user)
-            ->get('/portal/invoices')
-            ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page
-                ->where('paymentGuide.phone_display', '+62 81 25 25 5334')
-                ->where('paymentGuide.hours_label', fn ($value): bool => $value !== null && trim((string) $value) !== '')
-            );
+        $deliveryDate = now()->addDay()->toDateString();
+
+        $normalRes = $this->actingAs($user)->post(route('portal.orders.store-intake'), [
+            'source_type' => 'text',
+            'delivery_date' => $deliveryDate,
+            'external_po_number' => 'PO-FLASH-01',
+            'raw_text' => '- Ayam 5 kg',
+        ]);
+
+        $normalRes->assertSessionHas(
+            'success',
+            'PO berhasil dibaca menjadi tabel. Pastikan data sudah sesuai dengan pesanan Anda sebelum dikirim ke PT MAS.'
+        );
+
+        OrderIntake::query()->update(['status' => 'needs_review']);
+
+        $duplicateRes = $this->actingAs($user)->post(route('portal.orders.store-intake'), [
+            'source_type' => 'text',
+            'delivery_date' => $deliveryDate,
+            'external_po_number' => 'PO-FLASH-01',
+            'raw_text' => '- Ayam 5 kg',
+        ]);
+
+        $duplicateRes->assertSessionHas(
+            'warning',
+            'Hasil baca PO siap dicek (terdeteksi indikasi PO duplikat). Pastikan data sudah sesuai dengan pesanan Anda sebelum mengirim ke PT MAS.'
+        );
     }
 }

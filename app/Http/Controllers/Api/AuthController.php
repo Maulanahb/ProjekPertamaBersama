@@ -12,7 +12,7 @@ use Illuminate\Support\Str;
 class AuthController extends Controller
 {
     /**
-     * Login API dan penerbitan Personal Access Token Sanctum untuk PT MAS & Portal Rumah Sakit.
+     * Login API dan penerbitan Personal Access Token Sanctum untuk PT MAS & integrasi SIMRS.
      */
     public function login(Request $request): JsonResponse
     {
@@ -46,13 +46,13 @@ class AuthController extends Controller
                 return response()->json(['message' => 'Profil rumah sakit tidak tersedia atau nonaktif.'], 403);
             }
 
-            $abilities = [];
+            $abilities = ['supply-orders:create'];
+        } elseif ($user->isSuperAdmin()) {
+            $abilities = ['ingredients:read', 'ingredients:write', 'stocks:adjust', 'supply-orders:create'];
+        } elseif ($user->isOperationalAdminOnly()) {
+            $abilities = ['ingredients:read', 'ingredients:write', 'supply-orders:create'];
         } else {
-            $abilities = ['ingredients:read'];
-            if ($user->isAdmin() || $user->isGudang()) {
-                $abilities[] = 'ingredients:write';
-                $abilities[] = 'stocks:adjust';
-            }
+            $abilities = ['ingredients:read', 'stocks:adjust'];
         }
 
         $token = $user->createToken(

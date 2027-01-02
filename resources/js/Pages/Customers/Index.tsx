@@ -2,7 +2,8 @@ import { router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
-import AccountTabs from '@/Components/Navigation/AccountTabs';
+import FlashAlert from '@/Components/Feedback/FlashAlert';
+import AccountCustomerTabs from '@/Components/Navigation/AccountCustomerTabs';
 import AppLink from '@/Components/Navigation/AppLink';
 import FilterBar from '@/Components/Tables/FilterBar';
 import Pagination from '@/Components/Tables/Pagination';
@@ -138,8 +139,9 @@ export default function Index({ customers, filters }: CustomersIndexProps) {
 
     return (
         <ErpLayout title="Rumah Sakit & Klien">
+            <AccountCustomerTabs active="customers" />
             <PageHeader
-                eyebrow="Manajemen Akun"
+                eyebrow={auth.permissions['admin.users.manage'] ? 'Akun & Rumah Sakit' : 'Master Data'}
                 title="Rumah Sakit & Klien"
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
@@ -183,7 +185,7 @@ export default function Index({ customers, filters }: CustomersIndexProps) {
             />
 
             <div className="space-y-6">
-                <AccountTabs current="customers.index" />
+                <FlashAlert />
                 <ErrorSummary errors={errors} />
 
                 <FilterBar

@@ -1,8 +1,9 @@
 import { router, useForm, usePage } from '@inertiajs/react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { DateInput, FORM_INPUT_CLASS, RequiredFieldsLegend } from '@/Components/Forms/FormInputs';
+import { DateInput, FORM_INPUT_CLASS, RequiredFieldsLegend, RupiahInput } from '@/Components/Forms/FormInputs';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
+import Combobox, { type ComboboxOption } from '@/Components/Ui/Combobox';
 import {
     Dialog,
     DialogClose,
@@ -54,6 +55,8 @@ type Period = {
     ends_on: string;
     reference_start?: string | null;
     reference_end?: string | null;
+    reference_start_date?: string | null;
+    reference_end_date?: string | null;
     published_at: string | null;
     prices: Record<number, PriceEntry>;
 };
@@ -86,15 +89,15 @@ type PeriodLifecycleStatus = {
 
 function getPeriodLifecycleStatus(period: Period, todayIso: string): PeriodLifecycleStatus {
     if (!period.published_at) {
-        return { key: 'draft', label: 'Draf', variant: 'warning', textClass: 'text-amber-700' };
+        return { key: 'draft', label: 'Draf', variant: 'warning', textClass: 'text-warning-text' };
     }
     if (period.starts_on > todayIso) {
         return { key: 'scheduled', label: 'Terjadwal', variant: 'info', textClass: 'text-info-text' };
     }
     if (period.ends_on < todayIso) {
-        return { key: 'ended', label: 'Berakhir', variant: 'neutral', textClass: 'text-slate-600' };
+        return { key: 'ended', label: 'Berakhir', variant: 'neutral', textClass: 'text-muted' };
     }
-    return { key: 'active', label: 'Aktif', variant: 'success', textClass: 'text-emerald-700' };
+    return { key: 'active', label: 'Aktif', variant: 'success', textClass: 'text-success-text' };
 }
 
 function pickDisplayPublishedPeriod(list: Period[], todayIso: string): Period | null {
@@ -190,16 +193,31 @@ function DiffCell({
     );
 }
 
+const PERIOD_MONTH_OPTIONS: ComboboxOption[] = [
+    { value: '01', label: 'Januari', keywords: '01 1 januari jan' },
+    { value: '02', label: 'Februari', keywords: '02 2 februari feb' },
+    { value: '03', label: 'Maret', keywords: '03 3 maret mar' },
+    { value: '04', label: 'April', keywords: '04 4 april apr' },
+    { value: '05', label: 'Mei', keywords: '05 5 mei' },
+    { value: '06', label: 'Juni', keywords: '06 6 juni jun' },
+    { value: '07', label: 'Juli', keywords: '07 7 juli jul' },
+    { value: '08', label: 'Agustus', keywords: '08 8 agustus agu agt' },
+    { value: '09', label: 'September', keywords: '09 9 september sep' },
+    { value: '10', label: 'Oktober', keywords: '10 10 oktober okt' },
+    { value: '11', label: 'November', keywords: '11 11 november nov' },
+    { value: '12', label: 'Desember', keywords: '12 12 desember des' },
+];
+
 function resolveCustomerFilter(
     selectedCustomerId: number | string | null | undefined,
     customers: CustomerOption[],
 ): string {
     if (selectedCustomerId === null || selectedCustomerId === undefined || selectedCustomerId === '') {
-        return 'all';
+        return '';
     }
     const normalized = String(selectedCustomerId);
     if (customers.length > 0 && !customers.some((c) => String(c.id) === normalized)) {
-        return 'all';
+        return '';
     }
     return normalized;
 }
@@ -209,20 +227,23 @@ export default function Index({
     periods,
     customers = [],
     selectedCustomerId = null,
+    isOwner,
+    referenceRange,
     today,
 }: {
     catalog: Item[];
     periods: Period[];
     customers?: CustomerOption[];
     selectedCustomerId?: number | string | null;
+    isOwner?: boolean;
+    referenceRange?: { start: string; end: string } | null;
     today?: string;
 }) {
     const [selectedCustomerFilter, setSelectedCustomerFilter] = useState<string>(() =>
         resolveCustomerFilter(selectedCustomerId, customers),
     );
-    const [selectedYearFilter, setSelectedYearFilter] = useState<string>('all');
-    const [selectedStatusFilter, setSelectedStatusFilter] = useState<'all' | 'published' | 'draft'>('all');
-    const [periodSearch, setPeriodSearch] = useState<string>('');
+    const [selectedMonthFilter, setSelectedMonthFilter] = useState<string>('');
+    const [selectedYearFilter, setSelectedYearFilter] = useState<string>('');
     const prevSelectedCustomerIdRef = useRef(selectedCustomerId);
     const draftSectionRef = useRef<HTMLFormElement>(null);
     const draftHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -235,7 +256,7 @@ export default function Index({
     const [baseLabel, setBaseLabel] = useState<string | null>(null);
     const [createScope, setCreateScope] = useState<string>(() => {
         const initial = resolveCustomerFilter(selectedCustomerId, customers);
-        return initial === 'global' ? 'all' : initial;
+        return !initial || initial === 'global' ? 'all' : initial;
     });
     const [initialFormSnapshot, setInitialFormSnapshot] = useState('');
     const form = useForm<Draft>({
@@ -248,19 +269,10 @@ export default function Index({
         prices: {},
     });
     const { props: pageProps, url: pageUrl } = usePage();
-    const { errors, auth, app } = pageProps;
-    const canPublish = Boolean(auth.permissions['ptmas.prices.publish']);
-    const canViewPurchaseReference =
-        auth.user?.role === 'super_admin' && Boolean(auth.permissions['ptmas.margin.view']);
-    const todayIso = useMemo(() => {
-        if (today && /^\d{4}-\d{2}-\d{2}$/.test(today)) {
-            return today;
-        }
-        if (app.operationalDateIso && /^\d{4}-\d{2}-\d{2}$/.test(app.operationalDateIso)) {
-            return app.operationalDateIso;
-        }
-        return getTodayJakartaIso();
-    }, [today, app.operationalDateIso]);
+    const { errors, auth } = pageProps;
+    const canPublish = Boolean(isOwner ?? auth.permissions['ptmas.prices.publish']);
+    const canViewPurchaseReference = Boolean(isOwner ?? auth.permissions['ptmas.margin.view']);
+    const todayIso = useMemo(() => getTodayJakartaIso(today), [today]);
 
     const [inlineRefById, setInlineRefById] = useState<Record<number, PreviousMonthPurchaseReferenceItem>>({});
     const [inlineRefMeta, setInlineRefMeta] = useState<{
@@ -331,39 +343,76 @@ export default function Index({
         return Array.from(years).sort((a, b) => b.localeCompare(a));
     }, [periods]);
 
+    const customerFilterOptions = useMemo<ComboboxOption[]>(
+        () => [
+            {
+                value: 'global',
+                label: 'Harga Umum (Semua RS)',
+                description: `${globalPeriods.length} periode`,
+                keywords: 'umum global semua rs',
+            },
+            ...customers.map((c) => {
+                const count = periods.filter((p) => p.customer_id === c.id).length;
+                return {
+                    value: String(c.id),
+                    label: c.nota_code ? `${c.nota_code} · ${c.name}` : c.name,
+                    description: `${c.city ? `${c.city} · ` : ''}${count} periode`,
+                    keywords: `${c.name} ${c.nota_code ?? ''} ${c.city ?? ''}`,
+                };
+            }),
+        ],
+        [customers, globalPeriods.length, periods],
+    );
+
+    const draftCustomerOptions = useMemo<ComboboxOption[]>(
+        () => [
+            { value: '', label: 'Harga Umum (Semua RS)', keywords: 'umum global semua rs' },
+            ...customers.map((c) => ({
+                value: String(c.id),
+                label: c.nota_code ? `Khusus RS · ${c.nota_code} — ${c.name}` : `Khusus RS · ${c.name}`,
+                description: c.city ?? undefined,
+                keywords: `${c.name} ${c.nota_code ?? ''} ${c.city ?? ''}`,
+            })),
+        ],
+        [customers],
+    );
+
+    const yearFilterOptions = useMemo<ComboboxOption[]>(
+        () => availableYears.map((yr) => ({ value: yr, label: yr, keywords: yr })),
+        [availableYears],
+    );
+
     const visiblePeriods = useMemo(() => {
-        const needle = periodSearch.trim().toLowerCase();
         return periods
             .filter((p) => {
                 if (selectedCustomerFilter === 'global' && p.customer_id !== null) {
                     return false;
                 }
                 if (
-                    selectedCustomerFilter !== 'all' &&
+                    selectedCustomerFilter !== '' &&
                     selectedCustomerFilter !== 'global' &&
                     p.customer_id !== Number(selectedCustomerFilter)
                 ) {
                     return false;
                 }
-                if (selectedYearFilter !== 'all' && !p.starts_on.startsWith(selectedYearFilter)) {
+                if (
+                    selectedMonthFilter !== '' &&
+                    p.starts_on.slice(5, 7) !== selectedMonthFilter &&
+                    p.ends_on.slice(5, 7) !== selectedMonthFilter
+                ) {
                     return false;
                 }
-                if (selectedStatusFilter === 'published' && !p.published_at) {
+                if (
+                    selectedYearFilter !== '' &&
+                    !p.starts_on.startsWith(selectedYearFilter) &&
+                    !p.ends_on.startsWith(selectedYearFilter)
+                ) {
                     return false;
-                }
-                if (selectedStatusFilter === 'draft' && p.published_at) {
-                    return false;
-                }
-                if (needle) {
-                    const hay = `${p.customer_name ?? 'Harga Umum'} ${p.customer_nota_code ?? ''} ${p.starts_on} ${p.ends_on}`.toLowerCase();
-                    if (!hay.includes(needle)) {
-                        return false;
-                    }
                 }
                 return true;
             })
             .sort((a, b) => b.starts_on.localeCompare(a.starts_on) || b.id - a.id);
-    }, [periods, selectedCustomerFilter, selectedYearFilter, selectedStatusFilter, periodSearch]);
+    }, [periods, selectedCustomerFilter, selectedMonthFilter, selectedYearFilter]);
 
     const groupedHospitalPeriods = useMemo(() => {
         const groups: Array<{
@@ -392,17 +441,14 @@ export default function Index({
         const filteredCustomers =
             selectedCustomerFilter === 'global'
                 ? []
-                : selectedCustomerFilter === 'all'
+                : selectedCustomerFilter === ''
                   ? customers
                   : customers.filter((c) => String(c.id) === selectedCustomerFilter);
 
         for (const c of filteredCustomers) {
             const list = byCustomer.get(c.id) ?? [];
-            const needle = periodSearch.trim().toLowerCase();
-            if (list.length === 0 && (selectedYearFilter !== 'all' || selectedStatusFilter !== 'all' || needle !== '')) {
-                if (!needle || !`${c.name} ${c.nota_code ?? ''} ${c.city ?? ''}`.toLowerCase().includes(needle)) {
-                    continue;
-                }
+            if (list.length === 0 && (selectedMonthFilter !== '' || selectedYearFilter !== '')) {
+                continue;
             }
             const customerPeriods = periods.filter((p) => p.customer_id === c.id);
             const latestPub =
@@ -422,7 +468,7 @@ export default function Index({
             });
         }
 
-        if (selectedCustomerFilter === 'all' || selectedCustomerFilter === 'global') {
+        if (selectedCustomerFilter === '' || selectedCustomerFilter === 'global') {
             if (globalList.length > 0 || selectedCustomerFilter === 'global') {
                 groups.push({
                     key: 'global',
@@ -446,9 +492,8 @@ export default function Index({
         displayPublishedGlobal,
         todayIso,
         selectedCustomerFilter,
+        selectedMonthFilter,
         selectedYearFilter,
-        selectedStatusFilter,
-        periodSearch,
     ]);
 
     const latestPublished = useMemo(
@@ -464,7 +509,7 @@ export default function Index({
     );
 
     const selectedCustomerObj = useMemo(() => {
-        if (selectedCustomerFilter === 'all' || selectedCustomerFilter === 'global') {
+        if (selectedCustomerFilter === '' || selectedCustomerFilter === 'global') {
             return null;
         }
         return customers.find((c) => String(c.id) === selectedCustomerFilter) ?? null;
@@ -542,34 +587,27 @@ export default function Index({
                 ? customerIdOverride
                 : period?.customer_id != null
                   ? String(period.customer_id)
-                  : selectedCustomerFilter !== 'all' && selectedCustomerFilter !== 'global'
+                  : selectedCustomerFilter !== '' && selectedCustomerFilter !== 'global'
                     ? selectedCustomerFilter
                     : '';
 
-        const savedRefStart = canViewPurchaseReference && edit && period?.reference_start ? period.reference_start : '';
-        const savedRefEnd = canViewPurchaseReference && edit && period?.reference_end ? period.reference_end : '';
-        const hasManualOverride = Boolean(canViewPurchaseReference && refOverride);
+        const savedRefStart = canViewPurchaseReference && edit
+            ? period?.reference_start_date ?? period?.reference_start ?? ''
+            : '';
+        const savedRefEnd = canViewPurchaseReference && edit
+            ? period?.reference_end_date ?? period?.reference_end ?? ''
+            : '';
+        const initialRange = canViewPurchaseReference ? refOverride ?? (!edit ? referenceRange : null) : null;
         const hasSavedCustomRef = Boolean(savedRefStart && savedRefEnd);
         const nextStartsOn = edit && period ? period.starts_on : '';
-
-        const nextRefStart = hasManualOverride
-            ? (refOverride?.start ?? '')
-            : hasSavedCustomRef
-              ? savedRefStart
-              : '';
-        const nextRefEnd = hasManualOverride
-            ? (refOverride?.end ?? '')
-            : hasSavedCustomRef
-              ? savedRefEnd
-              : '';
 
         const nextDraft: Draft = {
             id: edit && period ? period.id : null,
             customer_id: defaultCustomerId,
             starts_on: nextStartsOn,
             ends_on: edit && period ? period.ends_on : '',
-            reference_start: nextRefStart,
-            reference_end: nextRefEnd,
+            reference_start: initialRange?.start ?? (hasSavedCustomRef ? savedRefStart : ''),
+            reference_end: initialRange?.end ?? (hasSavedCustomRef ? savedRefEnd : ''),
             prices,
         };
 
@@ -607,6 +645,7 @@ export default function Index({
 
     const formSerialized = useMemo(() => JSON.stringify(form.data), [form.data]);
     const isFormDirty = isDraftOpen && initialFormSnapshot !== '' && formSerialized !== initialFormSnapshot;
+    const restoredCreateRef = useRef(false);
 
     const createDraft = useFormDraft<Draft>({
         key: `price-period:create:${createScope}`,
@@ -617,6 +656,7 @@ export default function Index({
             if (!saved || typeof saved !== 'object') {
                 return;
             }
+            restoredCreateRef.current = true;
             const { prices: defaultPrices, baseline, label } = buildDraftBaseline(latestPublished ?? undefined);
             const restoredRefStart =
                 canViewPurchaseReference && typeof saved.reference_start === 'string'
@@ -1012,7 +1052,8 @@ export default function Index({
         const focusId = focusRaw && /^\d+$/.test(focusRaw) ? Number(focusRaw) : undefined;
         const focusItem = focusId ? catalog.find((c) => c.id === focusId) : undefined;
 
-        if (isDraftOpen && isFormDirty) {
+        if ((isDraftOpen && isFormDirty) || restoredCreateRef.current) {
+            restoredCreateRef.current = false;
             setPendingIncomingRef({
                 start: refStartParam,
                 end: refEndParam,
@@ -1113,7 +1154,7 @@ export default function Index({
     }, [publishTarget, periods, catalog]);
 
     const confirmPublish = () => {
-        if (!publishTarget || publishing) {
+        if (!canPublish || !publishTarget || publishing) {
             return;
         }
         const publishedId = publishTarget.id;
@@ -1143,13 +1184,7 @@ export default function Index({
             <section className="space-y-4 text-ink">
                 <PageHeader
                     title="Harga Jual per Rumah Sakit"
-                    subtitle="Kelola kontrak khusus per rumah sakit atau harga umum. Harga PO mengacu pada tanggal dokumen/pesanan asli dan sumber kontrak yang berlaku."
-                    actions={
-                        <Button variant="primary" onClick={() => openDraft(latestPublished ?? undefined)}>
-                            <Icon name="plus" className="h-4 w-4" />
-                            <span>Buat Periode Harga</span>
-                        </Button>
-                    }
+                    subtitle="Kelola kontrak khusus per rumah sakit atau harga umum. Pembuatan periode harga baru dilakukan langsung dari masing-masing rumah sakit di bawah."
                 />
 
                 {queryRangeAlert && (
@@ -1187,7 +1222,7 @@ export default function Index({
                     <form
                         ref={draftSectionRef}
                         aria-labelledby="draft-period-heading"
-                        className="space-y-4 rounded-[20px] border-2 border-primary bg-white p-5 shadow-sm ring-2 ring-primary/10"
+                        className="space-y-4 rounded-card border-2 border-primary bg-white p-5 shadow-sm ring-2 ring-primary/10"
                         onSubmit={(e) => {
                             e.preventDefault();
                             if (canViewPurchaseReference && hasUnappliedRefRange) {
@@ -1221,16 +1256,15 @@ export default function Index({
                                 return;
                             }
                             const editingPeriod = form.data.id !== null;
-                            form.transform((data) => {
+                            form.transform(({ reference_start, reference_end, ...data }) => {
                                 if (!canViewPurchaseReference) {
-                                    const { reference_start: _rs, reference_end: _re, ...rest } = data;
-                                    return rest as Draft;
+                                    return data;
                                 }
                                 return {
                                     ...data,
-                                    reference_start: data.reference_start ? data.reference_start : null,
-                                    reference_end: data.reference_end ? data.reference_end : null,
-                                } as unknown as Draft;
+                                    reference_start: reference_start || null,
+                                    reference_end: reference_end || null,
+                                };
                             });
                             form.post('/admin/price-periods', {
                                 onSuccess: (page) => {
@@ -1317,19 +1351,16 @@ export default function Index({
                                     <label htmlFor="draft-customer" className="mb-1 block text-xs font-semibold text-ink">
                                         Sumber Harga (RS / Umum)
                                     </label>
-                                    <select
+                                    <Combobox
                                         id="draft-customer"
-                                        className={FORM_INPUT_CLASS}
                                         value={form.data.customer_id}
-                                        onChange={(e) => form.setData('customer_id', e.target.value)}
-                                    >
-                                        <option value="">Harga Umum (Semua RS)</option>
-                                        {customers.map((c) => (
-                                            <option key={c.id} value={c.id}>
-                                                {c.nota_code ? `Khusus RS · ${c.nota_code} — ${c.name}` : `Khusus RS · ${c.name}`}
-                                            </option>
-                                        ))}
-                                    </select>
+                                        options={draftCustomerOptions}
+                                        clearable
+                                        onValueChange={(val) => form.setData('customer_id', val)}
+                                        placeholder="Harga Umum (Semua RS) atau cari RS..."
+                                        emptyText="Rumah sakit tidak ditemukan."
+                                        className="py-1.5 text-xs"
+                                    />
                                 </div>
                                 <div>
                                     <label htmlFor="starts_on" className="mb-1 block text-xs font-semibold text-ink">
@@ -1666,9 +1697,9 @@ export default function Index({
                                             const latestManualNote =
                                                 refItem ? groupMarketNotes(refItem.market_notes)[0] ?? null : null;
                                             const rowBg = isZero
-                                                ? 'bg-amber-50/70'
+                                                ? 'bg-warning-bg/70'
                                                 : isEmpty
-                                                  ? 'bg-slate-50/60'
+                                                  ? 'bg-canvas/60'
                                                   : 'bg-white';
 
                                             return (
@@ -1682,7 +1713,7 @@ export default function Index({
                                                                 {canViewPurchaseReference && refItem && inlineRefMeta && (refItem.transactions.length > 0 || (refItem.market_notes?.length ?? 0) > 0) ? (
                                                                     <Dialog>
                                                                         <DialogTrigger asChild>
-                                                                            <button type="button" className="text-left font-semibold text-primary underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-secondary">
+                                                                            <button type="button" className="text-left font-semibold text-primary underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-primary">
                                                                                 {`${x.name} (${x.unit})`}
                                                                                 <span className="sr-only">, lihat riwayat pembelian</span>
                                                                             </button>
@@ -1710,7 +1741,7 @@ export default function Index({
                                                                                 cur === x.id ? null : x.id,
                                                                             )
                                                                         }
-                                                                        className="font-semibold text-secondary underline underline-offset-2 hover:text-mas-green-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+                                                                        className="font-semibold text-secondary underline underline-offset-2 hover:text-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                                     >
                                                                         {isSimOpen ? 'Tutup simulasi' : 'Simulasi margin'}
                                                                     </button>
@@ -1718,7 +1749,7 @@ export default function Index({
                                                                         <button
                                                                             type="button"
                                                                             onClick={() => undoSuggestedPrice(x.id)}
-                                                                            className="font-semibold text-warning-text underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary"
+                                                                            className="font-semibold text-warning-text underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                                                                         >
                                                                             Urungkan
                                                                         </button>
@@ -1772,7 +1803,7 @@ export default function Index({
                                                                         type="button"
                                                                         disabled={inlineRefLoading}
                                                                         onClick={() => setRefReload((n) => n + 1)}
-                                                                        className="inline-flex min-h-7 items-center gap-1 rounded-md border border-outline bg-white px-2 py-0.5 text-[11px] font-medium text-muted hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary disabled:opacity-50"
+                                                                        className="inline-flex min-h-7 items-center gap-1 rounded-md border border-outline bg-white px-2 py-0.5 text-[11px] font-medium text-muted hover:border-primary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
                                                                     >
                                                                         <Icon name="bar" className="h-3 w-3" />
                                                                         <span>Cek acuan</span>
@@ -1788,20 +1819,18 @@ export default function Index({
                                                         </td>
                                                         <td className="block px-3 py-2 text-right align-top md:table-cell md:min-w-36">
                                                             <span className="float-left text-xs leading-8 md:hidden">Harga baru (Rp)</span>
-                                                            <input
+                                                            <RupiahInput
                                                                 ref={(el) => {
                                                                     draftRowInputRefs.current[x.id] = el;
                                                                 }}
                                                                 aria-label={`Harga ${x.name} ${x.unit}`}
-                                                                type="number"
-                                                                min="0"
-                                                                step="0.01"
+                                                                allowDecimal
                                                                 placeholder="Kosong"
-                                                                className={`${FORM_INPUT_CLASS} h-8 w-32 px-2.5 py-1 text-right text-xs tabular-nums ${
-                                                                    isZero ? 'border-amber-500 bg-amber-50/70' : ''
+                                                                className={`h-8 w-32 px-2.5 py-1 text-right text-xs ${
+                                                                    isZero ? 'border-warning-text bg-warning-bg/70' : ''
                                                                 }`}
                                                                 value={value}
-                                                                onChange={(e) => {
+                                                                onValueChange={(raw) => {
                                                                     if ((undoStacks[x.id]?.length ?? 0) > 0) {
                                                                         setUndoStacks((prev) => {
                                                                             const next = { ...prev };
@@ -1811,12 +1840,12 @@ export default function Index({
                                                                     }
                                                                     form.setData('prices', {
                                                                         ...form.data.prices,
-                                                                        [x.id]: e.target.value,
+                                                                        [x.id]: raw,
                                                                     });
                                                                 }}
                                                             />
                                                             {isZero && (
-                                                                <p className="mt-1 text-[11px] text-amber-800">
+                                                                <p className="mt-1 text-[11px] text-warning-text">
                                                                     Tersimpan Rp0 · kosongkan bila dikecualikan
                                                                 </p>
                                                             )}
@@ -1969,11 +1998,11 @@ export default function Index({
                                     <strong>{draftStats.priced}</strong>
                                     {` / ${catalog.length} barang terisi`}
                                 </span>
-                                <span className={draftStats.missing > 0 ? 'font-semibold text-amber-800' : 'text-muted'}>
+                                <span className={draftStats.missing > 0 ? 'font-semibold text-warning-text' : 'text-muted'}>
                                     {`${draftStats.missing} belum ada harga`}
                                 </span>
                                 {draftStats.zero > 0 && (
-                                    <span className="font-semibold text-amber-800">
+                                    <span className="font-semibold text-warning-text">
                                         {`${draftStats.zero} bernilai Rp0`}
                                     </span>
                                 )}
@@ -2000,7 +2029,7 @@ export default function Index({
 
                         {canViewPurchaseReference && (
                             <details className="rounded-xl border border-line bg-surface-low/50 p-3">
-                                <summary className="cursor-pointer text-xs font-bold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary">
+                                <summary className="cursor-pointer text-xs font-bold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
                                     Bandingkan Grafik Multi-SKU Acuan Pembelian (Khusus Pemilik)
                                 </summary>
                                 <div className="mt-3">
@@ -2017,81 +2046,77 @@ export default function Index({
                     </form>
                 )}
 
-                {/* Filter Dropdown Ringkas: Rumah Sakit, Tahun, Status & Cari */}
-                <div className="space-y-3 rounded-[20px] border border-line bg-white p-4">
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {/* Filter Dropdown Ringkas: Rumah Sakit, Bulan Periode, Tahun Kontrak */}
+                <div className="space-y-3 rounded-card border border-line bg-white p-4">
+                    <div className="grid gap-3 sm:grid-cols-3">
                         <div>
                             <label htmlFor="filter-rs" className="mb-1 block text-xs font-semibold text-muted">
                                 Rumah Sakit
                             </label>
-                            <select
+                            <Combobox
                                 id="filter-rs"
-                                className={FORM_INPUT_CLASS}
                                 value={selectedCustomerFilter}
-                                onChange={(e) => setSelectedCustomerFilter(e.target.value)}
-                            >
-                                <option value="all">{`Semua Rumah Sakit (${periods.length} periode)`}</option>
-                                <option value="global">{`Harga Umum (${globalPeriods.length})`}</option>
-                                {customers.map((c) => {
-                                    const count = periods.filter((p) => p.customer_id === c.id).length;
-                                    return (
-                                        <option key={c.id} value={String(c.id)}>
-                                            {`${c.nota_code ? `${c.nota_code} · ` : ''}${c.name} (${count})`}
-                                        </option>
-                                    );
-                                })}
-                            </select>
+                                options={customerFilterOptions}
+                                clearable
+                                onValueChange={setSelectedCustomerFilter}
+                                placeholder="Cari rumah sakit..."
+                                emptyText="Rumah sakit tidak ditemukan."
+                                className="py-2 text-sm"
+                            />
+                        </div>
+
+                        <div>
+                            <label htmlFor="filter-month" className="mb-1 block text-xs font-semibold text-muted">
+                                Bulan Periode
+                            </label>
+                            <Combobox
+                                id="filter-month"
+                                value={selectedMonthFilter}
+                                options={PERIOD_MONTH_OPTIONS}
+                                clearable
+                                onValueChange={setSelectedMonthFilter}
+                                placeholder="Cari bulan periode..."
+                                emptyText="Bulan tidak ditemukan."
+                                className="py-2 text-sm"
+                            />
                         </div>
 
                         <div>
                             <label htmlFor="filter-year" className="mb-1 block text-xs font-semibold text-muted">
                                 Tahun Kontrak
                             </label>
-                            <select
+                            <Combobox
                                 id="filter-year"
-                                className={FORM_INPUT_CLASS}
                                 value={selectedYearFilter}
-                                onChange={(e) => setSelectedYearFilter(e.target.value)}
-                            >
-                                <option value="all">Semua Tahun</option>
-                                {availableYears.map((yr) => (
-                                    <option key={yr} value={yr}>
-                                        {yr}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-
-                        <div>
-                            <label htmlFor="filter-status" className="mb-1 block text-xs font-semibold text-muted">
-                                Status Periode
-                            </label>
-                            <select
-                                id="filter-status"
-                                className={FORM_INPUT_CLASS}
-                                value={selectedStatusFilter}
-                                onChange={(e) => setSelectedStatusFilter(e.target.value as 'all' | 'published' | 'draft')}
-                            >
-                                <option value="all">Semua Status</option>
-                                <option value="published">Sudah Terbit</option>
-                                <option value="draft">Draf</option>
-                            </select>
-                        </div>
-
-                        <div>
-                            <label htmlFor="filter-search" className="mb-1 block text-xs font-semibold text-muted">
-                                Cari RS / Bulan
-                            </label>
-                            <input
-                                id="filter-search"
-                                type="search"
-                                placeholder="Nama RS atau YYYY-MM..."
-                                className={FORM_INPUT_CLASS}
-                                value={periodSearch}
-                                onChange={(e) => setPeriodSearch(e.target.value)}
+                                options={yearFilterOptions}
+                                clearable
+                                onValueChange={setSelectedYearFilter}
+                                placeholder="Cari tahun..."
+                                emptyText="Tahun tidak ditemukan."
+                                className="py-2 text-sm"
                             />
                         </div>
                     </div>
+
+                    {(selectedCustomerFilter !== '' || selectedMonthFilter !== '' || selectedYearFilter !== '') && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5 text-xs">
+                            <span className="text-muted">
+                                {`Menampilkan ${visiblePeriods.length} periode harga yang sesuai filter.`}
+                            </span>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                    setSelectedCustomerFilter('');
+                                    setSelectedMonthFilter('');
+                                    setSelectedYearFilter('');
+                                }}
+                            >
+                                Atur Ulang Filter
+                            </Button>
+                        </div>
+                    )}
 
                     {selectedCustomerObj && (() => {
                         const selectedStatus = displayPublished
@@ -2121,8 +2146,8 @@ export default function Index({
                 </div>
 
                 {groupedHospitalPeriods.length === 0 && (
-                    <div className="rounded-[20px] border border-dashed border-line bg-white px-6 py-10 text-center text-sm text-muted">
-                        Belum ada periode harga yang cocok dengan filter ini. Klik <strong>Buat Periode Harga</strong> untuk membuat draf baru.
+                    <div className="rounded-card border border-dashed border-line bg-white px-6 py-10 text-center text-sm text-muted">
+                        Belum ada periode harga yang cocok dengan filter ini. Atur ulang filter atau pilih rumah sakit untuk membuat periode baru.
                     </div>
                 )}
 
@@ -2130,7 +2155,7 @@ export default function Index({
                 <div className="space-y-3">
                     {groupedHospitalPeriods.map((group, groupIndex) => {
                         const shouldOpenDefault =
-                            selectedCustomerFilter !== 'all' ||
+                            selectedCustomerFilter !== '' ||
                             groupedHospitalPeriods.length === 1 ||
                             (groupIndex === 0 && group.periods.length > 0);
 
@@ -2138,11 +2163,11 @@ export default function Index({
                             <details
                                 key={group.key}
                                 open={shouldOpenDefault}
-                                className="group overflow-hidden rounded-[20px] border border-line bg-white transition-colors open:border-primary/30"
+                                className="group overflow-hidden rounded-card border border-line bg-white transition-colors open:border-primary/30"
                             >
-                                <summary className="flex cursor-pointer list-none flex-col gap-3 px-5 py-4 hover:bg-[#F8FAFC] sm:flex-row sm:items-center sm:justify-between [&::-webkit-details-marker]:hidden">
+                                <summary className="flex cursor-pointer list-none flex-col gap-3 px-5 py-4 hover:bg-canvas sm:flex-row sm:items-center sm:justify-between [&::-webkit-details-marker]:hidden">
                                     <div className="flex min-w-0 items-start gap-3">
-                                        <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line bg-[#F1F3F8] text-muted transition-transform duration-150 group-open:rotate-90 group-open:border-primary/30 group-open:bg-primary/10 group-open:text-primary">
+                                        <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line bg-surface-low text-muted transition-transform duration-150 group-open:rotate-90 group-open:border-primary/30 group-open:bg-primary/10 group-open:text-primary">
                                             <Icon name="chevron-right" className="h-4 w-4" />
                                         </span>
                                         <div className="min-w-0">
@@ -2160,7 +2185,7 @@ export default function Index({
                                                         </span>
                                                     );
                                                 })() : group.customerId !== null && displayPublishedGlobal ? (
-                                                    <span className="text-amber-700">Mengacu Harga Umum (belum ada kontrak khusus)</span>
+                                                    <span className="text-warning-text">Mengacu Harga Umum (belum ada kontrak khusus)</span>
                                                 ) : (
                                                     <span>Belum ada periode terbit</span>
                                                 )}
@@ -2196,7 +2221,7 @@ export default function Index({
                                     </div>
                                 </summary>
 
-                                <div className="divide-y divide-line border-t border-line bg-[#FAFBFC]">
+                                <div className="divide-y divide-line border-t border-line bg-canvas">
                                     {group.periods.length === 0 ? (
                                         <p className="px-5 py-4 text-xs text-muted">
                                             Belum ada periode kontrak tercatat untuk rumah sakit ini pada filter yang dipilih.
@@ -2300,7 +2325,7 @@ export default function Index({
                                                             )}
                                                         </div>
 
-                                                        <div className="flex flex-wrap items-center gap-1.5 lg:shrink-0 lg:justify-end">
+                                                        <div className="flex flex-wrap items-center gap-1.5 lg:max-w-[65%] lg:justify-end">
                                                             <Button
                                                                 variant="outline"
                                                                 size="sm"
@@ -2327,7 +2352,7 @@ export default function Index({
                                                             </Button>
 
                                                             <a
-                                                                className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                                                className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-btn border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                                                 href={`/admin/price-periods/${period.id}/export?format=xlsx`}
                                                             >
                                                                 <Icon name="table" className="h-3.5 w-3.5 text-success-text" />
@@ -2346,7 +2371,7 @@ export default function Index({
                                                                         Salin Periode
                                                                     </Button>
                                                                     <a
-                                                                        className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[20px] border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-[#F5F7FA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                                                                        className="inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-btn border border-outline bg-white px-3.5 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                                                                         href={`/admin/price-periods/${period.id}/pdf`}
                                                                     >
                                                                         <Icon name="file" className="h-3.5 w-3.5 text-primary" />
@@ -2364,7 +2389,7 @@ export default function Index({
                                                                         <Icon name="pencil" className="h-3.5 w-3.5" />
                                                                         <span>Edit Draf</span>
                                                                     </Button>
-                                                                    {canPublish && (
+                                                                    {canPublish ? (
                                                                         <Button
                                                                             variant="primary"
                                                                             size="sm"
@@ -2373,6 +2398,10 @@ export default function Index({
                                                                         >
                                                                             Terbitkan
                                                                         </Button>
+                                                                    ) : (
+                                                                        <span className="text-xs font-medium text-muted">
+                                                                            Menunggu penerbitan oleh Pemilik
+                                                                        </span>
                                                                     )}
                                                                     <Button
                                                                         variant="outline"
@@ -2388,119 +2417,119 @@ export default function Index({
                                                     </div>
 
                                                     {isViewing && (
-                                                        <div id={`prices-${period.id}`} className="border-t border-line bg-[#F8FAFC] p-4">
+                                                        <div id={`prices-${period.id}`} className="border-t border-line bg-canvas p-4">
                                                             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
                                                                 <div className="relative min-w-[200px] max-w-sm flex-1">
                                                                     <Icon
-                                                name="search"
-                                                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
-                                            />
-                                            <input
-                                                type="search"
-                                                aria-label="Cari barang pada periode ini"
-                                                placeholder="Cari nama barang atau #kode..."
-                                                value={viewSearch}
-                                                onChange={(e) => setViewSearch(e.target.value)}
-                                                className={`${FORM_INPUT_CLASS} h-9 w-full rounded-full bg-white pl-9 pr-3 text-xs`}
-                                            />
-                                        </div>
+                                                                        name="search"
+                                                                        className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+                                                                    />
+                                                                    <input
+                                                                        type="search"
+                                                                        aria-label="Cari barang pada periode ini"
+                                                                        placeholder="Cari nama barang atau #kode..."
+                                                                        value={viewSearch}
+                                                                        onChange={(e) => setViewSearch(e.target.value)}
+                                                                        className={`${FORM_INPUT_CLASS} h-9 w-full rounded-full bg-white pl-9 pr-3 text-xs`}
+                                                                    />
+                                                                </div>
 
-                                        {prevPeriod && (
-                                            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-ink">
-                                                <input
-                                                    type="checkbox"
-                                                    className="rounded border-outline text-primary focus:ring-primary"
-                                                    checked={viewOnlyChanged}
-                                                    onChange={(e) => setViewOnlyChanged(e.target.checked)}
-                                                />
-                                                <span>{`Tampilkan hanya yang berubah (${diffSummary.changed})`}</span>
-                                            </label>
-                                        )}
-                                    </div>
+                                                                {prevPeriod && (
+                                                                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-ink">
+                                                                        <input
+                                                                            type="checkbox"
+                                                                            className="rounded border-outline text-primary focus:ring-primary"
+                                                                            checked={viewOnlyChanged}
+                                                                            onChange={(e) => setViewOnlyChanged(e.target.checked)}
+                                                                        />
+                                                                        <span>{`Tampilkan hanya yang berubah (${diffSummary.changed})`}</span>
+                                                                    </label>
+                                                                )}
+                                                            </div>
 
-                                    <div
-                                        tabIndex={0}
-                                        role="region"
-                                        aria-label="Daftar harga periode"
-                                        className="max-h-96 overflow-auto rounded-xl border border-line bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                                    >
-                                        <table className="w-full min-w-[620px] text-left text-sm tabular-nums">
-                                            <thead className="sticky top-0 border-b border-line bg-[#F7FAF8] text-xs font-semibold uppercase tracking-wider text-muted">
-                                                <tr>
-                                                    <th scope="col" className="px-4 py-2.5">
-                                                        Barang
-                                                    </th>
-                                                    <th scope="col" className="px-3 py-2.5">
-                                                        Satuan
-                                                    </th>
-                                                    {prevPeriod && (
-                                                        <th scope="col" className="px-3 py-2.5 text-right">
-                                                            Periode Lalu
-                                                        </th>
+                                                            <div
+                                                                tabIndex={0}
+                                                                role="region"
+                                                                aria-label="Daftar harga periode"
+                                                                className="max-h-96 overflow-auto rounded-xl border border-line bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                                            >
+                                                                <table className="w-full min-w-[620px] text-left text-sm tabular-nums">
+                                                                    <thead className="sticky top-0 border-b border-line bg-surface-low text-xs font-semibold uppercase tracking-wider text-muted">
+                                                                        <tr>
+                                                                            <th scope="col" className="px-4 py-2.5">
+                                                                                Barang
+                                                                            </th>
+                                                                            <th scope="col" className="px-3 py-2.5">
+                                                                                Satuan
+                                                                            </th>
+                                                                            {prevPeriod && (
+                                                                                <th scope="col" className="px-3 py-2.5 text-right">
+                                                                                    Periode Lalu
+                                                                                </th>
+                                                                            )}
+                                                                            <th scope="col" className="px-3 py-2.5 text-right">
+                                                                                Harga Periode Ini
+                                                                            </th>
+                                                                            {prevPeriod && (
+                                                                                <th scope="col" className="px-4 py-2.5 text-right">
+                                                                                    Selisih
+                                                                                </th>
+                                                                            )}
+                                                                        </tr>
+                                                                    </thead>
+                                                                    <tbody className="divide-y divide-line">
+                                                                        {viewRows.length === 0 ? (
+                                                                            <tr>
+                                                                                <td
+                                                                                    colSpan={prevPeriod ? 5 : 3}
+                                                                                    className="px-4 py-6 text-center text-xs text-muted"
+                                                                                >
+                                                                                    Tidak ada barang yang cocok dengan filter ini.
+                                                                                </td>
+                                                                            </tr>
+                                                                        ) : (
+                                                                            viewRows.map(({ id, item, prevPrice }) => (
+                                                                                <tr key={id} className="hover:bg-surface-low">
+                                                                                    <td className="px-4 py-2.5 font-medium text-ink">
+                                                                                        <span className="mr-1.5 text-xs text-muted">#{id}</span>
+                                                                                        {item.name}
+                                                                                    </td>
+                                                                                    <td className="px-3 py-2.5 text-xs text-muted">{item.unit}</td>
+                                                                                    {prevPeriod && (
+                                                                                        <td className="px-3 py-2.5 text-right text-muted">
+                                                                                            {prevPrice !== null ? formatRupiah(prevPrice) : '—'}
+                                                                                        </td>
+                                                                                    )}
+                                                                                    <td className="px-3 py-2.5 text-right font-semibold text-ink">
+                                                                                        {formatRupiah(item.price)}
+                                                                                    </td>
+                                                                                    {prevPeriod && (
+                                                                                        <td className="px-4 py-2.5 text-right">
+                                                                                            <DiffCell current={item.price} prev={prevPrice} />
+                                                                                        </td>
+                                                                                    )}
+                                                                                </tr>
+                                                                            ))
+                                                                        )}
+                                                                    </tbody>
+                                                                </table>
+                                                            </div>
+                                                        </div>
                                                     )}
-                                                    <th scope="col" className="px-3 py-2.5 text-right">
-                                                        Harga Periode Ini
-                                                    </th>
-                                                    {prevPeriod && (
-                                                        <th scope="col" className="px-4 py-2.5 text-right">
-                                                            Selisih
-                                                        </th>
-                                                    )}
-                                                </tr>
-                                            </thead>
-                                            <tbody className="divide-y divide-line">
-                                                {viewRows.length === 0 ? (
-                                                    <tr>
-                                                        <td
-                                                            colSpan={prevPeriod ? 5 : 3}
-                                                            className="px-4 py-6 text-center text-xs text-muted"
-                                                        >
-                                                            Tidak ada barang yang cocok dengan filter ini.
-                                                        </td>
-                                                    </tr>
-                                                ) : (
-                                                    viewRows.map(({ id, item, prevPrice }) => (
-                                                        <tr key={id} className="hover:bg-[#F7FAF8]">
-                                                            <td className="px-4 py-2.5 font-medium text-ink">
-                                                                <span className="mr-1.5 text-xs text-muted">#{id}</span>
-                                                                {item.name}
-                                                            </td>
-                                                            <td className="px-3 py-2.5 text-xs text-muted">{item.unit}</td>
-                                                            {prevPeriod && (
-                                                                <td className="px-3 py-2.5 text-right text-muted">
-                                                                    {prevPrice !== null ? formatRupiah(prevPrice) : '—'}
-                                                                </td>
-                                                            )}
-                                                            <td className="px-3 py-2.5 text-right font-semibold text-ink">
-                                                                {formatRupiah(item.price)}
-                                                            </td>
-                                                            {prevPeriod && (
-                                                                <td className="px-4 py-2.5 text-right">
-                                                                    <DiffCell current={item.price} prev={prevPrice} />
-                                                                </td>
-                                                            )}
-                                                        </tr>
-                                                    ))
-                                                )}
-                                            </tbody>
-                                        </table>
-                                    </div>
+                                                </article>
+                                            );
+                                        })
+                                    )}
                                 </div>
-                            )}
-                                                        </article>
-                                                    );
-                                                })
-                                            )}
-                                        </div>
-                                    </details>
-                                );
-                            })}
-                        </div>
+                            </details>
+                        );
+                    })}
+                </div>
             </section>
 
             {/* Dialog Konfirmasi Rentang Acuan Masuk Saat Draf Kotor */}
             <Dialog
-                open={pendingIncomingRef !== null}
+                open={canViewPurchaseReference && pendingIncomingRef !== null}
                 onOpenChange={(open) => {
                     if (!open) {
                         setPendingIncomingRef(null);
@@ -2566,7 +2595,7 @@ export default function Index({
 
             {/* Dialog Ringkasan Sebelum Terbit */}
             <Dialog
-                open={publishSummary !== null}
+                open={canPublish && publishSummary !== null}
                 onOpenChange={(open) => {
                     if (!open && !publishing) {
                         setPublishTargetId(null);
@@ -2581,7 +2610,7 @@ export default function Index({
                                 Periksa cakupan, masa berlaku, perubahan harga, dan barang tanpa harga sebelum mengunci periode ini.
                             </DialogDescription>
 
-                            <dl className="mt-4 grid gap-3 rounded-xl border border-line bg-[#F7FAF8] p-4 text-xs sm:grid-cols-2">
+                            <dl className="mt-4 grid gap-3 rounded-xl border border-line bg-surface-low p-4 text-xs sm:grid-cols-2">
                                 <div>
                                     <dt className="text-muted">Sumber Harga</dt>
                                     <dd className="mt-1">
@@ -2608,7 +2637,7 @@ export default function Index({
                                 </div>
                                 <div>
                                     <dt className="text-muted">Barang Tanpa Harga</dt>
-                                    <dd className="mt-1 font-semibold tabular-nums text-amber-800">
+                                    <dd className="mt-1 font-semibold tabular-nums text-warning-text">
                                         {publishSummary.missingItems.length > 0
                                             ? `${publishSummary.missingItems.length} barang dikecualikan`
                                             : '0 barang (lengkap)'}

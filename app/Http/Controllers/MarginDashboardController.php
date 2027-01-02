@@ -6,14 +6,11 @@ use App\Models\Ingredient;
 use App\Models\IngredientPriceLog;
 use App\Models\OperationalExpense;
 use App\Models\User;
-use App\Services\PtMas\ActionQueueService;
-use App\Services\PtMas\BiFinanceService;
-use App\Services\PtMas\DailySnapshotService;
 use App\Services\PtMas\MarginAnalyticsService;
-use App\Services\PtMas\OrderFunnelService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Inertia\Inertia;
 use Inertia\Response as InertiaResponse;
 
 class MarginDashboardController extends Controller
@@ -22,36 +19,19 @@ class MarginDashboardController extends Controller
         private readonly MarginAnalyticsService $analytics,
     ) {}
 
-    public function index(
-        Request $request,
-        DashboardController $dashboard,
-        DailySnapshotService $snapshots,
-        OrderFunnelService $funnel,
-        BiFinanceService $biFinance,
-        ActionQueueService $actionQueue,
-    ): InertiaResponse {
-        return $dashboard->admin($request, $this->analytics, $snapshots, $funnel, $biFinance, $actionQueue);
-    }
-
-    public function updateTargets(Request $request): RedirectResponse
+    public function index(Request $request): InertiaResponse
     {
-        $amount = ['present', 'nullable', 'numeric', 'decimal:0,2', 'min:0.01', 'max:999999999999.99'];
-        $targets = $request->validate([
-            'period' => ['required', 'date_format:Y-m'],
-            'revenue' => $amount,
-            'cash_in' => $amount,
-            'margin_percent' => ['present', 'nullable', 'numeric', 'decimal:0,2', 'min:0.01', 'max:100'],
+        $period = is_string($request->query('period')) ? $request->query('period') : null;
+        $rawCustomerId = $request->query('customer_id');
+        $customerId = (is_string($rawCustomerId) || is_int($rawCustomerId)) && ctype_digit((string) $rawCustomerId)
+            ? (int) $rawCustomerId
+            : null;
+        $canViewProfit = $request->user()?->canViewProfitAndMargin() ?? false;
+
+        return Inertia::render('Dashboards/PtMasAdmin', [
+            ...$this->analytics->summary($period, $canViewProfit, $customerId),
+            'canViewProfit' => $canViewProfit,
         ]);
-
-        DB::table('monthly_targets')->upsert([
-            ...$targets,
-            'updated_by' => $request->user()->id,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ], ['period'], ['revenue', 'cash_in', 'margin_percent', 'updated_by', 'updated_at']);
-
-        return to_route('admin.analytics', ['period' => $targets['period']])
-            ->with('success', 'Target bulanan berhasil disimpan.');
     }
 
     public function updateMarketPrice(Request $request): RedirectResponse
@@ -92,7 +72,7 @@ class MarginDashboardController extends Controller
     {
         $validated = $request->validate([
             'expense_date' => ['required', 'date_format:Y-m-d'],
-            'category' => ['nullable', 'in:shipping,manpower,waste,transport,other'],
+            'category' => ['required', 'in:salary,tax,shipping,manpower,waste,transport,other'],
             'description' => ['required', 'string', 'max:255'],
             'amount' => ['required', 'numeric', 'gt:0'],
         ]);
@@ -102,12 +82,19 @@ class MarginDashboardController extends Controller
 
         OperationalExpense::create([
             'expense_date' => $validated['expense_date'],
-            'category' => $validated['category'] ?? 'other',
+            'category' => $validated['category'],
             'description' => $validated['description'],
             'amount' => round((float) $validated['amount'], 2),
             'created_by' => $actor->id,
         ]);
 
-        return back()->with('success', 'Biaya lain berhasil dicatat ke estimasi hasil bersih usaha.');
+        return back()->with('success', 'Biaya operasional berhasil dicatat dan langsung mengurangi laba bersih.');
+    }
+
+    public function destroyExpense(OperationalExpense $operationalExpense): RedirectResponse
+    {
+        $operationalExpense->delete();
+
+        return back()->with('success', 'Biaya operasional berhasil dihapus.');
     }
 }

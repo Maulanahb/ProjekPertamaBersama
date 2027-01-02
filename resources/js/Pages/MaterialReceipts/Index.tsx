@@ -1,9 +1,10 @@
-import { Link, router, usePage } from '@inertiajs/react';
-import { useEffect, useRef, useState } from 'react';
+import { router, usePage } from '@inertiajs/react';
+import { useRef, useState } from 'react';
+import FlashAlert from '@/Components/Feedback/FlashAlert';
 import { DateInput, FORM_INPUT_CLASS, FormField } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
-import InventoryTabs from '@/Components/Navigation/InventoryTabs';
-import ProcurementTabs from '@/Components/Navigation/ProcurementTabs';
+import FilterBar from '@/Components/Tables/FilterBar';
+import Pagination from '@/Components/Tables/Pagination';
 import RowActionButton from '@/Components/Tables/RowActionButton';
 import SortableHeader, { type SortDirection } from '@/Components/Tables/SortableHeader';
 import Badge from '@/Components/Ui/Badge';
@@ -40,10 +41,10 @@ function PendingOrders({
             <div className="flex flex-wrap items-center justify-between gap-3 p-5">
                 <div>
                     <h2 className="font-display text-h3 text-ink">
-                        {`Pembelian Vendor Menunggu Penerimaan (${orders.length})`}
+                        {`Pesanan Pembelian (PO) Menunggu Penerimaan (${orders.length})`}
                     </h2>
                     <p className="text-small text-muted">
-                        Pembelian Vendor yang masih dipesan atau baru diterima sebagian.
+                        PO yang masih dipesan atau baru diterima sebagian.
                     </p>
                 </div>
                 {canViewPo && (
@@ -52,22 +53,22 @@ function PendingOrders({
                         href={route('purchase-orders.index')}
                         className="inline-flex items-center gap-2 text-small font-medium text-primary"
                     >
-                        Lihat Semua Pembelian Vendor <Icon name="arrow" className="h-4 w-4" />
+                        Lihat Semua PO <Icon name="arrow" className="h-4 w-4" />
                     </AppLink>
                 )}
             </div>
             <div
                 tabIndex={0}
                 role="region"
-                aria-label="Pembelian Vendor menunggu penerimaan"
+                aria-label="Pesanan pembelian menunggu penerimaan"
                 className="table-region"
             >
                 <table className="min-w-full text-left text-body [&_td]:px-5 [&_td]:py-3 [&_th]:px-5 [&_th]:py-3">
                     <thead className="whitespace-nowrap bg-primary/5 text-label uppercase text-muted">
                         <tr>
-                            <th scope="col">No. Pembelian Vendor</th>
+                            <th scope="col">Nomor PO</th>
                             <th scope="col">Vendor</th>
-                            <th scope="col">Status</th>
+                            <th scope="col">Status PO</th>
                             <th scope="col">Progres Diterima</th>
                             <th scope="col" className="text-right">
                                 Aksi
@@ -78,22 +79,13 @@ function PendingOrders({
                         {orders.map((po) => (
                             <tr key={po.id} className="hover:bg-slate-50">
                                 <td className="whitespace-nowrap">
-                                    {canViewPo ? (
-                                        <AppLink
-                                            routeName="purchase-orders.show"
-                                            href={route('purchase-orders.show', {
-                                                purchaseOrder: po.id,
-                                                from: 'material-receipts',
-                                            })}
-                                            className="font-semibold text-primary hover:underline"
-                                        >
-                                            {po.order_number}
-                                        </AppLink>
-                                    ) : (
-                                        <span className="font-semibold text-ink">
-                                            {po.order_number}
-                                        </span>
-                                    )}
+                                    <AppLink
+                                        routeName="purchase-orders.show"
+                                        href={route('purchase-orders.show', po.id)}
+                                        className="font-semibold text-primary hover:underline"
+                                    >
+                                        {po.order_number}
+                                    </AppLink>
                                     <p className="text-small text-muted">
                                         {formatCompactDate(po.order_date)}
                                     </p>
@@ -119,7 +111,6 @@ function PendingOrders({
                                                 routeName="material-receipts.create"
                                                 href={route('material-receipts.create', {
                                                     purchase_order_id: po.id,
-                                                    from: 'material-receipts',
                                                 })}
                                             />
                                         )}
@@ -129,10 +120,7 @@ function PendingOrders({
                                                 icon="eye"
                                                 label={`Detail PO ${po.order_number}`}
                                                 routeName="purchase-orders.show"
-                                                href={route('purchase-orders.show', {
-                                                    purchaseOrder: po.id,
-                                                    from: 'material-receipts',
-                                                })}
+                                                href={route('purchase-orders.show', po.id)}
                                             />
                                         )}
                                     </div>
@@ -148,70 +136,28 @@ function PendingOrders({
 
 export default function Index({
     receipts,
-    pendingReceipts = [],
     pendingPurchaseOrders,
-    flowContext = {},
-    backUrl,
-    backLabel,
     filters,
     statusCounts,
 }: ReceiptsIndexProps) {
     const { auth } = usePage().props;
-    const canCreate = auth.permissions['material-receipts.create'];
-    const canConfirm = auth.permissions['material-receipts.confirm'];
+    const canCreate = Boolean(auth.permissions['material-receipts.create']);
+    const canEdit = Boolean(auth.permissions['material-receipts.edit']);
+    const canConfirm = Boolean(auth.permissions['material-receipts.confirm']);
     const canViewPo = Boolean(auth.permissions['purchase-orders.view']);
     const canManagePo = Boolean(auth.permissions['purchase-orders.manage']);
-    const canViewPrices = Boolean(auth.permissions['ptmas.prices.manage']);
-    const isGudang = auth.user?.role === 'gudang';
+    const canViewPrices = Boolean(auth.permissions['ingredients.buy_price.view']);
     const filterBar = useRef<HTMLDivElement>(null);
     const orderSelect = useRef<HTMLSelectElement>(null);
     const submitFilters = () => filterBar.current?.querySelector('form')?.requestSubmit();
-    const [searchQuery, setSearchQuery] = useState(filters.search);
     const [date, setDate] = useState(filters.date);
-
-    useEffect(() => {
-        setSearchQuery(filters.search);
-    }, [filters.search]);
-
-    const formatPaginationLabel = (rawLabel: string): string => {
-        const cleaned = rawLabel
-            .replace(/&laquo;/g, '«')
-            .replace(/&raquo;/g, '»')
-            .replace(/&amp;/g, '&')
-            .trim();
-        if (cleaned.toLowerCase().includes('previous')) return '« Sebelumnya';
-        if (cleaned.toLowerCase().includes('next')) return 'Berikutnya »';
-        return cleaned;
-    };
     const ordering: Record<string, string> = filters.sort
         ? { sort: filters.sort, dir: filters.dir }
         : { sort: filters.dir };
-    const hasFlowContext = Object.keys(flowContext).length > 0;
-    const detailContextParams = (): Record<string, string | number> => {
-        if (hasFlowContext) {
-            return { ...flowContext };
-        }
-        const params: Record<string, string | number> = { from: 'material-receipts' };
-        if (filters.status && filters.status !== 'all') params.mr_status = filters.status;
-        if (filters.search) params.mr_search = filters.search;
-        if (filters.date) params.mr_date = filters.date;
-        if (filters.sort) {
-            params.mr_sort = filters.sort;
-            params.mr_dir = filters.dir;
-        } else if (filters.dir === 'asc') {
-            params.mr_sort = 'asc';
-        }
-        if (receipts.current_page > 1) params.mr_page = receipts.current_page;
-        return params;
-    };
-    const receiptShowHref = (id: number) =>
-        route('material-receipts.show', { materialReceipt: id, ...detailContextParams() });
-    const receiptEditHref = (id: number) =>
-        route('material-receipts.edit', { materialReceipt: id, ...detailContextParams() });
     const visit = (params: Record<string, string>) => {
         router.get(
             route('material-receipts.index'),
-            { ...flowContext, status: filters.status, ...params },
+            { status: filters.status, ...params },
             { preserveScroll: true, replace: true },
         );
     };
@@ -220,32 +166,24 @@ export default function Index({
     const sortProps = { currentSort: filters.sort, currentDir: filters.dir, onSort };
 
     return (
-        <ErpLayout title={isGudang ? 'Penerimaan Fisik' : 'Pembelian & Penerimaan'}>
+        <ErpLayout title="Penerimaan Bahan Baku">
             <PageHeader
-                eyebrow={isGudang ? 'Persediaan' : 'Pengadaan & Stok'}
-                title={isGudang ? 'Penerimaan Fisik' : 'Pembelian & Penerimaan'}
-                subtitle={
-                    isGudang
-                        ? 'Periksa dan konfirmasi barang masuk dari vendor atau pasar sebelum saldo stok bertambah.'
-                        : 'Catat pembelian dari vendor atau pasar, lalu pantau konfirmasi fisik Gudang sebelum stok bertambah.'
-                }
+                eyebrow="Pengadaan & Penerimaan"
+                title="Penerimaan Bahan Baku"
+                subtitle="Admin mencatat penerimaan dari PO atau pembelian langsung. Gudang memeriksa barang sebelum stok bertambah."
                 actions={
-                    <div className="flex flex-wrap items-center gap-2">
-                        {backUrl && backLabel && (
-                            <Button
-                                variant="outline"
-                                routeName={backUrl.includes('/shopping-list') ? 'shopping-list.index' : 'material-receipts.index'}
-                                href={backUrl}
-                            >
-                                <Icon name="arrow-left" className="h-4 w-4" /> {backLabel}
-                            </Button>
+                    <div className="flex flex-wrap items-center gap-3">
+                        {statusCounts.pending_confirmation > 0 && (
+                            <Badge variant="warning">
+                                {`${statusCounts.pending_confirmation} Menunggu Konfirmasi`}
+                            </Badge>
                         )}
                         {canCreate && (
                             <Button
                                 routeName="material-receipts.create"
-                                href={route('material-receipts.create', hasFlowContext ? flowContext : { from: 'material-receipts' })}
+                                href={route('material-receipts.create')}
                             >
-                                <Icon name="plus" className="h-4 w-4" /> Catat Pembelian
+                                <Icon name="plus" className="h-4 w-4" /> Catat Penerimaan Bahan
                             </Button>
                         )}
                         {canManagePo && (
@@ -254,147 +192,31 @@ export default function Index({
                                 routeName="purchase-orders.create"
                                 href={route('purchase-orders.create')}
                             >
-                                <Icon name="plus" className="h-4 w-4" /> Buat Pembelian Vendor
-                            </Button>
-                        )}
-                        <Button
-                            variant="outline"
-                            routeName="shopping-list.index"
-                            href={backUrl && backUrl.includes('/shopping-list') ? backUrl : '/shopping-list'}
-                        >
-                            Daftar Belanja
-                        </Button>
-                        {!isGudang && (
-                            <Button
-                                variant="outline"
-                                routeName="stock-cards.index"
-                                href={route('stock-cards.index')}
-                            >
-                                Kartu Stok
+                                <Icon name="plus" className="h-4 w-4" /> Buat PO Bahan Baku
                             </Button>
                         )}
                     </div>
                 }
             />
-            {isGudang ? (
-                <InventoryTabs current="material-receipts.index" />
-            ) : (
-                <ProcurementTabs current="material-receipts.index" />
-            )}
             <div className="space-y-5">
-
-                {/* Paling Atas: Penerimaan Menunggu Konfirmasi */}
-                <Card padding={false} className="overflow-hidden border-amber-200">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/80 bg-amber-50/70 px-5 py-3.5">
-                        <div>
-                            <h2 className="font-display text-h3 text-ink">
-                                {`Menunggu Konfirmasi (${statusCounts.pending_confirmation})`}
-                            </h2>
-                            <p className="text-xs text-muted">
-                                Perlu diperiksa dan dikonfirmasi oleh Gudang agar stok masuk ke Kartu Stok.
-                            </p>
-                        </div>
-                        {statusCounts.pending_confirmation > 0 && (
-                            <Badge variant="warning">Perlu Tindakan Gudang</Badge>
-                        )}
-                    </div>
-
-                    {pendingReceipts.length === 0 ? (
-                        <p className="px-5 py-4 text-sm text-muted">
-                            Tidak ada penerimaan yang sedang menunggu konfirmasi.
-                        </p>
-                    ) : (
-                        <div className="divide-y divide-line">
-                            {pendingReceipts.map((item) => (
-                                <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
-                                    <div className="min-w-0">
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <AppLink
-                                                routeName="material-receipts.show"
-                                                href={receiptShowHref(item.id)}
-                                                className="font-semibold text-primary hover:underline"
-                                            >
-                                                {item.receipt_number}
-                                            </AppLink>
-                                            <span className="text-xs text-muted">
-                                                {formatCompactDate(item.receipt_date)}
-                                            </span>
-                                            {item.po_number && (
-                                                <Badge variant="info">{`Pembelian Vendor ${item.po_number}`}</Badge>
-                                            )}
-                                        </div>
-                                        <p className="mt-0.5 text-xs text-muted">
-                                            {`${item.supplier_name ?? 'Pembelian Pasar Langsung'} · ${item.ingredient_names.slice(0, 3).join(', ')}${item.ingredient_names.length > 3 ? ` +${item.ingredient_names.length - 3} lainnya` : ''}`}
-                                        </p>
-                                    </div>
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <Button
-                                            size="sm"
-                                            variant={canConfirm ? 'primary' : 'outline'}
-                                            routeName="material-receipts.show"
-                                            href={receiptShowHref(item.id)}
-                                        >
-                                            {canConfirm ? 'Periksa & Konfirmasi' : 'Lihat Detail'}
-                                        </Button>
-                                        {auth.user?.role === 'super_admin' && (
-                                            <Button
-                                                size="sm"
-                                                variant="outline"
-                                                routeName="material-receipts.edit"
-                                                href={receiptEditHref(item.id)}
-                                            >
-                                                Ubah Draf
-                                            </Button>
-                                        )}
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                </Card>
-
-                {/* Riwayat dengan Pencarian dan Filter Tanggal */}
+                <FlashAlert />
+                <PendingOrders
+                    orders={pendingPurchaseOrders}
+                    canCreate={canCreate}
+                    canViewPo={canViewPo}
+                />
                 <div ref={filterBar}>
-                    <div className="rounded-card border border-line bg-white p-3.5 shadow-card">
-                        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-                            <search className="flex-1">
-                                <form
-                                    onSubmit={(event) => {
-                                        event.preventDefault();
-                                        if (!filterBar.current?.querySelector<HTMLInputElement>('#receipt_date')?.reportValidity()) return;
-                                        const sort = orderSelect.current?.value;
-                                        visit({ search: searchQuery, date, ...(sort ? { sort } : ordering) });
-                                    }}
-                                    role="search"
-                                    className="relative flex-1"
-                                >
-                                    <Icon
-                                        name="search"
-                                        className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-                                    />
-                                    <input
-                                        type="search"
-                                        name="search"
-                                        value={searchQuery}
-                                        onChange={(event) => setSearchQuery(event.target.value)}
-                                        placeholder={canViewPrices
-                                            ? "Cari no. penerimaan, Pembelian Vendor, vendor, bahan, catatan atau 'Langsung'..."
-                                            : "Cari no. penerimaan, Pembelian Vendor, vendor, bahan atau 'Langsung'..."}
-                                        aria-label={canViewPrices
-                                            ? "Cari no. penerimaan, Pembelian Vendor, vendor, bahan, catatan atau 'Langsung'..."
-                                            : "Cari no. penerimaan, Pembelian Vendor, vendor, bahan atau 'Langsung'..."}
-                                        autoCorrect="off"
-                                        autoCapitalize="none"
-                                        spellCheck={false}
-                                        className="h-10 w-full rounded-lg border border-line bg-slate-50 pl-10 pr-4 text-sm text-ink placeholder:text-muted/70 focus:border-primary focus:bg-white focus:ring-2 focus:ring-primary"
-                                    />
-                                    <button type="submit" tabIndex={-1} className="sr-only">
-                                        Cari
-                                    </button>
-                                </form>
-                            </search>
-                        </div>
-                        <div className="mt-3">
+                    <FilterBar
+                        search={filters.search}
+                        placeholder={canViewPrices
+                            ? "Cari no. penerimaan, PO, vendor, bahan, catatan atau 'Langsung'..."
+                            : "Cari no. penerimaan, PO, vendor, bahan atau 'Langsung'..."}
+                        onSearchSubmit={(search) => {
+                            if (!filterBar.current?.querySelector<HTMLInputElement>('#receipt_date')?.reportValidity()) return;
+                            const sort = orderSelect.current?.value;
+                            visit({ search, date, ...(sort ? { sort } : ordering) });
+                        }}
+                    >
                         <div className="flex flex-wrap items-end gap-3">
                             <FormField htmlFor="receipt_date" label="Tanggal Terima">
                                 <DateInput
@@ -453,17 +275,13 @@ export default function Index({
                                 </AppLink>
                             ))}
                         </nav>
-                        </div>
-                    </div>
+                    </FilterBar>
                 </div>
                 <Card padding={false} className="overflow-hidden">
-                    <div className="border-b border-line px-5 py-3.5">
-                        <h2 className="font-display text-h3 text-ink">Riwayat Pembelian &amp; Penerimaan</h2>
-                    </div>
                     <div
                         tabIndex={0}
                         role="region"
-                        aria-label="Daftar riwayat pembelian dan penerimaan"
+                        aria-label="Daftar penerimaan bahan baku"
                         className="table-region"
                     >
                         <table className="min-w-full text-left text-body [&_td]:px-5 [&_td]:py-4 [&_th]:px-5 [&_th]:py-3">
@@ -491,7 +309,7 @@ export default function Index({
                             <tbody className="divide-y divide-line">
                                 {receipts.data.map((receipt) => {
                                     const pending = receipt.status === 'pending_confirmation';
-                                    const showUrl = receiptShowHref(receipt.id);
+                                    const showUrl = route('material-receipts.show', receipt.id);
                                     const names = receipt.ingredient_names;
                                     return (
                                         <tr key={receipt.id} className="hover:bg-slate-50">
@@ -514,27 +332,25 @@ export default function Index({
                                             <td>
                                                 {receipt.po_number ? (
                                                     <div className="flex flex-wrap items-center gap-2">
-                                                        <Badge>Pembelian Vendor</Badge>
-                                                        {canViewPo && receipt.purchase_order_id ? (
+                                                        <Badge>Dari PO</Badge>
+                                                        {receipt.purchase_order_id && canViewPo ? (
                                                             <AppLink
                                                                 routeName="purchase-orders.show"
-                                                                href={route('purchase-orders.show', {
-                                                                    purchaseOrder: receipt.purchase_order_id,
-                                                                    from: 'material-receipts',
-                                                                })}
+                                                                href={route(
+                                                                    'purchase-orders.show',
+                                                                    receipt.purchase_order_id,
+                                                                )}
                                                                 className="text-primary hover:underline"
                                                             >
                                                                 {receipt.po_number}
                                                             </AppLink>
                                                         ) : (
-                                                            <span className="font-medium text-ink">
-                                                                {receipt.po_number}
-                                                            </span>
+                                                            receipt.po_number
                                                         )}
                                                     </div>
                                                 ) : (
                                                     <Badge variant="neutral">
-                                                        Pembelian Langsung
+                                                        Penerimaan Langsung (Tanpa PO)
                                                     </Badge>
                                                 )}
                                                 <p className="mt-1 text-small">
@@ -584,14 +400,14 @@ export default function Index({
                                                         routeName="material-receipts.show"
                                                         href={showUrl}
                                                     />
-                                                    {pending && auth.user?.role === 'super_admin' && (
+                                                    {pending && canEdit && (
                                                         <RowActionButton
                                                             className="min-h-8 min-w-8"
                                                             icon="pencil"
                                                             tone="primary"
                                                             label={`Edit ${receipt.receipt_number}`}
                                                             routeName="material-receipts.edit"
-                                                            href={receiptEditHref(receipt.id)}
+                                                            href={route('material-receipts.edit', receipt.id)}
                                                         />
                                                     )}
                                                 </div>
@@ -613,60 +429,8 @@ export default function Index({
                             </tbody>
                         </table>
                     </div>
-                    {receipts.last_page > 1 && (
-                        <nav
-                            role="navigation"
-                            aria-label="Navigasi halaman"
-                            className="flex flex-col items-center justify-between gap-3 border-t border-line bg-primary/5 px-6 py-4 sm:flex-row"
-                        >
-                            <p className="text-small text-muted">
-                                Menampilkan <span className="font-semibold text-ink">{receipts.from ?? 0}</span> sampai{' '}
-                                <span className="font-semibold text-ink">{receipts.to ?? 0}</span> dari{' '}
-                                <span className="font-semibold text-ink">{receipts.total}</span> data
-                            </p>
-                            <div className="flex flex-wrap items-center gap-1">
-                                {receipts.links.map((link, index) => {
-                                    const label = formatPaginationLabel(link.label);
-                                    const pageAriaLabel = /^\d+$/.test(label) ? `Halaman ${label}` : undefined;
-                                    if (!link.url) {
-                                        return (
-                                            <span
-                                                key={`${index}-${label}`}
-                                                className="inline-flex cursor-not-allowed items-center rounded-lg border border-line bg-white/60 px-3 py-1.5 text-xs font-medium text-muted"
-                                            >
-                                                {label}
-                                            </span>
-                                        );
-                                    }
-                                    return (
-                                        <Link
-                                            key={`${index}-${label}`}
-                                            href={link.url}
-                                            preserveScroll
-                                            preserveState
-                                            aria-label={pageAriaLabel}
-                                            aria-current={link.active ? 'page' : undefined}
-                                            className={`inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                                                link.active
-                                                    ? 'border-primary bg-primary text-white shadow-sm'
-                                                    : 'border-line bg-white text-ink hover:border-primary hover:text-primary'
-                                            }`}
-                                        >
-                                            {label}
-                                        </Link>
-                                    );
-                                })}
-                            </div>
-                        </nav>
-                    )}
+                    <Pagination paginated={receipts} />
                 </Card>
-
-                {/* Aksi Sekunder: Pembelian Vendor Menunggu Penerimaan */}
-                <PendingOrders
-                    orders={pendingPurchaseOrders}
-                    canCreate={auth.user?.role === 'super_admin'}
-                    canViewPo={canViewPo}
-                />
             </div>
         </ErpLayout>
     );

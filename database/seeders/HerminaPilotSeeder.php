@@ -27,20 +27,15 @@ class HerminaPilotSeeder extends Seeder
         }
 
         DB::transaction(function (): void {
-            $admin = User::whereIn('role', ['super_admin', 'admin'])
-                ->where('status', 'aktif')
-                ->orderByRaw("CASE WHEN role = 'super_admin' THEN 0 ELSE 1 END")
-                ->firstOrFail();
-            $today = today()->toImmutable();
-            $day = $today->toDateString();
-            $openingStock = 50;
+            $admin = User::whereIn('role', ['super_admin', 'admin'])->where('status', 'aktif')->firstOrFail();
+            $day = today()->toDateString();
             $samples = [
-                'HTKP' => ['Tangkuban Perahu Malang', 'Malang', 'Pasien', 'ayam dada/paha', 42500, 34000, 1, 0.5],
-                'HKPN' => ['Kepanjen Malang', 'Kepanjen', 'Karyawan', 'Wortel', 22000, 18000, 2, 2],
-                'HPSN' => ['Pasuruan', 'Pasuruan', 'Dokter', 'tomat', 22000, 18500, 1, 1.25],
-                'HBBD' => ['Badung Bali', 'Badung', 'Pasien', 'tomat', 26500, 18500, 1, 1.25],
+                'HTKP' => ['Tangkuban Perahu Malang', 'Malang', 'Pasien', 'ayam dada/paha', 42500, 1, 0.5],
+                'HKPN' => ['Kepanjen Malang', 'Kepanjen', 'Karyawan', 'Wortel', 22000, 2, 2],
+                'HPSN' => ['Pasuruan', 'Pasuruan', 'Dokter', 'tomat', 22000, 1, 1.25],
+                'HBBD' => ['Badung Bali', 'Badung', 'Pasien', 'tomat', 26500, 1, 1.25],
             ];
-            foreach ($samples as $code => [$hospital, $city, $purpose, $name, $price, $unitCost, $quantity, $weight]) {
+            foreach ($samples as $code => [$hospital, $city, $purpose, $name, $price, $quantity, $weight]) {
                 $ref = 'DEMO-HERMINA-'.$code;
                 if (SupplyOrder::withTrashed()->where('external_po_number', $ref)->exists()) {
                     continue;
@@ -67,14 +62,10 @@ class HerminaPilotSeeder extends Seeder
                 if (! DB::table('price_periods')->where('customer_id', $customer->id)->exists()) {
                     $ingredient = Ingredient::firstOrCreate(['name' => $name, 'unit' => 'kg'], [
                         'category' => $code === 'HTKP' ? 'Hewani & Frozen' : 'Sayur & Buah',
-                        'minimum_stock' => 0, 'current_stock' => $openingStock, 'is_active' => true,
-                        'standard_price' => $unitCost, 'average_unit_cost' => $unitCost,
-                        'inventory_value' => $openingStock * $unitCost, 'cost_incomplete' => false,
+                        'minimum_stock' => 0, 'current_stock' => 50, 'is_active' => true, 'cost_incomplete' => true,
                     ]);
                     DB::table('price_periods')->insert([
-                        'customer_id' => $customer->id,
-                        'starts_on' => $today->startOfMonth()->toDateString(),
-                        'ends_on' => $today->endOfMonth()->toDateString(),
+                        'customer_id' => $customer->id, 'starts_on' => '2026-12-01', 'ends_on' => '2026-12-31',
                         'prices' => json_encode([$ingredient->id => ['name' => $name, 'unit' => 'kg', 'price' => $price]], JSON_THROW_ON_ERROR),
                         'published_at' => now(), 'created_by' => $admin->id, 'created_at' => now(), 'updated_at' => now(),
                     ]);

@@ -1,6 +1,5 @@
 import { useForm, usePage } from '@inertiajs/react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { RequiredFieldsLegend } from '@/Components/Forms/FormInputs';
 import Button from '@/Components/Ui/Button';
 import {
     Dialog,
@@ -29,7 +28,15 @@ function ImportModalForm({
     onProcessingChange: (processing: boolean) => void;
 }) {
     const { auth } = usePage().props;
-    const isSuperAdmin = Boolean(auth.permissions['ptmas.margin.view']);
+    const canViewStock = Boolean(auth.permissions['ingredients.stock.view']);
+    const canViewBuyPrice = Boolean(auth.permissions['ingredients.buy_price.view']);
+    const csvColumns = [
+        'name',
+        'category',
+        'unit',
+        ...(canViewStock ? ['minimum_stock', 'current_stock'] : []),
+        ...(canViewBuyPrice ? ['price_per_unit'] : []),
+    ].join(', ');
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [hadFile, setHadFile] = useState(false);
     const { data, setData, post, processing, errors, reset, clearErrors, setError } =
@@ -126,16 +133,17 @@ function ImportModalForm({
             {notice && <div className="mt-4">{notice}</div>}
 
             <div className="mt-4">
-                <RequiredFieldsLegend />
-            </div>
-
-            <div className="mt-3">
-                <span id="ingredient_csv_label" className="block text-small font-medium text-ink">
-                    Berkas CSV{' '}
-                    <span aria-hidden="true" className="text-danger-text">*</span>
-                    <span className="sr-only"> (wajib diisi)</span>
+                <span className="block text-small font-medium text-ink">
+                    Berkas CSV
                 </span>
-                <div className="mt-1.5 flex flex-wrap items-center gap-3 rounded-input border border-dashed border-outline bg-canvas p-2.5">
+                <div className="mt-1.5 flex flex-wrap items-center gap-3 rounded-input border border-dashed border-line bg-canvas p-2.5 focus-within:ring-2 focus-within:ring-primary">
+                    <label
+                        htmlFor="ingredient_csv_file"
+                        className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50"
+                    >
+                        <Icon name="inbox" className="h-3.5 w-3.5" />
+                        Pilih Berkas CSV
+                    </label>
                     <input
                         ref={fileInputRef}
                         id="ingredient_csv_file"
@@ -143,37 +151,22 @@ function ImportModalForm({
                         name="csv"
                         accept=".csv,.txt,text/csv"
                         required
-                        aria-required="true"
-                        aria-labelledby="ingredient_csv_label ingredient_csv_trigger"
-                        aria-invalid={Boolean(errors.csv)}
-                        aria-describedby={errors.csv ? 'ingredient_csv_error' : undefined}
                         onChange={(event) => {
                             const file = event.target.files?.[0] ?? null;
-                            clearErrors('csv');
                             setData('csv', file);
-                            if (!file) {
-                                setHadFile(false);
+                            setHadFile(Boolean(file));
+                            if (file) {
+                                clearErrors('csv');
                             }
                         }}
-                        className="peer sr-only"
+                        className="sr-only"
                     />
-                    <label
-                        id="ingredient_csv_trigger"
-                        htmlFor="ingredient_csv_file"
-                        className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-outline bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-50 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary-dark peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2"
-                    >
-                        <Icon name="inbox" className="h-3.5 w-3.5" />
-                        Pilih Berkas CSV
-                    </label>
-                    <span
-                        role="status"
-                        className="min-w-0 break-all text-small text-muted"
-                    >
+                    <span role="status" className="min-w-0 break-all text-small text-muted">
                         {data.csv?.name || 'Belum ada berkas dipilih'}
                     </span>
                 </div>
                 {errors.csv && (
-                    <p id="ingredient_csv_error" role="alert" className="mt-1.5 text-small text-danger-text">
+                    <p role="alert" className="mt-1.5 text-small text-danger-text">
                         {errors.csv}
                     </p>
                 )}
@@ -185,9 +178,7 @@ function ImportModalForm({
                 <p className="mt-1 text-xs text-muted">
                     Format kolom yang didukung:{' '}
                     <code className="rounded bg-primary/5 px-1 py-0.5 text-primary">
-                        {isSuperAdmin
-                            ? 'name, category, unit, minimum_stock, current_stock, price_per_unit'
-                            : 'name, category, unit'}
+                        {csvColumns}
                     </code>{' '}
                     (wajib ada{' '}
                     <code className="rounded bg-primary/5 px-1 py-0.5 text-primary">
@@ -217,10 +208,15 @@ function ImportModalForm({
                     id="queue_import"
                     name="queue"
                     checked={data.queue}
-                    onChange={(event) => setData('queue', event.target.checked)}
+                    onChange={(event) =>
+                        setData('queue', event.target.checked)
+                    }
                     className="rounded border-line text-primary focus:ring-primary"
                 />
-                <label htmlFor="queue_import" className="text-small text-ink">
+                <label
+                    htmlFor="queue_import"
+                    className="text-small text-ink"
+                >
                     Jalankan di latar belakang (Background Queue Worker)
                 </label>
             </div>
@@ -230,7 +226,7 @@ function ImportModalForm({
                     type="button"
                     onClick={onClose}
                     disabled={processing}
-                    className="rounded-lg border border-outline bg-white px-4 py-2 text-sm font-medium text-ink transition hover:bg-slate-50 disabled:opacity-60"
+                    className="rounded-lg border border-line bg-white px-4 py-2 text-sm font-medium text-ink transition hover:bg-slate-50 disabled:opacity-60"
                 >
                     Batal
                 </button>

@@ -16,26 +16,15 @@ export interface OrderIntakeRow {
     parser_engine?: string | null;
     po_number?: string | null;
     external_po_number?: string | null;
-    nota_category?: string | null;
-    document_order_date?: string | null;
-    input_date?: string | null;
-    order_date?: string | null;
     delivery_date?: string | null;
     original_filename?: string | null;
     is_duplicate: boolean;
     items_count: number;
     status: 'needs_review' | 'approved' | 'rejected' | string;
-    review_version?: number;
-    has_review_draft?: boolean;
     supply_order_id?: number | null;
-    split_orders_count?: number;
     order_number?: string | null;
     nota_number?: string | null;
     uploader_name: string;
-    reviewer_name?: string | null;
-    reviewed_at?: string | null;
-    approver_name?: string | null;
-    approved_at?: string | null;
     created_at?: string | null;
 }
 
@@ -47,6 +36,7 @@ export interface MatchedIntakeCandidate {
 }
 
 export interface MatchedIntakeItem {
+    source_index?: number | null;
     raw_name: string;
     quantity: number;
     unit: string;
@@ -57,8 +47,6 @@ export interface MatchedIntakeItem {
     confidence: number;
     candidates: MatchedIntakeCandidate[];
     po_unit_price: number | null;
-    manual_price?: number | string | null;
-    save_to_contract?: boolean;
     contract_price: number;
     cost_price?: number;
     price_discrepancy: boolean;
@@ -79,20 +67,15 @@ export interface SupplyOrderSummaryRow {
     id: number;
     order_number: string;
     nota_number: string | null;
-    nota_category?: string | null;
-    has_draft_nota?: boolean;
     customer_id: number;
     customer_name: string;
     customer_city?: string | null;
-    customer_phone?: string | null;
     external_po_number: string | null;
     source_type: string;
     order_date: string;
     delivery_date: string;
-    realization_date?: string | null;
     status: 'pending' | 'confirmed' | 'preparing' | 'delivered' | 'cancelled' | string;
     items_count: number;
-    weighed_items_count?: number;
     is_cost_complete?: boolean;
     total_sell_amount?: number;
     total_cost_amount?: number | null;
@@ -139,6 +122,10 @@ export interface MonthlyInvoiceRow {
     customer_name: string;
     customer_city?: string | null;
     billing_period: string;
+    period_start?: string;
+    period_end?: string;
+    period_label?: string;
+    is_custom_period?: boolean;
     issue_date: string;
     due_date: string;
     payment_term_days: number;
@@ -150,9 +137,6 @@ export interface MonthlyInvoiceRow {
     nota_count: number;
     is_overdue: boolean;
     overdue_days: number;
-    awaiting_payment_verification?: boolean;
-    has_payment_mismatch?: boolean;
-    payment_check_note?: string | null;
     paid_at?: string | null;
     paid_date?: string | null;
     paid_amount?: number | null;
@@ -166,10 +150,6 @@ export interface MonthlyInvoiceBillingSummary {
     receivable_total: number;
     overdue_count: number;
     overdue_total: number;
-    awaiting_verification_count?: number;
-    awaiting_verification_total?: number;
-    payment_mismatch_count?: number;
-    payment_mismatch_total?: number;
     paid_count: number;
     paid_total: number;
 }
@@ -178,7 +158,6 @@ export interface BillingCandidateOrder {
     id: number;
     order_number: string;
     nota_number: string | null;
-    nota_category?: string | null;
     external_po_number: string | null;
     intake_id: number | null;
     order_date: string;
@@ -268,62 +247,6 @@ export interface OwnerReportHospitalItemBreakdown {
     incomplete_lines_count: number;
 }
 
-export interface OwnerReportInvoiceDiscrepancyOrder {
-    order_id: number;
-    order_number: string;
-    nota_number: string;
-    order_customer_id: number;
-    order_customer_name: string;
-    realization_date: string;
-    order_url: string;
-}
-
-export interface OwnerReportInvoiceDiscrepancy {
-    invoice_id: number;
-    invoice_number: string;
-    invoice_status: string;
-    invoice_billing_period: string;
-    invoice_customer_id: number;
-    invoice_customer_name: string;
-    adjustment_amount: number;
-    total_amount: number;
-    is_adjustment_applied?: boolean;
-    reason_code: 'period_and_customer_mismatch' | 'period_mismatch' | 'customer_mismatch' | 'unlinked_period_invoice';
-    reason_label: string;
-    invoice_url: string;
-    orders: OwnerReportInvoiceDiscrepancyOrder[];
-}
-
-export interface OwnerReportHeaderOnlyOrder {
-    order_id: number;
-    order_number: string;
-    nota_number: string;
-    customer_id: number;
-    customer_name: string;
-    realization_date: string;
-    revenue: number;
-    estimated_cogs: number | null;
-    is_cost_complete: boolean;
-    order_url: string;
-}
-
-export interface OwnerReportInvoiceCorrectionEntry {
-    at: string;
-    actor_name: string;
-    delta_amount: number | null;
-    reason: string;
-}
-
-export interface OwnerReportInvoiceCorrection {
-    invoice_id: number;
-    invoice_number: string;
-    invoice_status: string;
-    billing_period: string;
-    adjustment_amount: number;
-    invoice_url: string;
-    entries: OwnerReportInvoiceCorrectionEntry[];
-}
-
 export interface OwnerReportHospitalRow {
     customer_id: number;
     customer_name: string;
@@ -340,8 +263,6 @@ export interface OwnerReportHospitalRow {
     incomplete_lines_count: number;
     items: OwnerReportHospitalItemBreakdown[];
     notas: OwnerReportNotaTrace[];
-    invoice_corrections?: OwnerReportInvoiceCorrection[];
-    purchase_sources?: OwnerReportPurchaseSource[];
 }
 
 export interface OwnerReportItemHospitalBreakdown {
@@ -368,8 +289,6 @@ export interface OwnerReportPurchaseSource {
     unit: string;
     unit_price: number | null;
     receipt_url: string;
-    ingredient_id?: number | null;
-    item_name?: string;
 }
 
 export interface OwnerReportPhysicalAllocation {
@@ -390,7 +309,6 @@ export interface OwnerReportPhysicalAllocation {
     unit_price: number | null;
     receipt_url: string;
     order_url: string;
-    item_name?: string;
 }
 
 export interface OwnerReportItemRow {
@@ -418,6 +336,12 @@ export interface OwnerReportItemRow {
     purchase_sources: OwnerReportPurchaseSource[];
 }
 
+export interface ExpenseCategorySubtotal {
+    category: string;
+    count: number;
+    total: number;
+}
+
 export interface OwnerFinancialReport {
     hpp_method_label: string;
     unallocated_invoice_adjustment?: number;
@@ -430,6 +354,7 @@ export interface OwnerFinancialReport {
         estimated_gross_profit: number | null;
         estimated_gross_margin_pct: number | null;
         operational_expenses: number;
+        expenses_by_category?: ExpenseCategorySubtotal[];
         estimated_operating_profit: number | null;
         estimated_operating_margin_pct: number | null;
         is_cost_complete: boolean;
@@ -439,8 +364,6 @@ export interface OwnerFinancialReport {
     };
     by_hospital: OwnerReportHospitalRow[];
     by_item: OwnerReportItemRow[];
-    invoice_discrepancies?: OwnerReportInvoiceDiscrepancy[];
-    header_only_orders?: OwnerReportHeaderOnlyOrder[];
 }
 
 export type PurchasePriceRiskCode =
@@ -467,9 +390,19 @@ export interface PurchasePriceTransaction {
     unit_price: number;
     comparable: boolean;
     normalized_unit_price: number | null;
-    normalized_quantity: number | null;
+    normalized_quantity?: number | null;
     total_value: number;
     receipt_url: string;
+}
+
+export interface PurchasePriceRiskMarketNote {
+    id: number;
+    date: string;
+    unit: string;
+    price: number;
+    comparable: boolean;
+    normalized_unit_price: number | null;
+    reason: string | null;
 }
 
 export interface PurchasePriceRiskItem {
@@ -481,6 +414,7 @@ export interface PurchasePriceRiskItem {
     active_price_period_label: string | null;
     latest_buy_price: number | null;
     latest_buy_date: string | null;
+    latest_buy_source?: 'purchase_receipt' | 'market_note' | 'none';
     latest_receipt_id: number | null;
     latest_receipt_number: string | null;
     latest_supplier_name: string | null;
@@ -498,6 +432,7 @@ export interface PurchasePriceRiskItem {
     indicator_label: string;
     indicator_variant: 'success' | 'info' | 'warning' | 'danger' | 'neutral';
     transactions: PurchasePriceTransaction[];
+    market_notes?: PurchasePriceRiskMarketNote[];
 }
 
 export interface PurchasePriceAnalytics {

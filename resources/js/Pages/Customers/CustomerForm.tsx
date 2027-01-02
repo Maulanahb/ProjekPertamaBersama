@@ -180,6 +180,7 @@ export default function CustomerForm({ mode, customer }: CustomerFormProps) {
 
     return (
         <div className="space-y-6">
+            {notice}
             <ErrorSummary errors={errors} />
             {notice}
 

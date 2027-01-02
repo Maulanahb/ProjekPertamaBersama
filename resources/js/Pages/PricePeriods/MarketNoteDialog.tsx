@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
-import { DateInput, FORM_INPUT_CLASS } from '@/Components/Forms/FormInputs';
+import { DateInput, FORM_INPUT_CLASS, RupiahInput } from '@/Components/Forms/FormInputs';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
+import Combobox, { type ComboboxOption } from '@/Components/Ui/Combobox';
 import {
     Dialog,
     DialogContent,
@@ -102,6 +103,17 @@ export default function MarketNoteDialog({
     const selectedCatalogItem = useMemo(
         () => catalog.find((c) => String(c.id) === ingredientId) ?? null,
         [catalog, ingredientId],
+    );
+
+    const catalogComboboxOptions = useMemo<ComboboxOption[]>(
+        () =>
+            catalog.map((item) => ({
+                value: String(item.id),
+                label: `${item.name} (${item.unit})`,
+                description: `#${item.id}`,
+                keywords: `#${item.id} ${item.name} ${item.unit}`,
+            })),
+        [catalog],
     );
 
     const activeUnit = previousNote?.unit || selectedCatalogItem?.unit || '';
@@ -239,7 +251,7 @@ export default function MarketNoteDialog({
                             {isCorrection ? 'Koreksi catatan harga pasar' : 'Catat harga pasar'}
                         </DialogTitle>
                         <DialogDescription className="mt-1">
-                            Catatan manual disimpan sebagai acuan bertanggal. Tidak menimpa harga master hari ini, stok, HPP, nota, invoice, atau kontrak.
+                            Catatan harga beli harian otomatis memperbarui grafik dan analisis risiko di Margin &amp; Analitik tanpa mengubah stok, HPP, nota, invoice, atau Harga Kontrak RS.
                         </DialogDescription>
                     </div>
                     <Button
@@ -388,27 +400,24 @@ export default function MarketNoteDialog({
                                 <span aria-hidden="true" className="text-danger-text">*</span>
                                 <span className="sr-only"> (wajib diisi)</span>
                             </label>
-                            <select
+                            <Combobox
                                 id={ingredientSelectId}
-                                required
-                                disabled={isCorrection || submitting}
-                                className={`${FORM_INPUT_CLASS} h-[34px] py-1 text-xs`}
                                 value={ingredientId}
-                                onChange={(e) => {
-                                    setIngredientId(e.target.value);
+                                options={catalogComboboxOptions}
+                                clearable
+                                onValueChange={(nextVal) => {
+                                    setIngredientId(nextVal);
                                     setTouched((prev) => ({ ...prev, ingredient_id: true }));
                                     setFieldErrors((prev) => ({ ...prev, ingredient_id: '' }));
                                 }}
+                                placeholder="Ketik nama bahan..."
+                                emptyText="Bahan tidak ditemukan."
+                                disabled={isCorrection || submitting}
+                                required
                                 aria-invalid={Boolean(getVisibleError('ingredient_id'))}
                                 aria-describedby={getVisibleError('ingredient_id') ? ingErrId : undefined}
-                            >
-                                <option value="">Pilih bahan...</option>
-                                {catalog.map((item) => (
-                                    <option key={item.id} value={String(item.id)}>
-                                        {`${item.name} (${item.unit})`}
-                                    </option>
-                                ))}
-                            </select>
+                                className="h-[34px] py-1 text-xs"
+                            />
                             {getVisibleError('ingredient_id') && (
                                 <p id={ingErrId} className="mt-1 text-[11px] text-danger-text">
                                     {getVisibleError('ingredient_id')}
@@ -424,19 +433,17 @@ export default function MarketNoteDialog({
                                 <span aria-hidden="true" className="text-danger-text">*</span>
                                 <span className="sr-only"> (wajib diisi)</span>
                             </label>
-                            <input
+                            <RupiahInput
                                 id={priceInputId}
-                                type="text"
-                                inputMode="decimal"
-                                autoComplete="off"
+                                allowDecimal
                                 required
                                 autoFocus
                                 disabled={submitting}
-                                placeholder="Contoh: 29500 atau 29.500"
-                                className={`${FORM_INPUT_CLASS} text-right tabular-nums`}
+                                placeholder="Contoh: 29.500"
+                                className="text-right"
                                 value={priceText}
-                                onChange={(e) => {
-                                    setPriceText(e.target.value);
+                                onValueChange={(raw) => {
+                                    setPriceText(raw);
                                     setFieldErrors((prev) => ({ ...prev, price: '' }));
                                 }}
                                 onBlur={() => setTouched((prev) => ({ ...prev, price: true }))}

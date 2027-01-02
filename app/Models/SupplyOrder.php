@@ -105,7 +105,9 @@ class SupplyOrder extends Model
                 $candidate = sprintf('%02d%s', $next, $fullSuffix);
             }
 
-            return $candidate;
+            return $notaCategory && in_array($notaCategory, $customer->nota_categories ?? [], true)
+                ? $candidate.'-'.$notaCategory
+                : $candidate;
         }
 
         $prefix = 'NT-'.now()->format('Ymd').'-';

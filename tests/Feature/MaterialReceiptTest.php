@@ -58,7 +58,8 @@ class MaterialReceiptTest extends TestCase
 
     public function test_staff_can_record_purchases_without_exposing_catalog_prices_to_warehouse(): void
     {
-        $this->actingAs($this->gudang)
+        $operationalAdmin = User::factory()->admin()->create();
+        $this->actingAs($operationalAdmin)
             ->get(route('material-receipts.create'))
             ->assertOk()
             ->assertInertia(fn (Assert $page): Assert => $page->missing('activeIngredients.0.standard_price')->has('purchaseOrders', 0));
@@ -66,6 +67,15 @@ class MaterialReceiptTest extends TestCase
         $this->postJson(route('material-receipts.store'))->assertUnprocessable();
         $this->post(route('shopping-list.allocate'))->assertForbidden();
         $this->post(route('admin.price-periods.save'))->assertForbidden();
+
+        $this->actingAs($this->gudang)
+            ->get(route('material-receipts.create'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page): Assert => $page
+                ->component('MaterialReceipts/Create')
+                ->has('purchaseOrders', 0)
+                ->missing('activeIngredients.0.standard_price')
+            );
 
         $this->actingAs($this->admin)
             ->get(route('material-receipts.create'))

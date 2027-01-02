@@ -6,20 +6,29 @@ import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import {
     FORM_INPUT_CLASS,
     FormField,
-    RequiredFieldsLegend,
+    RupiahInput,
     TextareaInput,
     TextInput,
 } from '@/Components/Forms/FormInputs';
 import AppLink from '@/Components/Navigation/AppLink';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
+import Combobox, { type ComboboxOption } from '@/Components/Ui/Combobox';
 import { useFormDraft } from '@/lib/useFormDraft';
 import type { Ingredient } from '@/types/ingredient';
 
-type UnitGroupKey = 'berat' | 'volume' | 'satuan' | 'kemasan' | 'lainnya';
+type UnitGroupKey = '' | 'berat' | 'volume' | 'satuan' | 'kemasan' | 'lainnya';
+
+const UNIT_GROUP_OPTIONS: ComboboxOption[] = [
+    { value: 'berat', label: 'Berat / Timbangan (kg, gram, ons)', keywords: 'berat timbangan kg gram ons' },
+    { value: 'volume', label: 'Volume / Cairan (liter, ml)', keywords: 'volume cairan liter ml' },
+    { value: 'satuan', label: 'Satuan Hitung (pcs, butir, lembar)', keywords: 'satuan hitung pcs butir lembar' },
+    { value: 'kemasan', label: 'Kemasan & Wadah (bungkus, ikat, kaleng, botol, karung)', keywords: 'kemasan wadah bungkus ikat kaleng botol karung' },
+    { value: 'lainnya', label: 'Lainnya (Ketik Manual Sendiri...)', keywords: 'lainnya manual' },
+];
 
 const UNITS_BY_GROUP: Record<
-    Exclude<UnitGroupKey, 'lainnya'>,
+    Exclude<UnitGroupKey, '' | 'lainnya'>,
     Array<{ value: string; label: string }>
 > = {
     berat: [
@@ -46,12 +55,15 @@ const UNITS_BY_GROUP: Record<
 };
 
 function detectUnitGroup(unit: string): UnitGroupKey {
+    if (!unit) {
+        return '';
+    }
     for (const [grp, list] of Object.entries(UNITS_BY_GROUP)) {
         if (list.some((item) => item.value === unit)) {
-            return grp as Exclude<UnitGroupKey, 'lainnya'>;
+            return grp as Exclude<UnitGroupKey, '' | 'lainnya'>;
         }
     }
-    return unit ? 'lainnya' : 'berat';
+    return 'lainnya';
 }
 
 function formatTrimmedDecimal(value: number): string {
@@ -75,10 +87,12 @@ export default function IngredientForm({
     commonCategories,
 }: IngredientFormProps) {
     const { auth } = usePage().props;
-    const canViewStock = Boolean(auth.permissions['warehouse.access']);
-    const canManageBuyPrice = Boolean(auth.permissions['ptmas.margin.view']);
+    const canViewStock = Boolean(auth.permissions['ingredients.stock.view']);
+    const canViewBuyPrice = Boolean(auth.permissions['ingredients.buy_price.view']);
+    const canManagePrices = Boolean(auth.permissions['ptmas.prices.manage']);
+    const canAdjustStock = Boolean(auth.permissions['stock-adjustments.create']);
     const isEdit = mode === 'edit' && ingredient !== undefined;
-    const initialUnit = ingredient?.unit ?? 'kg';
+    const initialUnit = ingredient?.unit ?? '';
     const initialGroup = detectUnitGroup(initialUnit);
 
     const [unitGroup, setUnitGroup] = useState<UnitGroupKey>(initialGroup);
@@ -92,13 +106,22 @@ export default function IngredientForm({
         name: ingredient?.name ?? '',
         category: ingredient?.category ?? '',
         unit: initialUnit,
-        minimum_stock: isEdit ? String(ingredient.minimum_stock ?? 0) : canViewStock ? '10.00' : '',
-        current_stock: isEdit ? String(ingredient.current_stock ?? 0) : canViewStock ? '0.00' : '',
+        minimum_stock: !canViewStock
+            ? ''
+            : isEdit
+                ? String(ingredient.minimum_stock ?? '0.00')
+                : '10.00',
+        current_stock: !canViewStock
+            ? ''
+            : isEdit
+                ? String(ingredient.current_stock ?? '0.00')
+                : '0.00',
         standard_price:
-            isEdit && (ingredient.standard_price ?? 0) > 0
+            canViewBuyPrice && isEdit && (ingredient.standard_price ?? 0) > 0
                 ? String(ingredient.standard_price)
                 : '',
         notes: ingredient?.notes ?? '',
+        is_active: isEdit ? ingredient.is_active : true,
     };
 
     const { data, setData, transform, post, put, processing, errors, isDirty } =
@@ -112,13 +135,14 @@ export default function IngredientForm({
             ...(canViewStock
                 ? {
                       minimum_stock: data.minimum_stock,
-                      current_stock: data.current_stock,
+                      ...(!isEdit ? { current_stock: data.current_stock } : {}),
                   }
                 : {}),
-            ...(canManageBuyPrice ? { standard_price: data.standard_price } : {}),
+            ...(canViewBuyPrice ? { standard_price: data.standard_price } : {}),
             notes: data.notes,
+            is_active: data.is_active,
         }),
-        [canViewStock, canManageBuyPrice, data],
+        [canViewStock, canViewBuyPrice, isEdit, data],
     );
 
     const { clearDraft, notice } = useFormDraft<Partial<typeof initialValues>>({
@@ -148,17 +172,23 @@ export default function IngredientForm({
                         ? saved.minimum_stock
                         : initialValues.minimum_stock,
                 current_stock:
-                    canViewStock && typeof saved.current_stock === 'string'
+                    canViewStock &&
+                    !isEdit &&
+                    typeof saved.current_stock === 'string'
                         ? saved.current_stock
                         : initialValues.current_stock,
                 standard_price:
-                    canManageBuyPrice && typeof saved.standard_price === 'string'
+                    canViewBuyPrice && typeof saved.standard_price === 'string'
                         ? saved.standard_price
                         : initialValues.standard_price,
                 notes:
                     typeof saved.notes === 'string'
                         ? saved.notes
                         : initialValues.notes,
+                is_active:
+                    typeof saved.is_active === 'boolean'
+                        ? saved.is_active
+                        : initialValues.is_active,
             });
         },
     });
@@ -168,25 +198,31 @@ export default function IngredientForm({
         if (nextGroup === 'lainnya') {
             setData('unit', customUnit);
         } else {
-            setData('unit', UNITS_BY_GROUP[nextGroup][0].value);
+            setData('unit', '');
         }
     };
 
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        transform((formData) => ({
-            name: formData.name,
-            category: formData.category,
-            unit: formData.unit,
-            notes: formData.notes,
-            ...(canViewStock
-                ? {
-                      minimum_stock: formData.minimum_stock,
-                      ...(!isEdit ? { current_stock: formData.current_stock } : {}),
-                  }
-                : {}),
-            ...(canManageBuyPrice ? { standard_price: formData.standard_price } : {}),
-        }));
+        transform((formData) => {
+            const payload: Record<string, unknown> = {
+                name: formData.name,
+                category: formData.category,
+                unit: formData.unit,
+                notes: formData.notes,
+                is_active: formData.is_active,
+            };
+            if (canViewStock) {
+                payload.minimum_stock = formData.minimum_stock;
+                if (!isEdit) {
+                    payload.current_stock = formData.current_stock;
+                }
+            }
+            if (canViewBuyPrice) {
+                payload.standard_price = formData.standard_price;
+            }
+            return payload;
+        });
         if (isEdit) {
             put(route('ingredients.update', ingredient.id), {
                 preserveScroll: true,
@@ -223,7 +259,6 @@ export default function IngredientForm({
                 {notice}
 
                 <form onSubmit={handleSubmit} className="space-y-6">
-                    <RequiredFieldsLegend />
                     <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
                         <div className="md:col-span-2">
                             <FormField
@@ -276,34 +311,23 @@ export default function IngredientForm({
                                 <FormField
                                     htmlFor="unit_group"
                                     label="Kelompok Takaran / Satuan"
+                                    required
                                 >
-                                    <select
+                                    <Combobox
                                         id="unit_group"
                                         value={unitGroup}
-                                        onChange={(e) =>
+                                        options={UNIT_GROUP_OPTIONS}
+                                        clearable
+                                        required
+                                        onValueChange={(nextVal) =>
                                             handleGroupChange(
-                                                e.target.value as UnitGroupKey,
+                                                nextVal as UnitGroupKey,
                                             )
                                         }
-                                        className={FORM_INPUT_CLASS}
-                                    >
-                                        <option value="berat">
-                                            Berat / Timbangan (kg, gram, ons)
-                                        </option>
-                                        <option value="volume">
-                                            Volume / Cairan (liter, ml)
-                                        </option>
-                                        <option value="satuan">
-                                            Satuan Hitung (pcs, butir, lembar)
-                                        </option>
-                                        <option value="kemasan">
-                                            Kemasan &amp; Wadah (bungkus, ikat,
-                                            kaleng, botol, karung)
-                                        </option>
-                                        <option value="lainnya">
-                                            Lainnya (Ketik Manual Sendiri...)
-                                        </option>
-                                    </select>
+                                        placeholder="Cari kelompok takaran..."
+                                        emptyText="Kelompok takaran tidak ditemukan."
+                                        className="py-2 text-body"
+                                    />
                                     <p className="mt-1 text-small text-muted">
                                         Pilih kategori takaran bahan baku.
                                     </p>
@@ -318,32 +342,41 @@ export default function IngredientForm({
                                     error={errors.unit}
                                 >
                                     {unitGroup !== 'lainnya' ? (
-                                        <select
+                                        <Combobox
                                             id="unit_select"
-                                            required
-                                            aria-required="true"
                                             value={data.unit}
-                                            onChange={(e) =>
-                                                setData('unit', e.target.value)
+                                            options={
+                                                unitGroup
+                                                    ? UNITS_BY_GROUP[unitGroup].map((item) => ({
+                                                          value: item.value,
+                                                          label: item.label,
+                                                          keywords: `${item.value} ${item.label}`,
+                                                      }))
+                                                    : Object.values(UNITS_BY_GROUP)
+                                                          .flat()
+                                                          .map((item) => ({
+                                                              value: item.value,
+                                                              label: item.label,
+                                                              keywords: `${item.value} ${item.label}`,
+                                                          }))
                                             }
-                                            className={FORM_INPUT_CLASS}
-                                        >
-                                            {UNITS_BY_GROUP[unitGroup].map(
-                                                (item) => (
-                                                    <option
-                                                        key={item.value}
-                                                        value={item.value}
-                                                    >
-                                                        {item.label}
-                                                    </option>
-                                                ),
-                                            )}
-                                        </select>
+                                            clearable
+                                            required
+                                            onValueChange={(nextUnit) => {
+                                                setData('unit', nextUnit);
+                                                if (nextUnit && !unitGroup) {
+                                                    setUnitGroup(detectUnitGroup(nextUnit));
+                                                }
+                                            }}
+                                            aria-label="Satuan bahan baku"
+                                            placeholder="Cari & pilih satuan..."
+                                            emptyText="Satuan tidak ditemukan."
+                                            className="py-2 text-body"
+                                        />
                                     ) : (
                                         <TextInput
                                             id="unit_select"
                                             type="text"
-                                            required
                                             value={customUnit}
                                             onChange={(e) => {
                                                 setCustomUnit(e.target.value);
@@ -405,7 +438,7 @@ export default function IngredientForm({
                                                 Saldo stok tidak dapat diubah langsung
                                                 di sini demi menjaga keutuhan jejak
                                                 audit.{' '}
-                                                {auth.user?.role === 'gudang' ? (
+                                                {canAdjustStock ? (
                                                     <>
                                                         Gunakan{' '}
                                                         <AppLink
@@ -461,38 +494,31 @@ export default function IngredientForm({
                             </>
                         )}
 
-                        {canManageBuyPrice ? (
-                            <>
-                                <div>
-                                    <FormField
-                                        htmlFor="standard_price"
-                                        label="Harga Beli Pasar / Modal (Rp)"
-                                        error={errors.standard_price}
-                                    >
-                                        <TextInput
-                                            id="standard_price"
-                                            type="number"
-                                            step="1"
-                                            min="0"
-                                            name="standard_price"
-                                            value={data.standard_price}
-                                            onChange={(e) =>
-                                                setData(
-                                                    'standard_price',
-                                                    e.target.value,
-                                                )
-                                            }
-                                            placeholder="Contoh: 35000"
-                                        />
-                                        <p className="mt-1 text-small text-muted">
-                                            Harga beli internal PT MAS (terkunci dari Admin Operasional, Gudang &amp; Customer RS).
-                                        </p>
-                                    </FormField>
-                                </div>
-                                <p className="text-sm text-muted">Harga jual diatur per periode melalui menu Harga Jual.</p>
-                            </>
-                        ) : (
-                            <p className="text-sm text-muted md:col-span-2">Harga jual diatur per periode melalui menu Harga Jual.</p>
+                        {canViewBuyPrice && (
+                            <div>
+                                <FormField
+                                    htmlFor="standard_price"
+                                    label="Harga Beli Pasar / Modal (Rp)"
+                                    error={errors.standard_price}
+                                >
+                                    <RupiahInput
+                                        id="standard_price"
+                                        name="standard_price"
+                                        value={data.standard_price}
+                                        onValueChange={(raw) =>
+                                            setData('standard_price', raw)
+                                        }
+                                        placeholder="Contoh: 35.000"
+                                        className="text-right"
+                                    />
+                                    <p className="mt-1 text-small text-muted">
+                                        Harga beli internal PT MAS (terkunci dari Admin Operasional, Gudang &amp; Customer RS).
+                                    </p>
+                                </FormField>
+                            </div>
+                        )}
+                        {canManagePrices && (
+                            <p className="text-sm text-muted">Harga jual diatur per periode melalui menu Harga Jual.</p>
                         )}
 
                         <div className="md:col-span-2">
@@ -512,6 +538,27 @@ export default function IngredientForm({
                                     placeholder="Keterangan spesifikasi bahan baku, standar mutu, atau penanganan penyimpanan..."
                                 />
                             </FormField>
+                        </div>
+
+                        <div className="flex items-center pt-2 md:col-span-2">
+                            <label
+                                htmlFor="is_active"
+                                className="inline-flex cursor-pointer items-center"
+                            >
+                                <input
+                                    id="is_active"
+                                    type="checkbox"
+                                    name="is_active"
+                                    checked={data.is_active}
+                                    onChange={(e) =>
+                                        setData('is_active', e.target.checked)
+                                    }
+                                    className="h-4 w-4 rounded border-muted/50 text-primary focus:ring-primary/20"
+                                />
+                                <span className="ms-2 text-body font-medium text-ink">
+                                    Bahan Baku Aktif Digunakan dalam Operasional
+                                </span>
+                            </label>
                         </div>
                     </div>
 

@@ -1,29 +1,18 @@
-{{-- MODAL TANDA TANGAN CANVAS INTERAKTIF (NO-PRINT) --}}
-<div x-show="signModalOpen"
-     @keydown.escape.window="if (signModalOpen) signModalOpen = false"
-     role="dialog"
-     aria-modal="true"
-     aria-labelledby="sign-modal-title"
-     x-transition:enter="transition ease-out duration-200"
-     x-transition:enter-start="opacity-0"
-     x-transition:enter-end="opacity-100"
-     x-transition:leave="transition ease-in duration-150"
-     x-transition:leave-start="opacity-100"
-     x-transition:leave-end="opacity-0"
-     class="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-     style="display: none;">
-
-    <div @click.away="signModalOpen = false"
-         class="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl border border-line">
-
+<style>
+    dialog:modal { overscroll-behavior: contain; }
+    dialog::backdrop { overflow: hidden; overscroll-behavior: contain; background: rgb(0 0 0 / 60%); }
+</style>
+<dialog x-ref="signatureDialog" aria-labelledby="sign-modal-title" closedby="any"
+        class="no-print m-auto w-full max-w-lg rounded-2xl border border-line bg-white p-0 shadow-2xl">
+    <div class="p-6">
         <div class="flex items-start justify-between border-b border-line pb-4">
             <div>
-                <p id="sign-modal-title" class="font-display text-lg font-bold text-ink">Bubuhkan Tanda Tangan Digital</p>
+                <h1 id="sign-modal-title" class="font-display text-lg font-bold text-ink">Bubuhkan Tanda Tangan Digital</h1>
                 <p class="text-xs text-muted mt-1">
                     Atas nama: <strong class="text-ink" x-text="activeName"></strong> (<span x-text="activeRole"></span>)
                 </p>
             </div>
-            <button type="button" @click="signModalOpen = false" aria-label="Tutup modal tanda tangan" class="text-muted hover:text-ink text-2xl font-bold leading-none p-1">&times;</button>
+            <button type="button" @click="$refs.signatureDialog.close()" autofocus aria-label="Tutup modal tanda tangan" class="text-muted hover:text-ink text-2xl font-bold leading-none p-1">&times;</button>
         </div>
 
         {{-- Canvas Area --}}
@@ -33,13 +22,15 @@
                     <svg class="h-3.5 w-3.5 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"/></svg>
                     Goreskan tanda tangan pakai mouse, stylus, atau sentuhan jari:
                 </span>
-                <button type="button" @click="usePresetSignature()" class="font-bold text-primary hover:text-primary-dark transition-colors flex items-center gap-1">
-                    <span>Ttd Otomatis</span>
-                </button>
+                @if (!isset($canPersistOwnerSig) || $canPersistOwnerSig)
+                    <button type="button" x-show="!canPersistOwnerSig || activeKey === 'signer1'" @click="usePresetSignature()" class="font-bold text-primary hover:text-primary-dark transition-colors flex items-center gap-1">
+                        <span>Ttd Otomatis</span>
+                    </button>
+                @endif
             </div>
 
             <div class="relative overflow-hidden rounded-xl border-2 border-line bg-canvas">
-                <canvas id="signatureCanvas" 
+                <canvas id="signatureCanvas" aria-label="Kanvas tanda tangan"
                         class="block h-48 w-full touch-none cursor-crosshair bg-white"
                         @mousedown="startDrawing($event)"
                         @mousemove="draw($event)"
@@ -70,25 +61,27 @@
             </button>
 
             <div class="flex flex-wrap items-center gap-2">
-                <button type="button" @click="signModalOpen = false" class="rounded-xl px-4 py-2 text-xs font-semibold text-muted hover:text-ink transition">
+                <button type="button" @click="$refs.signatureDialog.close()" class="rounded-xl px-4 py-2 text-xs font-semibold text-muted hover:text-ink transition">
                     Batal
                 </button>
-                <button type="button"
-                        x-show="canPersistOwnerSig && activeKey === 'signer1' && saveOwnerSigUrl && defaultSig1DataUri"
-                        x-cloak
-                        :disabled="persistingOwnerSig || deletingOwnerSig"
-                        @click="deleteOwnerSignaturePermanently()"
-                        class="inline-flex items-center gap-1.5 rounded-xl border border-red-300 bg-red-50 px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60 transition">
-                    <span x-text="deletingOwnerSig ? 'Menghapus...' : 'Hapus TTD Permanen'"></span>
-                </button>
-                <button type="button"
-                        x-show="canPersistOwnerSig && activeKey === 'signer1' && saveOwnerSigUrl"
-                        x-cloak
-                        :disabled="persistingOwnerSig || deletingOwnerSig"
-                        @click="saveOwnerSignaturePermanently()"
-                        class="inline-flex items-center gap-1.5 rounded-xl border border-primary bg-primary/5 px-4 py-2 text-xs font-semibold text-primary hover:bg-primary/10 disabled:opacity-60 transition">
-                    <span x-text="persistingOwnerSig ? 'Menyimpan...' : 'Simpan Permanen (TTD Pemilik)'"></span>
-                </button>
+                @if ($canPersistOwnerSig ?? false)
+                    <button type="button"
+                            x-show="canPersistOwnerSig && activeKey === 'signer1' && saveOwnerSigUrl && defaultSig1DataUri"
+                            x-cloak
+                            :disabled="persistingOwnerSig || deletingOwnerSig"
+                            @click="deleteOwnerSignaturePermanently()"
+                            class="inline-flex items-center gap-1.5 rounded-xl border border-red-300 bg-red-50 px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-60 transition">
+                        <span x-text="deletingOwnerSig ? 'Menghapus...' : 'Hapus TTD Permanen'"></span>
+                    </button>
+                    <button type="button"
+                            x-show="canPersistOwnerSig && activeKey === 'signer1' && saveOwnerSigUrl"
+                            x-cloak
+                            :disabled="persistingOwnerSig || deletingOwnerSig"
+                            @click="saveOwnerSignaturePermanently()"
+                            class="inline-flex items-center gap-1.5 rounded-xl border border-primary bg-primary/5 px-4 py-2 text-xs font-semibold text-primary hover:bg-primary/10 disabled:opacity-60 transition">
+                        <span x-text="persistingOwnerSig ? 'Menyimpan...' : 'Simpan Permanen (TTD Pemilik)'"></span>
+                    </button>
+                @endif
                 <button type="button" @click="saveSignature()" class="inline-flex items-center gap-1.5 rounded-xl bg-primary px-5 py-2 text-xs font-semibold text-white shadow-md hover:bg-primary-dark transition">
                     <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
                     Terapkan Tanda Tangan
@@ -97,7 +90,7 @@
         </div>
 
     </div>
-</div>
+</dialog>
 
 <script>
 function digitalSignatureApp(
@@ -106,18 +99,19 @@ function digitalSignatureApp(
     defaultSig1DataUri = null,
     canPersistOwnerSig = false,
     saveOwnerSigUrl = '',
+    allowOwnerEdit = true,
 ) {
     return {
         signer1Name: defaultSigner1,
         signer2Name: defaultSigner2,
         defaultSig1DataUri: defaultSig1DataUri || null,
         canPersistOwnerSig: Boolean(canPersistOwnerSig),
+        allowOwnerEdit: Boolean(allowOwnerEdit),
         saveOwnerSigUrl: saveOwnerSigUrl || '',
         persistingOwnerSig: false,
         deletingOwnerSig: false,
         persistMessage: '',
         persistError: false,
-        signModalOpen: false,
         activeKey: '',
         activeName: '',
         activeRole: '',
@@ -135,20 +129,16 @@ function digitalSignatureApp(
         ctx: null,
 
         initSignatures() {
-            // Tanda tangan pemilik (signer1) kosong secara default (siap tinta basah) kecuali super_admin menyimpan TTD permanen;
-            // tanda tangan pihak Rumah Sakit (signer2) wajib selalu mulai kosong.
             this.signatures.signer1 = this.defaultSig1DataUri || null;
             this.signatures.signer2 = null;
             this.timestamps.signer1 = this.defaultSig1DataUri ? 'Tanda tangan pemilik tersimpan' : '';
             this.timestamps.signer2 = '';
 
-            // Bersihkan sisa penyimpanan sesi & legacy localStorage agar tidak menempel lintas akun/dokumen
+            // Bersihkan sisa penyimpanan sesi agar tidak menempel lintas akun/dokumen
             try {
                 ['signer1', 'signer2'].forEach(k => {
                     sessionStorage.removeItem(`foodflow_sig_${k}`);
                     sessionStorage.removeItem(`foodflow_sig_time_${k}`);
-                    localStorage.removeItem(`foodflow_sig_${k}`);
-                    localStorage.removeItem(`foodflow_sig_time_${k}`);
                 });
             } catch (err) {}
         },
@@ -160,19 +150,14 @@ function digitalSignatureApp(
         },
 
         openSignModal(key, name, role) {
+            if (key === 'signer1' && !this.allowOwnerEdit) return;
             this.activeKey = key;
             this.activeName = name;
             this.activeRole = role;
             this.persistMessage = '';
             this.persistError = false;
-            this.signModalOpen = true;
-            this.hasDrawn = false;
-
-            this.$nextTick(() => {
-                setTimeout(() => {
-                    this.setupCanvas();
-                }, 50);
-            });
+            this.$refs.signatureDialog.showModal();
+            this.setupCanvas();
         },
 
         setupCanvas() {
@@ -193,6 +178,7 @@ function digitalSignatureApp(
             this.ctx.lineJoin = 'round';
             this.ctx.strokeStyle = '#1E1B4B';
 
+            this.isDrawing = false;
             this.clearCanvas();
         },
 
@@ -217,7 +203,6 @@ function digitalSignatureApp(
             const pos = this.getPointerPos(e);
             this.ctx.beginPath();
             this.ctx.moveTo(pos.x, pos.y);
-            this.hasDrawn = true;
         },
 
         draw(e) {
@@ -226,6 +211,7 @@ function digitalSignatureApp(
             const pos = this.getPointerPos(e);
             this.ctx.lineTo(pos.x, pos.y);
             this.ctx.stroke();
+            this.hasDrawn = true;
         },
 
         stopDrawing() {
@@ -242,6 +228,7 @@ function digitalSignatureApp(
             this.hasDrawn = false;
         },
 
+        @if (!isset($canPersistOwnerSig) || $canPersistOwnerSig)
         usePresetSignature() {
             if (!this.ctx || !this.canvas) return;
             this.clearCanvas();
@@ -249,8 +236,11 @@ function digitalSignatureApp(
             const w = rect.width;
             const h = rect.height;
 
+            @if ($canPersistOwnerSig ?? false)
             const img = new Image();
+            const context = this.ctx;
             img.onload = () => {
+                if (this.ctx !== context || !this.$refs.signatureDialog.open || this.activeKey !== 'signer1') return;
                 const maxW = w * 0.94;
                 const maxH = h * 0.98;
                 const scale = Math.min(maxW / img.width, maxH / img.height);
@@ -261,12 +251,43 @@ function digitalSignatureApp(
                 this.ctx.drawImage(img, dx, dy, drawW, drawH);
                 this.hasDrawn = true;
             };
-            img.src = '/images/ttd-pak-iwan.png';
+            img.onerror = () => {
+                this.persistError = true;
+                this.persistMessage = 'Gambar tanda tangan tidak dapat dimuat.';
+            };
+            img.src = @js(route('admin.owner-signature.preset'));
+            @else
+            // Gambar goresan tanda tangan digital natural dan elegan
+            this.ctx.save();
+            this.ctx.strokeStyle = '#1E1B4B';
+            this.ctx.lineWidth = 2.6;
+            this.ctx.beginPath();
+
+            // Huruf kapital awal dengan lengkungan estetik
+            this.ctx.moveTo(w * 0.18, h * 0.70);
+            this.ctx.bezierCurveTo(w * 0.22, h * 0.20, w * 0.32, h * 0.18, w * 0.35, h * 0.52);
+            this.ctx.bezierCurveTo(w * 0.38, h * 0.82, w * 0.26, h * 0.85, w * 0.23, h * 0.62);
+            this.ctx.bezierCurveTo(w * 0.20, h * 0.42, w * 0.32, h * 0.40, w * 0.44, h * 0.50);
+
+            // Goresan sambung tengah
+            this.ctx.bezierCurveTo(w * 0.50, h * 0.58, w * 0.54, h * 0.38, w * 0.58, h * 0.54);
+            this.ctx.bezierCurveTo(w * 0.62, h * 0.64, w * 0.65, h * 0.36, w * 0.70, h * 0.50);
+            this.ctx.bezierCurveTo(w * 0.74, h * 0.60, w * 0.78, h * 0.40, w * 0.82, h * 0.52);
+
+            // Garis bawah tanda tangan (underline flourish)
+            this.ctx.moveTo(w * 0.22, h * 0.76);
+            this.ctx.bezierCurveTo(w * 0.42, h * 0.72, w * 0.65, h * 0.78, w * 0.86, h * 0.68);
+            this.ctx.stroke();
+            this.ctx.restore();
+
+            this.hasDrawn = true;
+            @endif
         },
 
+        @endif
         saveSignature() {
             if (!this.hasDrawn) {
-                alert('Silakan goreskan tanda tangan pada canvas terlebih dahulu, atau klik "Ttd Otomatis"');
+                alert('Silakan goreskan tanda tangan pada kanvas terlebih dahulu.');
                 return;
             }
 
@@ -287,9 +308,10 @@ function digitalSignatureApp(
                 console.warn('SessionStorage limit exceeded:', err);
             }
 
-            this.signModalOpen = false;
+            this.$refs.signatureDialog.close();
         },
 
+        @if ($canPersistOwnerSig ?? false)
         readCsrfHeaders() {
             const headers = {
                 'Content-Type': 'application/json',
@@ -377,12 +399,10 @@ function digitalSignatureApp(
                 this.defaultSig1DataUri = null;
                 this.signatures.signer1 = null;
                 this.timestamps.signer1 = '';
-                this.hasDrawn = false;
+                this.clearCanvas();
                 try {
                     sessionStorage.removeItem('foodflow_sig_signer1');
                     sessionStorage.removeItem('foodflow_sig_time_signer1');
-                    localStorage.removeItem('foodflow_sig_signer1');
-                    localStorage.removeItem('foodflow_sig_time_signer1');
                 } catch (err) {}
                 this.persistError = false;
                 this.persistMessage = payload.message || 'Tanda tangan pemilik permanen dihapus. Kolom tanda tangan kembali kosong untuk tinta basah.';
@@ -394,14 +414,14 @@ function digitalSignatureApp(
             }
         },
 
+        @endif
         removeSignature(key) {
+            if (key === 'signer1' && !this.allowOwnerEdit) return;
             this.signatures[key] = null;
             this.timestamps[key] = '';
             try {
                 sessionStorage.removeItem(`foodflow_sig_${key}`);
                 sessionStorage.removeItem(`foodflow_sig_time_${key}`);
-                localStorage.removeItem(`foodflow_sig_${key}`);
-                localStorage.removeItem(`foodflow_sig_time_${key}`);
             } catch (err) {}
         },
 

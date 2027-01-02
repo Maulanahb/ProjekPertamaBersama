@@ -166,7 +166,7 @@ class HospitalSupplyCycleTest extends TestCase
             ->where('catalog', fn ($catalog) => ! collect($catalog)->contains('id', $chicken->id)));
     }
 
-    public function test_admin_sidebar_does_not_mark_delivered_orders_as_pending_and_nota_pdf_supports_download_mode(): void
+    public function test_admin_sidebar_includes_core_warehouse_menus_and_nota_pdf_supports_download_mode(): void
     {
         $admin = User::factory()->superAdmin()->create();
         $gudang = User::factory()->gudang()->create();
@@ -205,25 +205,20 @@ class HospitalSupplyCycleTest extends TestCase
                 ->where('navigation.isDropdownRole', false)
                 ->where('navigation.groups', function ($groups): bool {
                     $labels = collect($groups)->flatMap(fn ($g) => collect($g['items'])->pluck('label'))->values()->all();
-                    $activeLabels = collect($groups)
-                        ->flatMap(fn ($g) => $g['items'])
-                        ->where('active', true)
-                        ->pluck('label')
-                        ->values()
-                        ->all();
 
                     return $labels === [
-                        'Beranda & Margin',
-                        'Pesanan RS',
-                        'Belanja & Packing',
-                        'Riwayat Transaksi',
+                        'Dashboard',
+                        'Pesanan (PO) Masuk',
+                        'Pesanan & Nota Kirim',
                         'Harga Beli',
-                        'Harga Jual',
+                        'Harga Jual / Kontrak',
+                        'Daftar Belanja',
+                        'Penerimaan Bahan',
+                        'Kartu Stok',
                         'Katalog Bahan (SKU)',
-                        'Persediaan',
-                        'Manajemen Akun',
+                        'Akun & Rumah Sakit',
                         'Cetak Laporan',
-                    ] && $activeLabels === ['Belanja & Packing'];
+                    ];
                 })
                 ->where('order.customer_phone', '081234567890')
             );

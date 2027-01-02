@@ -201,9 +201,9 @@ class PricePeriodMarketNotesTest extends TestCase
         $this->actingAs($owner)->getJson($endpoint.'?'.http_build_query($base + ['reference_start' => '2026-12-01', 'reference_end' => '2027-01-01']))->assertUnprocessable();
         $this->actingAs($owner)->getJson($endpoint.'?'.http_build_query($base + ['reference_start' => 'bukan-tanggal', 'reference_end' => '2026-12-03']))->assertUnprocessable();
 
-        // Isolasi role: selain owner tidak boleh melihat acuan maupun catatan pasar.
+        // Isolasi role: admin operasional & customer ditolak 403; gudang diizinkan membaca acuan harga beli harian.
         $this->actingAs($admin)->getJson($endpoint.'?'.http_build_query($base))->assertForbidden();
-        $this->actingAs($gudang)->getJson($endpoint.'?'.http_build_query($base))->assertForbidden();
+        $this->actingAs($gudang)->getJson($endpoint.'?'.http_build_query($base))->assertOk();
         $this->actingAs($customer)->getJson($endpoint.'?'.http_build_query($base))->assertForbidden();
     }
 
@@ -219,10 +219,10 @@ class PricePeriodMarketNotesTest extends TestCase
 
         $payload = ['ingredient_id' => $sku->id, 'date' => '2026-12-30', 'price' => 55000];
 
-        // Isolasi role + tamu.
+        // Isolasi role + tamu: admin operasional & customer ditolak 403; gudang diizinkan mencatat harga beli harian.
         $this->postJson($url, $payload)->assertUnauthorized();
         $this->actingAs($admin)->postJson($url, $payload)->assertForbidden();
-        $this->actingAs($gudang)->postJson($url, $payload)->assertForbidden();
+        $this->actingAs($gudang)->postJson($url, ['ingredient_id' => $sku->id, 'date' => '2026-12-29', 'price' => 54000])->assertCreated();
         $this->actingAs($customer)->postJson($url, $payload)->assertForbidden();
 
         // Validasi input.
@@ -247,12 +247,14 @@ class PricePeriodMarketNotesTest extends TestCase
         $this->actingAs($owner)->postJson($url, $payload + ['previous_id' => $firstId, 'reason' => '   '])->assertUnprocessable()->assertJsonValidationErrors('reason');
 
         // previous_id tidak dikenal / bukan catatan aktif ditolak.
-        $this->actingAs($owner)->postJson($url, $payload + ['previous_id' => 999999, 'reason' => 'Koreksi'])->assertUnprocessable()->assertJsonValidationErrors('previous_id');
-        $this->actingAs($owner)->postJson($url, $payload + ['price' => 56000, 'previous_id' => $firstId, 'reason' => 'Harga naik'])->assertCreated();
+        $this->actingAs($owner)->postJson($url, array_replace($payload, ['previous_id' => 999999, 'reason' => 'Koreksi']))->assertUnprocessable()->assertJsonValidationErrors('previous_id');
+        $corrected = $this->actingAs($owner)->postJson($url, array_replace($payload, ['price' => 56000, 'previous_id' => $firstId, 'reason' => 'Harga naik']))->assertCreated();
+        $this->assertSame(56000.0, (float) $corrected->json('note.price'));
         // firstId sudah digantikan; koreksi ulang dengan firstId dianggap stale.
-        $this->actingAs($owner)->postJson($url, $payload + ['price' => 57000, 'previous_id' => $firstId, 'reason' => 'Koreksi basi'])->assertUnprocessable()->assertJsonValidationErrors('previous_id');
+        $this->actingAs($owner)->postJson($url, array_replace($payload, ['price' => 57000, 'previous_id' => $firstId, 'reason' => 'Koreksi basi']))->assertUnprocessable()->assertJsonValidationErrors('previous_id');
 
-        $this->assertSame(2, DB::table('market_price_notes')->where('ingredient_id', $sku->id)->count());
+        $this->assertSame(2, DB::table('market_price_notes')->where('ingredient_id', $sku->id)->where('date', '2026-12-30')->count());
+        $this->assertSame(3, DB::table('market_price_notes')->where('ingredient_id', $sku->id)->count());
         $this->assertSame(55000.0, (float) $sku->fresh()->standard_price);
         $this->assertSame(0, IngredientPriceLog::query()->count());
     }
@@ -372,16 +374,33 @@ class PricePeriodMarketNotesTest extends TestCase
 
         $url = route('admin.purchase-prices.index');
 
-        // Isolasi akses: tamu dialihkan ke login; selain super_admin ditolak 403.
+        // Isolasi akses: tamu dialihkan ke login; admin operasional dan customer ditolak 403; gudang diizinkan mencatat harga beli tanpa akses harga kontrak.
         $this->get($url)->assertRedirect(route('login'));
         $this->actingAs($admin)->get($url)->assertForbidden();
-        $this->actingAs($gudang)->get($url)->assertForbidden();
         $this->actingAs($customer)->get($url)->assertForbidden();
+
+        $gudangRes = $this->actingAs($gudang)->get($url)->assertOk();
+        $gudangRes->assertInertia(fn ($page) => $page
+            ->component('PurchasePrices/Index')
+            ->where('isOwner', false)
+            ->where('initialTab', 'item')
+            ->has('catalog', 1)
+            ->where('catalog.0.id', $tempe->id)
+            ->missing('catalog.0.standard_price')
+            ->missing('catalog.0.selling_price')
+            ->where('navigation.groups', function ($groups): bool {
+                $labels = collect($groups)->flatMap(fn ($g) => collect($g['items'])->pluck('label'))->all();
+
+                return in_array('Harga Beli', $labels, true)
+                    && ! in_array('Harga Jual / Kontrak', $labels, true);
+            })
+        );
 
         // Pemilik membuka Harga Beli: tab awal 'item', katalog aktif tanpa membocorkan standard_price/selling_price, sidebar aktif tepat di atas Harga Jual.
         $ownerRes = $this->actingAs($owner)->get($url)->assertOk();
         $ownerRes->assertInertia(fn ($page) => $page
             ->component('PurchasePrices/Index')
+            ->where('isOwner', true)
             ->where('initialTab', 'item')
             ->where('initialIngredientId', null)
             ->has('catalog', 1)
@@ -390,12 +409,10 @@ class PricePeriodMarketNotesTest extends TestCase
             ->where('catalog.0.unit', 'kg')
             ->missing('catalog.0.standard_price')
             ->missing('catalog.0.selling_price')
-            ->where('navigation.groups.1.items.3.label', 'Harga Beli')
-            ->where('navigation.groups.1.items.3.dividerBefore', true)
-            ->where('navigation.groups.1.items.3.active', true)
-            ->where('navigation.groups.1.items.4.label', 'Harga Jual')
-            ->where('navigation.groups.1.items.4.dividerBefore', false)
-            ->where('navigation.groups.1.items.4.active', false)
+            ->where('navigation.groups.1.items.2.label', 'Harga Beli')
+            ->where('navigation.groups.1.items.2.active', true)
+            ->where('navigation.groups.1.items.3.label', 'Harga Jual / Kontrak')
+            ->where('navigation.groups.1.items.3.active', false)
         );
 
         // Query tab=daily dan ingredient_id aktif diterima; ingredient nonaktif diabaikan.
@@ -447,19 +464,21 @@ class PricePeriodMarketNotesTest extends TestCase
 
         $initialConflict = false;
         try {
-            DB::table('market_price_notes')->insert([
-                'ingredient_id' => $sku->id,
-                'unit' => 'kg',
-                'date' => $date,
-                'price' => 32500,
-                'reason' => null,
-                'previous_id' => null,
-                'initial_slot' => 1,
-                'changed_by' => $owner->id,
-                'recorded_at' => now(),
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            DB::transaction(static function () use ($sku, $date, $owner): void {
+                DB::table('market_price_notes')->insert([
+                    'ingredient_id' => $sku->id,
+                    'unit' => 'kg',
+                    'date' => $date,
+                    'price' => 32500,
+                    'reason' => null,
+                    'previous_id' => null,
+                    'initial_slot' => 1,
+                    'changed_by' => $owner->id,
+                    'recorded_at' => now(),
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            });
         } catch (QueryException) {
             $initialConflict = true;
         }
@@ -477,19 +496,21 @@ class PricePeriodMarketNotesTest extends TestCase
 
         $branchConflict = false;
         try {
-            DB::table('market_price_notes')->insert([
-                'ingredient_id' => $sku->id,
-                'unit' => 'kg',
-                'date' => $date,
-                'price' => 33500,
-                'reason' => 'Cabang ilegal',
-                'previous_id' => $note1Id,
-                'initial_slot' => null,
-                'changed_by' => $owner->id,
-                'recorded_at' => now(),
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            DB::transaction(static function () use ($sku, $date, $note1Id, $owner): void {
+                DB::table('market_price_notes')->insert([
+                    'ingredient_id' => $sku->id,
+                    'unit' => 'kg',
+                    'date' => $date,
+                    'price' => 33500,
+                    'reason' => 'Cabang ilegal',
+                    'previous_id' => $note1Id,
+                    'initial_slot' => null,
+                    'changed_by' => $owner->id,
+                    'recorded_at' => now(),
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            });
         } catch (QueryException) {
             $branchConflict = true;
         }

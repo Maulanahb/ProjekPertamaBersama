@@ -1,16 +1,17 @@
 import { router, usePage } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
+import FlashAlert from '@/Components/Feedback/FlashAlert';
 import AppLink from '@/Components/Navigation/AppLink';
-import InventoryTabs from '@/Components/Navigation/InventoryTabs';
 import Pagination from '@/Components/Tables/Pagination';
 import RowActionButton from '@/Components/Tables/RowActionButton';
 import SortableHeader from '@/Components/Tables/SortableHeader';
 import type { SortDirection } from '@/Components/Tables/SortableHeader';
 import Button from '@/Components/Ui/Button';
 import Card from '@/Components/Ui/Card';
+import Combobox, { type ComboboxOption } from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
@@ -21,16 +22,34 @@ import type { Ingredient, IngredientsIndexProps } from '@/types/ingredient';
 export default function Index({
     ingredients,
     categories,
-    criticalCount = 0,
+    criticalCount,
     filters,
 }: IngredientsIndexProps) {
     const { auth, errors } = usePage().props;
     const canManage = Boolean(auth.permissions['ingredients.manage']);
-    const canViewStock = Boolean(auth.permissions['warehouse.access']);
+    const canViewStock = Boolean(auth.permissions['ingredients.stock.view']);
+    const safeCriticalCount = criticalCount ?? 0;
 
     const [searchInput, setSearchInput] = useState(filters.search ?? '');
     const [importOpen, setImportOpen] = useState(
         canManage && Boolean(errors.csv),
+    );
+    const categoryOptions = useMemo<ComboboxOption[]>(
+        () =>
+            categories.map((cat) => ({
+                value: cat,
+                label: cat,
+                keywords: cat,
+            })),
+        [categories],
+    );
+    const stockStatusOptions = useMemo<ComboboxOption[]>(
+        () => [
+            { value: 'low_stock', label: 'Kritis / Menipis', keywords: 'kritis menipis low stock' },
+            { value: 'out_of_stock', label: 'Stok Habis (0)', keywords: 'habis kosong nol out of stock' },
+            { value: 'sufficient', label: 'Stok Aman', keywords: 'aman cukup sufficient' },
+        ],
+        [],
     );
     const [toggleTarget, setToggleTarget] = useState<Ingredient | null>(null);
     const [toggling, setToggling] = useState(false);
@@ -49,10 +68,7 @@ export default function Index({
     const category = filters.category ?? '';
     const status = filters.status ?? '';
     const stockStatus = canViewStock ? (filters.stock_status ?? '') : '';
-    const sort =
-        !canViewStock && filters.sort === 'current_stock'
-            ? 'name'
-            : (filters.sort ?? 'name');
+    const sort = filters.sort ?? 'name';
     const dir: SortDirection = filters.dir === 'desc' ? 'desc' : 'asc';
     const isCustomSort = sort !== 'name' || dir !== 'asc';
     const hasFilter =
@@ -122,7 +138,7 @@ export default function Index({
         if (category !== '') {
             params.category = category;
         }
-        if (canViewStock && stockStatus !== '') {
+        if (stockStatus !== '') {
             params.stock_status = stockStatus;
         }
         if (nextStatus !== '') {
@@ -176,18 +192,14 @@ export default function Index({
             <PageHeader
                 eyebrow="Master Data"
                 title="Master Data Bahan Baku"
-                subtitle={
-                    canViewStock
-                        ? 'Kelola data bahan makanan mentah, satuan unit, dan batas minimum stok persediaan.'
-                        : 'Kelola katalog bahan baku (SKU), kategori, satuan unit, dan status aktif untuk pesanan rumah sakit.'
-                }
+                subtitle="Kelola data bahan makanan mentah, satuan unit, dan batas minimum stok persediaan."
                 actions={
                     <div className="flex flex-wrap items-center gap-2">
                         <a
                             href={exportUrl('excel')}
                             target="_blank"
                             rel="noreferrer"
-                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full border border-outline bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
+                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
                             title="Ekspor format Excel / Spreadsheet"
                         >
                             <Icon
@@ -200,7 +212,7 @@ export default function Index({
                             href={exportUrl('pdf')}
                             target="_blank"
                             rel="noreferrer"
-                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full border border-outline bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
+                            className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
                             title="Cetak Laporan / Simpan PDF"
                         >
                             <Icon
@@ -213,7 +225,7 @@ export default function Index({
                             <button
                                 type="button"
                                 onClick={() => setImportOpen(true)}
-                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full border border-outline bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
+                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-2 text-small font-medium text-ink shadow-sm transition hover:bg-primary/5"
                                 title="Impor bahan baku dari berkas CSV"
                             >
                                 <Icon
@@ -236,12 +248,11 @@ export default function Index({
                 }
             />
 
-            <InventoryTabs current="ingredients.index" />
-
             <div className="space-y-6">
+                <FlashAlert />
                 <ErrorSummary errors={errors} />
 
-                {canViewStock && criticalCount > 0 && (
+                {canViewStock && safeCriticalCount > 0 && (
                     <div
                         className="flex flex-col gap-3 rounded-input border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between"
                         role="alert"
@@ -253,7 +264,7 @@ export default function Index({
                             <p className="mt-0.5 text-small text-amber-800">
                                 Terdapat{' '}
                                 <span className="font-semibold">
-                                    {criticalCount}
+                                    {safeCriticalCount}
                                 </span>{' '}
                                 bahan baku yang berada pada batas kritis atau di
                                 bawah stok minimum.
@@ -275,7 +286,7 @@ export default function Index({
                                 routeName="ingredients.index"
                                 className="inline-flex min-h-8 items-center text-small font-medium text-amber-900 transition hover:underline"
                             >
-                                {`Lihat ${criticalCount} bahan kritis`}
+                                {`Lihat ${safeCriticalCount} bahan kritis`}
                             </AppLink>
                         )}
                     </div>
@@ -301,53 +312,49 @@ export default function Index({
                                     }
                                     placeholder="Cari nama bahan atau catatan..."
                                     aria-label="Cari nama bahan atau catatan"
-                                    className="block w-full rounded-full border border-outline bg-white py-3 pl-12 pr-4 text-body text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-primary/30"
+                                    className="block w-full rounded-full border-0 bg-primary/5 py-3 pl-12 pr-4 text-body text-ink placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-primary/30"
                                 />
                             </div>
 
-                            <select
-                                name="category"
-                                value={category}
-                                onChange={(e) =>
-                                    visitWithFilters({
-                                        category: e.target.value,
-                                    })
-                                }
-                                aria-label="Kategori"
-                                className="rounded-full border border-outline bg-white px-4 py-3 text-body text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 md:w-48"
-                            >
-                                <option value="">Semua Kategori</option>
-                                {categories.map((cat) => (
-                                    <option key={cat} value={cat}>
-                                        {cat}
-                                    </option>
-                                ))}
-                            </select>
-
-                            {canViewStock && (
-                                <select
-                                    name="stock_status"
-                                    value={stockStatus}
-                                    onChange={(e) =>
+                            <div className="md:w-52">
+                                <Combobox
+                                    name="category"
+                                    value={category}
+                                    options={categoryOptions}
+                                    clearable
+                                    onValueChange={(nextCategory) =>
                                         visitWithFilters({
-                                            stock_status: e.target.value,
+                                            category: nextCategory,
                                         })
                                     }
-                                    aria-label="Kondisi stok"
-                                    className="rounded-full border border-outline bg-white px-4 py-3 text-body text-ink focus:outline-none focus:ring-2 focus:ring-primary/30 md:w-52"
-                                >
-                                    <option value="">Semua Kondisi Stok</option>
-                                    <option value="low_stock">
-                                        Kritis / Menipis
-                                    </option>
-                                    <option value="out_of_stock">
-                                        Stok Habis (0)
-                                    </option>
-                                    <option value="sufficient">Stok Aman</option>
-                                </select>
+                                    aria-label="Kategori"
+                                    placeholder="Cari kategori..."
+                                    emptyText="Kategori tidak ditemukan."
+                                    className="rounded-full py-2.5 text-body"
+                                />
+                            </div>
+
+                            {canViewStock && (
+                                <div className="md:w-56">
+                                    <Combobox
+                                        name="stock_status"
+                                        value={stockStatus}
+                                        options={stockStatusOptions}
+                                        clearable
+                                        onValueChange={(nextStockStatus) =>
+                                            visitWithFilters({
+                                                stock_status: nextStockStatus,
+                                            })
+                                        }
+                                        aria-label="Kondisi stok"
+                                        placeholder="Cari kondisi stok..."
+                                        emptyText="Kondisi stok tidak ditemukan."
+                                        className="rounded-full py-2.5 text-body"
+                                    />
+                                </div>
                             )}
 
-                            <button type="submit" tabIndex={-1} className="sr-only">
+                            <button type="submit" className="sr-only">
                                 Cari
                             </button>
                         </form>

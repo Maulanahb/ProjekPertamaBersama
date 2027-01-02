@@ -1,5 +1,5 @@
 import { router, usePage } from '@inertiajs/react';
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import ConfirmDialog from '@/Components/Feedback/ConfirmDialog';
 import ErrorSummary from '@/Components/Feedback/ErrorSummary';
 import { DateInput, RequiredFieldsLegend } from '@/Components/Forms/FormInputs';
@@ -11,12 +11,12 @@ import Combobox from '@/Components/Ui/Combobox';
 import Icon from '@/Components/Ui/Icon';
 import PageHeader from '@/Components/Ui/PageHeader';
 import ErpLayout from '@/Layouts/ErpLayout';
-import { useFormDraft } from '@/lib/useFormDraft';
+import { getCsrfToken } from '@/lib/navigation';
+import { useUnsavedChanges } from '@/lib/useFormDraft';
 import { formatSourceType, getOrderIntakeStatus } from '@/lib/statuses';
 import {
     formatCompactDate,
     formatCompactDateTime,
-    formatDecimal,
     formatRupiah,
     parseLocaleDecimal,
 } from '@/lib/units';
@@ -75,12 +75,7 @@ interface EditableRow {
     notes: string;
 }
 
-type DraftRow = Omit<EditableRow, 'po_unit_price'>;
-
-const toDraftRow = ({ po_unit_price: _poUnitPrice, ...row }: EditableRow): DraftRow => {
-    void _poUnitPrice;
-    return row;
-};
+type AutosaveState = 'idle' | 'saving' | 'saved' | 'error';
 
 const PARSER_LABEL: Record<string, string> = {
     gemini_flash: 'Pembaca Otomatis',
@@ -93,16 +88,14 @@ const PARSER_LABEL: Record<string, string> = {
 
 export default function CustomerReviewIntake({ intake, matchedItems, catalog, periodPricing }: Props) {
     const { errors } = usePage().props;
+    const fromDashboard = new URLSearchParams(usePage().url.split('?')[1]).get('from') === 'dashboard';
     const isEditable = intake.status === 'customer_draft';
+    const backRoute = isEditable ? 'portal.orders.create' : fromDashboard ? 'portal.dashboard' : 'portal.orders.index';
     const statusBadge = getOrderIntakeStatus(intake.status);
     const orderDate = intake.order_date;
     const [deliveryDate, setDeliveryDate] = useState(intake.delivery_date);
     const [notaCategory, setNotaCategory] = useState(intake.nota_category ?? '');
     const [notes, setNotes] = useState(intake.notes ?? '');
-    const categoryPresets = useMemo(
-        () => Array.from(new Set(['Pasien', 'Dokter', 'Karyawan', ...(intake.customer_nota_categories ?? [])])),
-        [intake.customer_nota_categories],
-    );
     const [submitting, setSubmitting] = useState(false);
     const [deleteOpen, setDeleteOpen] = useState(false);
     const [deleting, setDeleting] = useState(false);
@@ -121,7 +114,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
         () =>
             matchedItems.length > 0
                 ? matchedItems.map((m, index) => ({
-                      source_index: index,
+                      source_index: m.source_index === null ? undefined : (m.source_index ?? index),
                       po_unit_price: m.po_unit_price,
                       raw_name: m.raw_name,
                       ingredient_id: m.match_status === 'fuzzy' ? null : m.ingredient_id,
@@ -147,82 +140,172 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
 
     const [rows, setRows] = useState<EditableRow[]>(() => initialRows);
 
-    const poUnitPriceBySourceIndex = useMemo(() => {
-        const map = new Map<number, number | null | undefined>();
-        for (const row of initialRows) {
-            if (typeof row.source_index === 'number') {
-                map.set(row.source_index, row.po_unit_price);
-            }
-        }
-        return map;
-    }, [initialRows]);
-
-    const draftData = useMemo(
+    const buildDraftPayload = useCallback(
         () => ({
-            deliveryDate,
-            notaCategory,
-            notes,
-            rows: rows.map(toDraftRow),
+            delivery_date: deliveryDate.trim() || null,
+            nota_category: notaCategory.trim() || null,
+            notes: notes.trim() || null,
+            items: rows.map((row) => {
+                const parsedQty = parseLocaleDecimal(row.quantity);
+                const quantity = row.quantity.trim() === '' || !Number.isFinite(parsedQty) ? null : Math.max(0, parsedQty);
+                return {
+                    source_index: row.source_index ?? null,
+                    raw_name: row.raw_name.trim(),
+                    ingredient_id: row.ingredient_id,
+                    unit: row.unit.trim(),
+                    quantity,
+                    nota_category: row.nota_category.trim() || null,
+                    notes: row.notes.trim() || null,
+                };
+            }),
         }),
         [deliveryDate, notaCategory, notes, rows],
     );
 
-    const initialSnapshot = useMemo(
-        () =>
-            JSON.stringify({
-                deliveryDate: intake.delivery_date,
-                notaCategory: intake.nota_category ?? '',
-                notes: intake.notes ?? '',
-                rows: initialRows.map(toDraftRow),
-            }),
-        [intake.delivery_date, intake.nota_category, intake.notes, initialRows],
-    );
+    const draftPayload = useMemo(() => buildDraftPayload(), [buildDraftPayload]);
+    const draftSnapshot = useMemo(() => JSON.stringify(draftPayload), [draftPayload]);
+    const lastSavedSnapshotRef = useRef(draftSnapshot);
+    const latestSnapshotRef = useRef(draftSnapshot);
+    latestSnapshotRef.current = draftSnapshot;
+    const latestPayloadRef = useRef(draftPayload);
+    latestPayloadRef.current = draftPayload;
+    const saveTimerRef = useRef<number | null>(null);
+    const saveAbortRef = useRef<AbortController | null>(null);
+    const saveSeqRef = useRef(0);
+    const skipAutosaveRef = useRef(false);
 
-    const isDraftDirty = isEditable && JSON.stringify(draftData) !== initialSnapshot;
+    const [saveState, setSaveState] = useState<AutosaveState>('idle');
+    const [savedAtLabel, setSavedAtLabel] = useState<string>('');
+    const [saveErrorText, setSaveErrorText] = useState<string>('');
 
-    const { clearDraft, notice: draftNotice } = useFormDraft({
-        key: `portal-intake:review:${intake.id}`,
-        data: draftData,
-        dirty: isDraftDirty,
-        enabled: isEditable,
-        restore: (saved) => {
-            setDeliveryDate(typeof saved.deliveryDate === 'string' ? saved.deliveryDate : intake.delivery_date);
-            setNotaCategory(typeof saved.notaCategory === 'string' ? saved.notaCategory : '');
-            setNotes(typeof saved.notes === 'string' ? saved.notes : '');
-            if (Array.isArray(saved.rows) && saved.rows.length > 0) {
-                setRows(
-                    saved.rows.map((row) => {
-                        const sourceIndex = typeof row.source_index === 'number' ? row.source_index : undefined;
-                        const ingredientId = typeof row.ingredient_id === 'number' ? row.ingredient_id : null;
-                        return {
-                            source_index: sourceIndex,
-                            po_unit_price:
-                                sourceIndex !== undefined ? poUnitPriceBySourceIndex.get(sourceIndex) : undefined,
-                            raw_name: typeof row.raw_name === 'string' ? row.raw_name : '',
-                            ingredient_id: ingredientId,
-                            unit: typeof row.unit === 'string' ? row.unit : '',
-                            quantity: typeof row.quantity === 'string' ? row.quantity : '',
-                            unit_sell_price:
-                                ingredientId && catalogById.has(ingredientId)
-                                    ? catalogById.get(ingredientId)!.contract_price
-                                    : typeof row.unit_sell_price === 'number'
-                                      ? row.unit_sell_price
-                                      : 0,
-                            nota_category: typeof row.nota_category === 'string' ? row.nota_category : '',
-                            notes: typeof row.notes === 'string' ? row.notes : '',
-                        };
-                    }),
-                );
+    const isDraftDirty = isEditable && draftSnapshot !== lastSavedSnapshotRef.current;
+
+    const cancelPendingAutosave = useCallback(() => {
+        if (saveTimerRef.current !== null) {
+            window.clearTimeout(saveTimerRef.current);
+            saveTimerRef.current = null;
+        }
+        saveAbortRef.current?.abort();
+        saveAbortRef.current = null;
+    }, []);
+
+    const persistDraft = useCallback(
+        async (snapshotToSave: string, payloadToSave: ReturnType<typeof buildDraftPayload>, keepalive = false) => {
+            if (!isEditable || skipAutosaveRef.current) return;
+            const seq = ++saveSeqRef.current;
+            saveAbortRef.current?.abort();
+            const controller = new AbortController();
+            saveAbortRef.current = controller;
+            setSaveState('saving');
+            setSaveErrorText('');
+
+            try {
+                const response = await fetch(route('portal.intakes.save-draft', intake.id), {
+                    method: 'PATCH',
+                    credentials: 'same-origin',
+                    keepalive,
+                    signal: controller.signal,
+                    headers: {
+                        Accept: 'application/json',
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': getCsrfToken(),
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                    body: JSON.stringify(payloadToSave),
+                });
+
+                if (response.status === 409) {
+                    skipAutosaveRef.current = true;
+                    lastSavedSnapshotRef.current = latestSnapshotRef.current;
+                    setSaveState('idle');
+                    return;
+                }
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+
+                const result = (await response.json()) as { saved_at?: string | null };
+                if (seq !== saveSeqRef.current || controller.signal.aborted) return;
+
+                lastSavedSnapshotRef.current = snapshotToSave;
+                const timeText = result.saved_at
+                    ? new Date(result.saved_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+                    : new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+                setSavedAtLabel(timeText);
+
+                if (latestSnapshotRef.current === snapshotToSave) {
+                    setSaveState('saved');
+                }
+            } catch (err) {
+                if ((err instanceof DOMException && err.name === 'AbortError') || seq !== saveSeqRef.current) {
+                    return;
+                }
+                setSaveState('error');
+                setSaveErrorText('Koreksi belum tersimpan ke server.');
             }
         },
-        onDiscard: () => {
-            setDeliveryDate(intake.delivery_date);
-            setNotaCategory(intake.nota_category ?? '');
-            setNotes(intake.notes ?? '');
-            setRows(initialRows);
-            setReviewRows(null);
-        },
-    });
+        [intake.id, isEditable],
+    );
+
+    useEffect(() => {
+        if (!isEditable || skipAutosaveRef.current) return;
+        if (draftSnapshot === lastSavedSnapshotRef.current) return;
+
+        if (saveTimerRef.current !== null) {
+            window.clearTimeout(saveTimerRef.current);
+        }
+
+        setSaveState('saving');
+        saveTimerRef.current = window.setTimeout(() => {
+            saveTimerRef.current = null;
+            void persistDraft(latestSnapshotRef.current, latestPayloadRef.current);
+        }, 700);
+
+        return () => {
+            if (saveTimerRef.current !== null) {
+                window.clearTimeout(saveTimerRef.current);
+                saveTimerRef.current = null;
+            }
+        };
+    }, [draftSnapshot, isEditable, persistDraft]);
+
+    useEffect(() => {
+        if (!isEditable) return;
+
+        const flushOnLeave = () => {
+            if (skipAutosaveRef.current || latestSnapshotRef.current === lastSavedSnapshotRef.current) {
+                return;
+            }
+            if (saveTimerRef.current !== null) {
+                window.clearTimeout(saveTimerRef.current);
+                saveTimerRef.current = null;
+            }
+            void fetch(route('portal.intakes.save-draft', intake.id), {
+                method: 'PATCH',
+                credentials: 'same-origin',
+                keepalive: true,
+                headers: {
+                    Accept: 'application/json',
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': getCsrfToken(),
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                body: JSON.stringify(latestPayloadRef.current),
+            }).catch(() => {});
+        };
+
+        window.addEventListener('pagehide', flushOnLeave);
+        return () => {
+            window.removeEventListener('pagehide', flushOnLeave);
+            flushOnLeave();
+        };
+    }, [intake.id, isEditable]);
+
+    useUnsavedChanges(
+        isEditable && (isDraftDirty || saveState === 'saving' || saveState === 'error'),
+        'Koreksi draf sedang disimpan ke server atau gagal tersimpan. Tunggu sebentar atau coba simpan ulang sebelum meninggalkan halaman.',
+    );
 
     const handleSelectSku = (index: number, skuIdRaw: string) => {
         const skuId = skuIdRaw ? Number(skuIdRaw) : null;
@@ -290,7 +373,10 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
             const source = response.headers.get('X-Price-Source');
             const periodHeader = response.headers.get('X-Price-Period') ?? undefined;
             const scopeHeader = response.headers.get('X-Price-Scope') === 'customer' ? 'customer' : 'global';
-            const notice = source?.startsWith('period-') ? `Estimasi memakai harga periode ${periodHeader}. Menunggu konfirmasi Admin.` : undefined;
+            const periodLabel = periodHeader?.split(' - ').map(date => formatCompactDate(date)).join(' sampai ');
+            const notice = source?.startsWith('period-')
+                ? `Kontrak untuk tanggal pesanan belum tersedia. Estimasi memakai harga terakhir yang terbit${periodLabel ? ' (' + periodLabel + ')' : ''}. Admin akan mengonfirmasi harga sebelum menyetujui PO.`
+                : undefined;
             if (!controller.signal.aborted) {
                 setQuote({ date: orderDate, prices, scope: scopeHeader, period: periodHeader, notice });
             }
@@ -309,10 +395,11 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
             return {
                 value: String(sku.id),
                 label: `${sku.name} (${sku.unit})`,
-                description: price == null ? undefined : formatRupiah(price),
-                keywords: `${sku.name}|${sku.category ?? ''}`,
+                description: price == null || price <= 0 ? 'Harga belum tersedia' : formatRupiah(price),
+                hasPrice: price != null && price > 0,
+                keywords: `${sku.name} ${sku.unit} ${sku.category ?? ''}`,
             };
-        }),
+        }).sort((a, b) => Number(b.hasPrice) - Number(a.hasPrice)),
     ], [catalog, periodPricing, prices]);
 
     const linePrices = rows.map(row => {
@@ -328,35 +415,31 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
     const missingUnits = rows.filter(row => !row.unit.trim()).length;
     const unmapped = rows.filter(row => !row.ingredient_id).length;
     const invalidQty = rows.filter(row => !(parseLocaleDecimal(row.quantity) > 0)).length;
-    const firstIssueIdx = rows.findIndex(
-        row => !row.unit.trim() || !row.ingredient_id || !row.raw_name.trim() || !(parseLocaleDecimal(row.quantity) > 0),
-    );
-
-    const distinctSplitCategories = useMemo(() => {
-        const groups = new Map<string, { label: string; count: number }>();
-        for (const row of rows) {
-            const eff = row.nota_category.trim() || notaCategory.trim();
-            const key = eff ? `category:${eff.toLowerCase()}` : 'null:';
-            const existing = groups.get(key) ?? { label: eff || 'Umum', count: 0 };
-            existing.count += 1;
-            groups.set(key, existing);
-        }
-        return Array.from(groups.values());
-    }, [rows, notaCategory]);
+    const missingNames = rows.filter(row => !row.raw_name.trim()).length;
+    const needsReview = (row: EditableRow, index: number) =>
+        !row.unit.trim() || !row.ingredient_id || !row.raw_name.trim() || !(parseLocaleDecimal(row.quantity) > 0)
+        || (!priceNotice && linePrices[index] === null);
+    const issueCount = rows.filter(needsReview).length;
+    const priceIssues = rows.filter((row, index) => row.ingredient_id && row.unit.trim() && !priceNotice && linePrices[index] === null).length;
+    const firstIssueIdx = rows.findIndex(needsReview);
 
     const jumpToFirstPortalIssue = () => {
         if (firstIssueIdx === -1) return;
+        if (reviewRows && !reviewRows.has(firstIssueIdx)) setReviewRows(null);
         setTimeout(() => {
             const tbody = rowElementsRef.current[firstIssueIdx];
-            tbody?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            const target = tbody?.querySelector<HTMLElement>('input[aria-invalid="true"], input:not([disabled]), button[role="combobox"]');
-            target?.focus();
+            tbody?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
+            const target = tbody?.querySelector<HTMLElement>('input[aria-invalid="true"]')
+                ?? tbody?.querySelector<HTMLElement>('[role="combobox"]')
+                ?? tbody?.querySelector<HTMLElement>('input:not(:disabled)');
+            target?.focus({ preventScroll: true });
         }, 0);
     };
 
     const toggleReview = () => {
+        if (!reviewRows) jumpToFirstPortalIssue();
         setReviewRows(reviewRows ? null : new Set(rows.flatMap((row, idx) =>
-            !row.unit.trim() || !row.ingredient_id || !row.raw_name.trim() || !(parseLocaleDecimal(row.quantity) > 0) ? [idx] : [],
+            needsReview(row, idx) ? [idx] : [],
         )));
     };
 
@@ -364,6 +447,8 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
         e.preventDefault();
         if (!isEditable || submitting || missingUnits) return;
 
+        skipAutosaveRef.current = true;
+        cancelPendingAutosave();
         setSubmitting(true);
         router.post(
             route('portal.intakes.submit', intake.id),
@@ -384,7 +469,9 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                     })),
             },
             {
-                onSuccess: () => clearDraft(),
+                onError: () => {
+                    skipAutosaveRef.current = false;
+                },
                 onFinish: () => setSubmitting(false),
             },
         );
@@ -392,9 +479,13 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
 
     const handleDeleteDraft = () => {
         if (!isEditable || deleting) return;
+        skipAutosaveRef.current = true;
+        cancelPendingAutosave();
         setDeleting(true);
         router.delete(route('portal.intakes.destroy', intake.id), {
-            onSuccess: () => clearDraft(),
+            onError: () => {
+                skipAutosaveRef.current = false;
+            },
             onFinish: () => {
                 setDeleting(false);
                 setDeleteOpen(false);
@@ -406,9 +497,9 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
     const isPdf = intake.mime_type === 'application/pdf' || intake.source_type === 'pdf';
     const pageMeta = isEditable
         ? {
-              headTitle: `Periksa Ulang Tabel PO #${intake.id}`,
+              headTitle: `Periksa rincian pesanan PO #${intake.id}`,
               eyebrow: `Portal ${intake.customer_name} · Langkah 2 dari 2`,
-              title: 'Periksa Ulang dan Perbaiki Tabel Pesanan',
+              title: 'Cocokkan nama bahan, jumlah, dan satuan dengan PO Anda',
               subtitle:
                   'Periksa hasil pembacaan otomatis sebelum dikirim ke PT MAS. Anda bebas mengedit jumlah, memilih barang katalog, menambah baris yang terlewat, atau menghapus baris yang salah.',
           }
@@ -455,23 +546,13 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                             <Icon name={sourceOpen ? 'eye-off' : 'eye'} className="h-3.5 w-3.5" />
                             <span>{sourceOpen ? 'Ciutkan Sumber Asli' : 'Tampilkan Sumber Asli'}</span>
                         </Button>
-                        {!isEditable && (
-                            <AppLink
-                                href={route('portal.orders.index')}
-                                routeName="portal.orders.index"
-                                className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
-                            >
-                                <Icon name="file" className="h-3.5 w-3.5" />
-                                <span>Riwayat &amp; Nota</span>
-                            </AppLink>
-                        )}
                         <AppLink
-                            href={route('portal.dashboard')}
-                            routeName="portal.dashboard"
+                            href={route(backRoute)}
+                            routeName={backRoute}
                             className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:bg-slate-50"
                         >
                             <Icon name="arrow-left" className="h-3.5 w-3.5" />
-                            <span>Ringkasan RS</span>
+                            <span>Kembali ke {isEditable ? 'Kirim Pesanan' : fromDashboard ? 'Dashboard' : 'Riwayat'}</span>
                         </AppLink>
                     </div>
                 }
@@ -479,44 +560,85 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
 
             <div className="mb-4 space-y-3">
                 <ErrorSummary errors={errors} />
-                {isEditable && draftNotice}
-            </div>
-
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-subtle bg-mas-green-soft/60 px-5 py-4 text-mas-green-dark">
-                <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-xs font-semibold">Estimasi total harga kontrak</p>
-                        {quote?.date === orderDate && quote.scope && (
-                            <Badge variant={quote.scope === 'customer' ? 'info' : 'neutral'}>
-                                {quote.scope === 'customer' ? 'Kontrak Khusus RS' : 'Harga Umum'}
-                            </Badge>
+                {isEditable && saveState !== 'idle' && (
+                    <div
+                        role="status"
+                        aria-live="polite"
+                        className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs ${
+                            saveState === 'error'
+                                ? 'border-amber-300 bg-amber-50 text-amber-950'
+                                : saveState === 'saved'
+                                  ? 'border-emerald-200 bg-emerald-50/50 text-emerald-950'
+                                  : 'border-blue-200 bg-blue-50/60 text-blue-950'
+                        }`}
+                    >
+                        <span className="inline-flex items-center gap-2 font-medium">
+                            <Icon name={saveState === 'error' ? 'alert' : saveState === 'saved' ? 'check' : 'clock'} className="h-4 w-4 shrink-0" />
+                            {saveState === 'saving'
+                                ? 'Menyimpan perubahan draf ke server...'
+                                : saveState === 'saved'
+                                  ? `Draf tersimpan otomatis${savedAtLabel ? ` pukul ${savedAtLabel}` : ''}. Anda bisa lanjutkan kapan saja.`
+                                  : saveErrorText || 'Gagal menyimpan draf otomatis.'}
+                        </span>
+                        {saveState === 'error' && (
+                            <button
+                                type="button"
+                                onClick={() => void persistDraft(latestSnapshotRef.current, latestPayloadRef.current)}
+                                className="min-h-8 rounded-lg border border-amber-300 bg-white px-3 py-1 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+                            >
+                                Coba simpan lagi
+                            </button>
                         )}
                     </div>
-                    <p className="text-2xl font-bold tabular-nums" aria-live="polite">{!rows.length || linePrices.includes(null) ? 'Harga belum lengkap' : formatRupiah(totalEstimate)}</p>
-                </div>
-                <dl className="grid grid-cols-2 gap-x-6 gap-y-1 text-xs sm:grid-cols-4">
-                    <div>
-                        <dt className="text-mas-green-dark/80">Tanggal dokumen RS</dt>
-                        <dd className="font-semibold tabular-nums">
-                            {intake.document_order_date ? formatCompactDate(intake.document_order_date) : 'Tidak tercantum'}
-                        </dd>
-                    </div>
-                    <div>
-                        <dt className="text-mas-green-dark/80">Tanggal PO otomatis</dt>
-                        <dd className="font-semibold tabular-nums">
-                            {intake.input_date ? formatCompactDate(intake.input_date) : '-'}
-                        </dd>
-                    </div>
-                    <div>
-                        <dt className="text-mas-green-dark/80">Acuan Harga</dt>
-                        <dd className="font-semibold tabular-nums">{formatCompactDate(orderDate)}</dd>
-                    </div>
-                    <div>
-                        <dt className="text-mas-green-dark/80">Jadwal Kirim</dt>
-                        <dd className="font-semibold tabular-nums">{deliveryDate ? formatCompactDate(deliveryDate) : '-'}</dd>
-                    </div>
-                </dl>
+                )}
             </div>
+
+            {isEditable && issueCount > 0 && (
+                <section className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-l-4 border-yellow-400 bg-yellow-100 px-5 py-4 text-sm text-amber-950">
+                    <div role="status" className="min-w-0 flex-1 basis-72 space-y-1">
+                        <p className="font-semibold">{issueCount} dari {rows.length} baris perlu diperiksa</p>
+                        {(missingNames > 0 || missingUnits > 0 || invalidQty > 0) && (
+                            <p>Lengkapi sebelum mengirim: {[missingNames && `${missingNames} nama kosong`, missingUnits && `${missingUnits} satuan kosong`, invalidQty && `${invalidQty} jumlah tidak valid`].filter(Boolean).join(', ')}.</p>
+                        )}
+                        {unmapped > 0 && <p>{unmapped} bahan belum terpetakan. Pilih barang di kolom SKU katalog atau kirim agar admin mencocokkannya.</p>}
+                        {priceIssues > 0 && <p>Periksa satuan dan harga untuk {priceIssues} bahan. Harga yang belum tersedia akan dikonfirmasi admin.</p>}
+                    </div>
+                    <button type="button" onClick={jumpToFirstPortalIssue} className="min-h-11 rounded-lg border border-amber-300 bg-white px-4 font-semibold hover:bg-amber-100">
+                        Periksa baris {firstIssueIdx + 1}
+                    </button>
+                </section>
+            )}
+
+            <section aria-label="Ringkasan pesanan" className="mb-4 overflow-hidden rounded-xl border border-blue-100 bg-white">
+                <div className="grid items-center gap-4 p-4 sm:p-5 xl:grid-cols-[minmax(14rem,1fr)_3fr]">
+                    <div>
+                        <p className="text-sm font-medium text-muted">Estimasi total kontrak</p>
+                        <p className="mt-1 text-xl font-bold tabular-nums text-ink" aria-live="polite">
+                            {!rows.length || priceNotice || invalidQty || linePrices.includes(null) ? 'Estimasi belum lengkap' : formatRupiah(totalEstimate)}
+                        </p>
+                    </div>
+                    <dl className="grid grid-cols-2 items-center gap-3 md:grid-cols-4">
+                        {[
+                            ['Tanggal pesanan', intake.input_date || orderDate],
+                            ['Dokumen RS', intake.document_order_date],
+                            ['Acuan harga', orderDate],
+                            ['Jadwal kirim', deliveryDate],
+                        ].map(([label, date], index) => (
+                            <div key={label} className={index === 0 ? 'rounded-lg bg-blue-50 px-3 py-2 text-blue-900' : 'px-2 py-2 text-ink'}>
+                                <dt className="text-xs font-medium">{label}</dt>
+                                <dd className="mt-1 text-sm font-semibold tabular-nums">{date ? formatCompactDate(date) : 'Tidak tercantum'}</dd>
+                            </div>
+                        ))}
+                    </dl>
+                </div>
+                {priceNotice && <p role="status" className="border-t border-blue-100 px-5 py-3 text-sm text-muted">{priceNotice}</p>}
+                {quote?.date === orderDate && quote.scope && (
+                    <p role="status" className="border-t border-blue-100 bg-blue-50/50 px-5 py-3 text-sm text-blue-950">
+                        <strong>{quote.scope === 'customer' ? 'Kontrak khusus RS' : 'Harga umum PT MAS'}</strong>
+                        {' '}{quote.notice || 'Harga mengikuti periode yang berlaku pada tanggal pesanan.'}
+                    </p>
+                )}
+            </section>
             {/* Stepper status */}
             <div className="mb-5 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white px-4 py-3 text-xs">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
@@ -526,14 +648,14 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                 <Icon name="chevron-right" className="h-3.5 w-3.5 text-muted" />
                 <span
                     className={`inline-flex items-center gap-1.5 font-bold ${
-                        isEditable ? 'text-mas-green' : 'text-emerald-700'
+                        isEditable ? 'text-primary' : 'text-emerald-700'
                     }`}
                 >
                     <Icon name={isEditable ? 'pencil' : 'check'} className="h-4 w-4" />
-                    2. Periksa Ulang Tabel
+                    2. Periksa rincian pesanan
                 </span>
                 <Icon name="chevron-right" className="h-3.5 w-3.5 text-muted" />
-                <span className={`inline-flex items-center gap-1.5 font-semibold ${!isEditable ? 'text-mas-green' : 'text-muted'}`}>
+                <span className={`inline-flex items-center gap-1.5 font-semibold ${!isEditable ? 'text-primary' : 'text-muted'}`}>
                     <Icon name="send" className="h-4 w-4" />
                     3. Diverifikasi Admin PT MAS
                 </span>
@@ -581,7 +703,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                         className="min-h-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-dark"
                                     >
                                         <Icon name="eye" className="h-3.5 w-3.5" />
-                                        <span>{`${so.nota_number || so.order_number}${so.nota_category ? ` (${so.nota_category})` : ''}`}</span>
+                                        <span>{`${so.nota_number || so.order_number}`}</span>
                                     </AppLink>
                                 ))
                             ) : (
@@ -606,7 +728,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                 }`}
                             >
                                 <Icon name="file" className="h-3.5 w-3.5" />
-                                <span>Lihat Riwayat &amp; Nota</span>
+                                <span>Lihat Semua Pesanan</span>
                             </AppLink>
                             <AppLink
                                 href={route('portal.invoices.index')}
@@ -642,8 +764,8 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
             )}
 
             {intake.warnings.length > 0 && (
-                <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-emerald-200/80 bg-emerald-50/45 p-3.5 text-xs text-mas-green-dark">
-                    <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-mas-green" />
+                <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-emerald-200/80 bg-emerald-50/45 p-3.5 text-xs text-primary-dark">
+                    <Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
                     <div className="space-y-1">
                         {intake.warnings.map((w, idx) => (
                             <p key={idx}>{w}</p>
@@ -733,12 +855,12 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                         )}
                         <div className="grid gap-4 sm:grid-cols-3">
                             <div>
-                                <p className="mb-3 text-xs font-semibold">Nomor PO otomatis
-                                    <span className="mt-1 block font-mono text-sm">{intake.po_number}</span>
+                                <p className="text-sm font-semibold text-ink">Nomor PO otomatis
+                                    <span className="mt-1 flex min-h-10 items-center font-mono text-base">{intake.po_number}</span>
                                 </p>
                             </div>
                             <div>
-                                <label htmlFor="delivery_date" className="mb-1 block text-xs font-semibold text-ink">
+                                <label htmlFor="delivery_date" className="mb-1 block text-sm font-semibold text-ink">
                                     Tanggal Kirim
                                     {isEditable && (
                                         <>
@@ -747,7 +869,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                             <span className="sr-only"> (wajib diisi)</span>
                                         </>
                                     )}
-                                    {deliveryDate && <span className="ml-2 font-normal text-muted">{formatCompactDate(deliveryDate)}</span>}
+
                                 </label>
                                 <DateInput
                                     id="delivery_date"
@@ -756,11 +878,11 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                     onChange={setDeliveryDate}
                                     disabled={!isEditable}
                                     required
-                                    className="w-full rounded-lg border border-line px-3 py-2 text-xs disabled:bg-slate-50"
+                                    className="w-full rounded-lg border border-line px-3 py-2 text-sm disabled:bg-slate-50"
                                 />
                             </div>
                             <div>
-                                <label htmlFor="intake_notes" className="mb-1 block text-xs font-semibold text-ink">
+                                <label htmlFor="intake_notes" className="mb-1 block text-sm font-semibold text-ink">
                                     Catatan Pengiriman
                                 </label>
                                 <input
@@ -770,50 +892,8 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                     onChange={(e) => setNotes(e.target.value)}
                                     disabled={!isEditable}
                                     placeholder="Jam terima / keterangan khusus"
-                                    className="w-full rounded-lg border border-line px-3 py-2 text-xs disabled:bg-slate-50"
+                                    className="w-full rounded-lg border border-line px-3 py-2 text-sm disabled:bg-slate-50"
                                 />
-                            </div>
-                            <div className="sm:col-span-3">
-                                <label htmlFor="portal_nota_category" className="mb-1 block text-xs font-semibold text-ink">
-                                    Peruntukan Nota (opsional)
-                                </label>
-                                <input
-                                    id="portal_nota_category"
-                                    type="text"
-                                    maxLength={40}
-                                    value={notaCategory}
-                                    onChange={(e) => setNotaCategory(e.target.value)}
-                                    disabled={!isEditable}
-                                    placeholder="Contoh: Pasien, Dokter, Karyawan (isi per baris di tabel jika 1 PO campuran)"
-                                    className="w-full rounded-lg border border-line px-3 py-2 text-xs disabled:bg-slate-50"
-                                />
-                                {isEditable && (
-                                    <div className="mt-2 flex flex-wrap gap-1.5">
-                                        {categoryPresets.map((preset) => {
-                                            const active = notaCategory.trim().toLowerCase() === preset.toLowerCase();
-                                            return (
-                                                <button
-                                                    key={preset}
-                                                    type="button"
-                                                    aria-pressed={active}
-                                                    onClick={() => setNotaCategory(active ? '' : preset)}
-                                                    className={`min-h-8 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                                                        active
-                                                            ? 'border-primary bg-primary text-white'
-                                                            : 'border-line bg-white text-ink hover:bg-slate-50'
-                                                    }`}
-                                                >
-                                                    {preset}
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-                                <datalist id="portal-nota-category-presets">
-                                    {categoryPresets.map((preset) => (
-                                        <option key={preset} value={preset} />
-                                    ))}
-                                </datalist>
                             </div>
                         </div>
                     </div>
@@ -822,32 +902,13 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
                             <div>
                                 <h2 className="text-sm font-bold text-ink">
-                                    Tabel Item Hasil Baca ({rows.length} baris)
+                                    Rincian bahan ({rows.length} baris)
                                 </h2>
-                                {isEditable && (missingUnits > 0 || unmapped > 0 || invalidQty > 0 || reviewRows) && (
-                                    <div className="mt-2 space-y-1.5 text-xs">
-                                        <div role="status" className="flex flex-wrap items-center gap-1.5">
-                                            {missingUnits > 0 && <Badge variant="danger">{`${formatDecimal(missingUnits)} satuan kosong`}</Badge>}
-                                            {invalidQty > 0 && <Badge variant="warning">{`${formatDecimal(invalidQty)} jumlah belum valid`}</Badge>}
-                                            {unmapped > 0 && <Badge variant="warning">{`${formatDecimal(unmapped)} belum terpetakan`}</Badge>}
-                                        </div>
-                                        {missingUnits > 0 && <p className="font-semibold text-amber-900">Lengkapi satuan untuk {formatDecimal(missingUnits)} barang sebelum mengirim.</p>}
-                                        {unmapped > 0 && <p className="text-muted">{formatDecimal(unmapped)} barang belum terpetakan. Admin akan memeriksanya setelah pesanan dikirim.</p>}
-                                        <div className="flex flex-wrap items-center gap-3">
-                                            <button type="button" onClick={toggleReview} className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 font-semibold text-mas-green underline">
-                                                {reviewRows ? 'Tampilkan semua' : 'Tampilkan yang perlu diperiksa'}
-                                            </button>
-                                            {firstIssueIdx !== -1 && (
-                                                <button
-                                                    type="button"
-                                                    onClick={jumpToFirstPortalIssue}
-                                                    className="inline-flex min-h-8 items-center gap-1 font-semibold text-amber-900 underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                                                >
-                                                    <span>Ke baris bermasalah pertama</span>
-                                                </button>
-                                            )}
-                                        </div>
-                                    </div>
+                                <p className="mt-1 text-sm text-muted">Cari SKU berdasarkan nama, satuan, atau kategori. Bahan dengan harga tersedia tampil lebih dulu.</p>
+                                {isEditable && (issueCount > 0 || reviewRows) && (
+                                    <button type="button" onClick={toggleReview} className="mt-1 min-h-10 text-sm font-semibold text-primary underline">
+                                        {reviewRows ? 'Tampilkan semua bahan' : 'Tampilkan hanya yang perlu diperiksa'}
+                                    </button>
                                 )}
                             </div>
                             {isEditable && (
@@ -863,9 +924,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                         </div>
 
                         <div role="region" aria-label="Tabel item PO" tabIndex={0} className="relative overflow-x-auto">
-                            {quote?.date === orderDate && quote.notice && <p role="status" className="bg-amber-50 px-5 py-3 text-sm text-amber-900">{quote.notice}</p>}
-                            {priceNotice && <p role="status" className="bg-amber-50 px-5 py-3 text-sm text-amber-900">{priceNotice}</p>}
-                            <table className="w-full min-w-[840px] text-left text-xs">
+                            <table className="w-full min-w-[640px] text-left text-xs">
                                 <thead className="border-b border-line bg-surface-low/70 text-xs font-semibold uppercase tracking-wider text-muted">
                                     <tr>
                                         <th className="px-3 py-2.5">
@@ -878,8 +937,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                 </>
                                             )}
                                         </th>
-                                        <th className="w-28 px-3 py-2.5 text-right">Harga Kontrak</th>
-                                        <th className="px-3 py-2.5">SKU Katalog Kontrak RS</th>
+                                        <th className="px-3 py-2.5">SKU katalog</th>
                                         <th className="w-24 px-3 py-2.5 text-right">
                                             Jumlah
                                             {isEditable && (
@@ -901,12 +959,13 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                             )}
                                         </th>
                                         <th className="w-28 px-3 py-2.5 text-right">Subtotal</th>
-                                        {isEditable && <th className="w-24 px-2 py-2.5 text-right">Aksi</th>}
                                     </tr>
                                 </thead>
                                 {rows.map((row, idx) => {
                                     const qtyNum = parseLocaleDecimal(row.quantity);
                                     const price = linePrices[idx];
+                                    const listedPrice = periodPricing && row.ingredient_id ? prices[row.ingredient_id] : undefined;
+                                    const displayPrice = listedPrice?.price ?? price;
                                     const subtotal = qtyNum * (price ?? 0);
                                     if (reviewRows && !reviewRows.has(idx)) return null;
                                     const suggestedUnit = row.ingredient_id ? catalogById.get(row.ingredient_id)?.unit : null;
@@ -919,7 +978,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                             className="border-b border-line last:border-0"
                                         >
                                             <tr
-                                                className={isEditable && !row.unit.trim() ? 'bg-amber-50/50' : ''}
+                                                className={isEditable && needsReview(row, idx) ? 'bg-yellow-50' : ''}
                                             >
                                                 <td className="px-3 py-2 align-top">
                                                     <input
@@ -931,14 +990,19 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                         placeholder="Nama barang..."
                                                         className="w-full min-w-[130px] rounded border border-line bg-white px-2 py-1.5 text-xs disabled:bg-slate-50"
                                                     />
-                                                    <div className="mt-1">
-                                                        <Badge variant={row.ingredient_id ? 'success' : 'warning'}>
-                                                            {row.ingredient_id ? 'Terpetakan' : 'Belum terpetakan'}
-                                                        </Badge>
+                                                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                                        {row.ingredient_id ? (
+                                                            <span className="font-semibold tabular-nums text-blue-800">
+                                                                <span className="sr-only">Harga kontrak </span>
+                                                                {displayPrice != null
+                                                                    ? `${formatRupiah(displayPrice)} / ${listedPrice?.unit ?? row.unit}`
+                                                                    : priceNotice || 'Harga belum tersedia'}
+                                                                {listedPrice && price === null && ' (cek satuan)'}
+                                                            </span>
+                                                        ) : (
+                                                            <Badge variant="warning">Belum terpetakan</Badge>
+                                                        )}
                                                     </div>
-                                                </td>
-                                                <td className="px-3 py-2 text-right align-top font-mono tabular-nums font-semibold text-mas-green-dark">
-                                                    {price !== null ? formatRupiah(price) : !row.ingredient_id ? '—' : priceNotice ? '—' : prices[row.ingredient_id] ? 'Cek satuan' : 'Belum tersedia'}
                                                 </td>
                                                 <td className="px-3 py-2 align-top">
                                                     <Combobox
@@ -946,10 +1010,10 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                         options={skuOptions}
                                                         matchKeywordsOnly
                                                         onValueChange={value => handleSelectSku(idx, value)}
-                                                        searchPlaceholder="Cari nama barang atau kategori..."
+                                                        searchPlaceholder="Cari bahan, satuan, kategori..."
                                                         emptyText="Barang tidak ditemukan di katalog."
                                                         disabled={!isEditable}
-                                                        className="min-w-[180px] max-w-[280px] px-2 py-1.5 text-xs"
+                                                        className="min-h-10 min-w-[215px] max-w-[300px] px-3 text-sm"
                                                     />
                                                 </td>
                                                 <td className="px-3 py-2 align-top">
@@ -962,7 +1026,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                         onChange={(e) => updateRow(idx, 'quantity', e.target.value)}
                                                         disabled={!isEditable}
                                                         required
-                                                        className="w-full min-w-[6rem] aria-invalid:border-amber-500 rounded border border-line bg-white px-2 py-1.5 text-right font-mono text-xs tabular-nums disabled:bg-slate-50"
+                                                        className="w-full min-w-[6rem] aria-[invalid=true]:border-amber-500 rounded border border-line bg-white px-2 py-1.5 text-right font-mono text-xs tabular-nums disabled:bg-slate-50"
                                                     />
                                                 </td>
                                                 <td className="px-3 py-2 align-top">
@@ -975,10 +1039,10 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                         onChange={(e) => updateRow(idx, 'unit', e.target.value)}
                                                         disabled={!isEditable}
                                                         required
-                                                        className="w-full min-w-[6rem] aria-invalid:border-amber-500 rounded border border-line bg-white px-2 py-1.5 text-xs disabled:bg-slate-50"
+                                                        className="w-full min-w-[6rem] aria-[invalid=true]:border-amber-500 rounded border border-line bg-white px-2 py-1.5 text-xs disabled:bg-slate-50"
                                                     />
                                                     {isEditable && suggestedUnit && !row.unit.trim() && (
-                                                        <button type="button" className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 mt-1 text-xs font-semibold text-mas-green underline"
+                                                        <button type="button" className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 mt-1 text-xs font-semibold text-primary underline"
                                                             onClick={() => updateRow(idx, 'unit', suggestedUnit)}>
                                                             {`Gunakan ${suggestedUnit}`}
                                                         </button>
@@ -987,9 +1051,19 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                 <td className="px-3 py-2 text-right align-top font-mono font-semibold tabular-nums text-ink">
                                                     {price !== null && qtyNum > 0 ? formatRupiah(subtotal) : '—'}
                                                 </td>
-                                                {isEditable && (
-                                                    <td className="px-2 py-2 text-right align-top">
-                                                        {rows.length > 1 && (
+                                            </tr>
+                                            <tr>
+                                                <td colSpan={5} className="px-3 pb-3">
+                                                    <div className="flex flex-wrap items-center gap-3">
+                                                        <div className="min-w-[200px] flex-1">
+                                                            <ItemNote
+                                                                name={row.raw_name || String(idx + 1)}
+                                                                value={row.notes}
+                                                                readOnly={!isEditable}
+                                                                onChange={value => updateRow(idx, 'notes', value)}
+                                                            />
+                                                        </div>
+                                                        {isEditable && rows.length > 1 && (
                                                             <button
                                                                 type="button"
                                                                 onClick={() => removeRow(idx)}
@@ -1000,36 +1074,6 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                                                 <Icon name="trash" className="h-3.5 w-3.5" /> Hapus
                                                             </button>
                                                         )}
-                                                    </td>
-                                                )}
-                                            </tr>
-                                            <tr>
-                                                <td colSpan={isEditable ? 7 : 6} className="px-3 pb-3">
-                                                    <div className="flex flex-wrap items-center gap-3">
-                                                        <div className="flex items-center gap-2">
-                                                            <label htmlFor={`portal-row-category-${idx}`} className="text-xs font-medium text-muted">
-                                                                Peruntukan baris:
-                                                            </label>
-                                                            <input
-                                                                id={`portal-row-category-${idx}`}
-                                                                type="text"
-                                                                list="portal-nota-category-presets"
-                                                                maxLength={40}
-                                                                disabled={!isEditable}
-                                                                value={row.nota_category}
-                                                                onChange={(e) => updateRow(idx, 'nota_category', e.target.value)}
-                                                                placeholder={notaCategory || 'Ikut default PO'}
-                                                                className="w-36 rounded border border-line bg-white px-2 py-1 text-xs text-ink disabled:bg-slate-50"
-                                                            />
-                                                        </div>
-                                                        <div className="min-w-[200px] flex-1">
-                                                            <ItemNote
-                                                                name={row.raw_name || String(idx + 1)}
-                                                                value={row.notes}
-                                                                readOnly={!isEditable}
-                                                                onChange={value => updateRow(idx, 'notes', value)}
-                                                            />
-                                                        </div>
                                                     </div>
                                                 </td>
                                             </tr>
@@ -1039,17 +1083,6 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                             </table>
                         </div>
 
-                        {isEditable && distinctSplitCategories.length > 1 && (
-                            <div className="border-t border-emerald-200/80 bg-emerald-50/45 px-5 py-3 text-xs text-mas-green-dark">
-                                <p className="font-semibold">
-                                    {`PO campuran terdeteksi (${distinctSplitCategories.length} peruntukan): `}
-                                    {distinctSplitCategories.map((g) => `${g.label} (${g.count} barang)`).join(', ')}.
-                                </p>
-                                <p className="mt-0.5 text-mas-green-dark/80">
-                                    Saat disetujui Admin PT MAS, pesanan akan dipisah otomatis menjadi nota tersendiri per peruntukan.
-                                </p>
-                            </div>
-                        )}
 
                         <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line bg-slate-50/70 px-5 py-4">
 
@@ -1083,7 +1116,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                             className="min-h-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-dark"
                                         >
                                             <Icon name="eye" className="h-3.5 w-3.5" />
-                                            {`${so.nota_number || so.order_number}${so.nota_category ? ` (${so.nota_category})` : ''}`}
+                                            {`${so.nota_number || so.order_number}`}
                                         </AppLink>
                                     ))}
                                 </div>
@@ -1114,7 +1147,7 @@ export default function CustomerReviewIntake({ intake, matchedItems, catalog, pe
                                         className="min-h-8 min-w-8 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-dark"
                                     >
                                         <Icon name="file" className="h-3.5 w-3.5" />
-                                        Lihat Riwayat &amp; Nota
+                                        Lihat Semua Pesanan
                                     </AppLink>
                                     <AppLink
                                         href={route('portal.invoices.index')}

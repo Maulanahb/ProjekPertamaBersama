@@ -73,6 +73,8 @@ export default function UpdateProfileForm({
                 </p>
             </header>
 
+            {notice && <div className="mt-4">{notice}</div>}
+
             <form onSubmit={handleSubmit} className="mt-5 space-y-4">
                 {notice}
                 <div>

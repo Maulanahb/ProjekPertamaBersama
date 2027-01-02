@@ -43,7 +43,6 @@
             </td>
             <td style="width: 45%;">
                 <strong>No. Nota:</strong> {{ $order->nota_number ?? '-' }}<br>
-                @if ($order->nota_category)<strong>Peruntukan</strong> {{ $order->nota_category }}<br>@endif
                 <strong>No. PO:</strong> {{ $order->order_number }}<br>
                 <strong>Ref. PO RS:</strong> {{ $order->external_po_number ?? '-' }}<br>
                 <strong>{{ $order->status === 'delivered' ? 'Tgl Realisasi' : 'DRAF · Jadwal Kirim' }}:</strong> {{ $order->realizationDate()->format('d/m/Y') }}
@@ -99,37 +98,20 @@
         </div>
     @endif
 
-    @if ($draft)
-        @if ($showPrices)
+    @if ($showPrices)
+        @if ($draft)
             <p>Nilai mengikuti PO terakhir yang disetujui. Unduh ulang setelah revisi. Tagihan mengikuti nota final berdasarkan realisasi.</p>
-            <table class="sign-table">
-                <tr>
-                    <td style="width: 50%;">
-                        <div class="sign-label">Hormat kami,<br>PT MAS Supply</div>
-                        <div class="sign-space"></div>
-                        <div class="sign-line">Pak Iwan</div>
-                        <div class="sign-role">Pemilik PT MAS Supply</div>
-                    </td>
-                    <td style="width: 50%;">
-                        <div class="sign-label">Penerima,<br>Pihak Rumah Sakit</div>
-                        <div class="sign-space"></div>
-                        <div class="sign-line">( ............................................ )</div>
-                        <div class="sign-role">Instalasi Gizi / Penerima RS</div>
-                    </td>
-                </tr>
-            </table>
         @endif
-    @elseif ($showPrices)
         <table class="sign-table">
             <tr>
                 <td style="width: 50%;">
                     <div class="sign-label">Hormat kami,<br>PT MAS Supply</div>
                     <div class="sign-space">
-                        @if (!empty($ownerSignatureDataUri))
-                            <img src="{{ $ownerSignatureDataUri }}" alt="Tanda tangan Pak Iwan" class="sign-img">
+                        @if (! $draft && !empty($ownerSignatureDataUri))
+                            <img src="{{ $ownerSignatureDataUri }}" alt="Tanda tangan Iwan" class="sign-img">
                         @endif
                     </div>
-                    <div class="sign-line">Pak Iwan</div>
+                    <div class="sign-line">Iwan</div>
                     <div class="sign-role">Pemilik PT MAS Supply</div>
                 </td>
                 <td style="width: 50%;">
@@ -146,7 +128,7 @@
                 <td style="width: 33.33%;">
                     <div class="sign-label">Hormat kami,<br>PT MAS Supply</div>
                     <div class="sign-space"></div>
-                    <div class="sign-line">Pak Iwan</div>
+                    <div class="sign-line">Iwan</div>
                     <div class="sign-role">Pemilik PT MAS Supply</div>
                 </td>
                 <td style="width: 33.33%;">

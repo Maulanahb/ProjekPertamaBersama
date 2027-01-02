@@ -2,7 +2,6 @@
 
 namespace App\Http\Requests;
 
-use App\Enums\UserRole;
 use App\Models\User;
 use App\Rules\ValidPhoneNumber;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -18,7 +17,7 @@ class StoreSupplierRequest extends FormRequest
         /** @var User|null $user */
         $user = $this->user();
 
-        return $user !== null && $user->role === UserRole::SuperAdmin;
+        return $user !== null && $user->isSuperAdmin();
     }
 
     /**

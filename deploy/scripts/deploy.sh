@@ -97,6 +97,7 @@ mkdir -p storage/app
 printf '%s\n' "${EXPECTED_SHA:0:7}" > storage/app/release-commit.txt
 
 echo "[5/7] Migrasi database & optimasi cache..."
+"$PHP_BIN" artisan config:clear
 "$PHP_BIN" artisan migrate --force --no-interaction
 "$PHP_BIN" artisan optimize
 

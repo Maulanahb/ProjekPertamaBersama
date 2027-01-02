@@ -68,7 +68,7 @@ class OrderRevisionTest extends TestCase
         config(['services.gemini.api_key' => 'test']);
         $answer = fn (string $unit) => ['candidates' => [['content' => ['parts' => [['text' => json_encode(['changes' => [['line' => $line->id, 'unit' => $unit, 'action' => 'set', 'quantity' => 5]]])]]]]]];
         Http::fakeSequence()->push($answer('kg'))->push($answer('pcs'));
-        $this->actingAs(User::factory()->admin()->create())->postJson("$url/interpret", ['message' => 'jadi 5 kg'])->assertOk()->assertJsonPath('changes.0.delta', -15);
+        $this->actingAs(User::factory()->superAdmin()->create())->postJson("$url/interpret", ['message' => 'jadi 5 kg'])->assertOk()->assertJsonPath('changes.0.delta', -15);
         $this->postJson("$url/interpret", ['message' => 'jadi 5 pcs'])->assertUnprocessable();
         $this->assertDatabaseCount('order_revisions', 0);
         $this->post($url, ['version' => 1, 'message' => 'Ganti beras dengan telur 2 kg', 'changes' => [
@@ -83,7 +83,7 @@ class OrderRevisionTest extends TestCase
     {
         $rs = Customer::factory()->create();
         $user = User::factory()->customer($rs->id)->create();
-        $admin = User::factory()->admin()->create();
+        $admin = User::factory()->superAdmin()->create();
         $rice = Ingredient::factory()->create(['unit' => 'kg', 'is_active' => true]);
         $this->publishTestPrices([$rice->id => 12000]);
         $this->createPendingOrder($user, $rice, 20, today()->toDateString());
