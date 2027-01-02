@@ -589,15 +589,21 @@ def test_wcag14_date_month_invoice_legend_and_import_preview_privacy(page: Page,
 
     # WCAG-14 DateInput aria-required + PERSIST-03 ImportPreviewPanel tidak menyimpan nama berkas mentah
     page.goto("/admin/price-periods")
-    page.get_by_role("button", name="Buat Periode Harga").click()
+    page.get_by_role("button", name=re.compile(r"^Buat Periode (Baru|Kontrak)$")).first.click()
     expect(page.locator("#starts_on")).to_have_attribute("aria-required", "true")
     expect(page.locator("#ends_on")).to_have_attribute("aria-required", "true")
     page.locator("#starts_on").fill("01/01/2027")
     page.locator("#ends_on").fill("31/01/2027")
-    customer_select = page.locator("#draft-customer")
-    first_customer = customer_select.locator("option:not([value=''])").first.get_attribute("value")
-    assert first_customer
-    customer_select.select_option(first_customer)
+    locked_customer = page.locator("#draft-customer-locked")
+    if locked_customer.count():
+        expect(locked_customer).to_be_visible()
+        expect(locked_customer).not_to_be_empty()
+        expect(page.get_by_role("heading", name=re.compile(r"Buat Draf Periode Kontrak Baru"))).to_be_visible()
+    else:
+        customer_select = page.locator("#draft-customer")
+        first_customer = customer_select.locator("option:not([value=''])").first.get_attribute("value")
+        assert first_customer
+        customer_select.select_option(first_customer)
 
     secret_filename = "RAHASIA-KONTRAK-RS-2026.csv"
     file_input = page.locator('input[type="file"][accept*=".csv"]').first

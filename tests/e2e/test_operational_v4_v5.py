@@ -122,7 +122,7 @@ def test_owner_corrects_daily_market_note_and_reviews_history(page: Page, login_
     dialog.get_by_role("button", name="Batal", exact=True).click()
     page.get_by_role("navigation", name="Menu modul").get_by_role("link", name="Harga Jual").click()
     page.wait_for_url(re.compile(r"/admin/price-periods(?:\?|$)"))
-    page.get_by_role("button", name="Buat Periode Harga", exact=True).click()
+    page.get_by_role("button", name=re.compile(r"^Buat Periode (Baru|Kontrak)$")).first.click()
     year = date.today().year + 2
     page.locator("#starts_on").fill(f"01/01/{year}")
     page.locator("#ends_on").fill(f"31/01/{year}")

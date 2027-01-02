@@ -1,6 +1,6 @@
 import { router, useForm, usePage } from '@inertiajs/react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { DateInput, FORM_INPUT_CLASS, RequiredFieldsLegend } from '@/Components/Forms/FormInputs';
+import { DateInput, FORM_INPUT_CLASS, RequiredFieldsLegend, RupiahInput } from '@/Components/Forms/FormInputs';
 import Badge from '@/Components/Ui/Badge';
 import Button from '@/Components/Ui/Button';
 import {
@@ -79,7 +79,7 @@ function formatSignedPercent(diff: number, prev: number): string {
 
 type PeriodLifecycleStatus = {
     key: 'draft' | 'scheduled' | 'active' | 'ended';
-    label: 'Draf' | 'Terjadwal' | 'Aktif' | 'Berakhir';
+    label: 'Draf' | 'Akan Berlaku' | 'Berlaku Sekarang' | 'Sudah Berakhir';
     variant: 'warning' | 'info' | 'success' | 'neutral';
     textClass: string;
 };
@@ -89,12 +89,12 @@ function getPeriodLifecycleStatus(period: Period, todayIso: string): PeriodLifec
         return { key: 'draft', label: 'Draf', variant: 'warning', textClass: 'text-amber-700' };
     }
     if (period.starts_on > todayIso) {
-        return { key: 'scheduled', label: 'Terjadwal', variant: 'info', textClass: 'text-info-text' };
+        return { key: 'scheduled', label: 'Akan Berlaku', variant: 'info', textClass: 'text-info-text' };
     }
     if (period.ends_on < todayIso) {
-        return { key: 'ended', label: 'Berakhir', variant: 'neutral', textClass: 'text-slate-600' };
+        return { key: 'ended', label: 'Sudah Berakhir', variant: 'neutral', textClass: 'text-slate-600' };
     }
-    return { key: 'active', label: 'Aktif', variant: 'success', textClass: 'text-emerald-700' };
+    return { key: 'active', label: 'Berlaku Sekarang', variant: 'success', textClass: 'text-emerald-700' };
 }
 
 function pickDisplayPublishedPeriod(list: Period[], todayIso: string): Period | null {
@@ -237,6 +237,7 @@ export default function Index({
         const initial = resolveCustomerFilter(selectedCustomerId, customers);
         return initial === 'global' ? 'all' : initial;
     });
+    const [draftCustomerLocked, setDraftCustomerLocked] = useState(false);
     const [initialFormSnapshot, setInitialFormSnapshot] = useState('');
     const form = useForm<Draft>({
         id: null,
@@ -396,10 +397,17 @@ export default function Index({
                   ? customers
                   : customers.filter((c) => String(c.id) === selectedCustomerFilter);
 
+        const isSingleCustomerSelected =
+            selectedCustomerFilter !== 'all' && selectedCustomerFilter !== 'global';
+
         for (const c of filteredCustomers) {
             const list = byCustomer.get(c.id) ?? [];
             const needle = periodSearch.trim().toLowerCase();
-            if (list.length === 0 && (selectedYearFilter !== 'all' || selectedStatusFilter !== 'all' || needle !== '')) {
+            if (
+                !isSingleCustomerSelected &&
+                list.length === 0 &&
+                (selectedYearFilter !== 'all' || selectedStatusFilter !== 'all' || needle !== '')
+            ) {
                 if (!needle || !`${c.name} ${c.nota_code ?? ''} ${c.city ?? ''}`.toLowerCase().includes(needle)) {
                     continue;
                 }
@@ -529,11 +537,17 @@ export default function Index({
         return { prices, baseline, label };
     }
 
+    function closeDraft() {
+        setDraftCustomerLocked(false);
+        setBase({});
+    }
+
     function openDraft(
         period?: Period,
         edit = false,
         customerIdOverride?: string,
         refOverride?: { start: string; end: string; focusIngredientId?: number; promptScope?: string },
+        lockCustomer = false,
     ) {
         const { prices, baseline, label } = buildDraftBaseline(period, edit);
 
@@ -577,6 +591,7 @@ export default function Index({
             setCreateScope(defaultCustomerId || 'all');
         }
 
+        setDraftCustomerLocked(Boolean(lockCustomer && defaultCustomerId));
         setInlineRefById({});
         setInlineRefMeta(null);
         setInlineRefError('');
@@ -651,6 +666,11 @@ export default function Index({
             };
             setPendingRange(null);
             setUndoStacks({});
+            setDraftCustomerLocked(
+                createScope !== 'all' &&
+                    createScope !== 'global' &&
+                    restoredDraft.customer_id === createScope,
+            );
             setBase(baseline);
             setBaseLabel(label);
             setInitialFormSnapshot(JSON.stringify(baselineDraft));
@@ -712,10 +732,10 @@ export default function Index({
         onDiscard: () => {
             const target = periods.find((p) => p.id === form.data.id);
             if (!target) {
-                setBase({});
+                closeDraft();
                 return;
             }
-            openDraft(target, true);
+            openDraft(target, true, undefined, undefined, target.customer_id !== null);
         },
     });
 
@@ -1130,7 +1150,7 @@ export default function Index({
                     const flash = (page.props as { flash?: { error?: string } }).flash;
                     if (!flash?.error && form.data.id === publishedId) {
                         editDraft.clearDraft();
-                        setBase({});
+                        closeDraft();
                     }
                 },
                 onFinish: () => {
@@ -1142,17 +1162,11 @@ export default function Index({
     };
 
     return (
-        <ErpLayout title="Periode harga jual">
+        <ErpLayout title="Harga kontrak per rumah sakit">
             <section className="space-y-4 text-ink">
                 <PageHeader
-                    title="Harga Jual per Rumah Sakit"
-                    subtitle="Kelola kontrak khusus per rumah sakit atau harga umum. Harga PO mengacu pada tanggal dokumen/pesanan asli dan sumber kontrak yang berlaku."
-                    actions={
-                        <Button variant="primary" onClick={() => openDraft(latestPublished ?? undefined)}>
-                            <Icon name="plus" className="h-4 w-4" />
-                            <span>Buat Periode Harga</span>
-                        </Button>
-                    }
+                    title="Harga Kontrak per Rumah Sakit"
+                    subtitle="Kelola kontrak harga jual per rumah sakit atau harga umum. Pilih kartu rumah sakit untuk membuat atau memperpanjang periode kontrak; harga PO mengacu pada tanggal pesanan asli dan sumber kontrak yang berlaku."
                 />
 
                 {queryRangeAlert && (
@@ -1245,7 +1259,7 @@ export default function Index({
                                             createDraft.clearDraft();
                                         }
                                         setUndoStacks({});
-                                        setBase({});
+                                        closeDraft();
                                     }
                                 },
                             });
@@ -1276,7 +1290,7 @@ export default function Index({
                                         tabIndex={-1}
                                         className="text-base font-bold text-ink focus:outline-none"
                                     >
-                                        {form.data.id ? 'Edit Draf Periode Harga' : 'Buat Draf Periode Harga Baru'}
+                                        {form.data.id ? 'Edit Draf Periode Kontrak' : 'Buat Draf Periode Kontrak Baru'}
                                     </h2>
                                     <Badge variant={form.data.customer_id ? 'info' : 'neutral'}>
                                         {form.data.customer_id
@@ -1302,7 +1316,7 @@ export default function Index({
                                 {draftStats.zero > 0 && (
                                     <Badge variant="warning">{`${draftStats.zero} bernilai Rp0`}</Badge>
                                 )}
-                                <Button type="button" variant="outline" size="sm" onClick={() => setBase({})}>
+                                <Button type="button" variant="outline" size="sm" onClick={closeDraft}>
                                     Tutup Form
                                 </Button>
                             </div>
@@ -1310,33 +1324,53 @@ export default function Index({
 
                         <RequiredFieldsLegend />
 
-                        {/* Grup 1: Masa Berlaku Kontrak RS */}
+                        {/* Grup 1: Periode Kontrak & Masa Berlaku Harga */}
                         <fieldset className="space-y-2 rounded-xl border border-line bg-white p-3.5">
                             <legend className="px-1.5 text-xs font-bold text-ink">
-                                Berlaku untuk RS (masa berlaku kontrak)
+                                Periode Kontrak &amp; Masa Berlaku Harga
                             </legend>
                             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                                 <div>
-                                    <label htmlFor="draft-customer" className="mb-1 block text-xs font-semibold text-ink">
-                                        Sumber Harga (RS / Umum)
-                                    </label>
-                                    <select
-                                        id="draft-customer"
-                                        className={FORM_INPUT_CLASS}
-                                        value={form.data.customer_id}
-                                        onChange={(e) => form.setData('customer_id', e.target.value)}
-                                    >
-                                        <option value="">Harga Umum (Semua RS)</option>
-                                        {customers.map((c) => (
-                                            <option key={c.id} value={c.id}>
-                                                {c.nota_code ? `Khusus RS · ${c.nota_code} — ${c.name}` : `Khusus RS · ${c.name}`}
-                                            </option>
-                                        ))}
-                                    </select>
+                                    {draftCustomerLocked && form.data.customer_id ? (
+                                        <>
+                                            <span className="mb-1 block text-xs font-semibold text-ink">
+                                                Rumah Sakit Kontrak
+                                            </span>
+                                            <div
+                                                id="draft-customer-locked"
+                                                className="flex min-h-[38px] items-center gap-2 rounded-input border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-ink"
+                                            >
+                                                <Icon name="lock" className="h-3.5 w-3.5 shrink-0 text-primary" />
+                                                <span className="truncate font-semibold">{activeDraftCustomerLabel}</span>
+                                            </div>
+                                            <p className="mt-1 text-[11px] text-muted">
+                                                Terkunci pada rumah sakit asal kartu.
+                                            </p>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <label htmlFor="draft-customer" className="mb-1 block text-xs font-semibold text-ink">
+                                                Sumber Harga (RS / Umum)
+                                            </label>
+                                            <select
+                                                id="draft-customer"
+                                                className={FORM_INPUT_CLASS}
+                                                value={form.data.customer_id}
+                                                onChange={(e) => form.setData('customer_id', e.target.value)}
+                                            >
+                                                <option value="">Harga Umum (Semua RS)</option>
+                                                {customers.map((c) => (
+                                                    <option key={c.id} value={c.id}>
+                                                        {c.nota_code ? `Khusus RS · ${c.nota_code} — ${c.name}` : `Khusus RS · ${c.name}`}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </>
+                                    )}
                                 </div>
                                 <div>
                                     <label htmlFor="starts_on" className="mb-1 block text-xs font-semibold text-ink">
-                                        Mulai Berlaku{' '}
+                                        Harga Berlaku Mulai{' '}
                                         <span aria-hidden="true" className="text-danger-text">*</span>
                                         <span className="sr-only"> (wajib diisi)</span>
                                     </label>
@@ -1349,7 +1383,7 @@ export default function Index({
                                 </div>
                                 <div>
                                     <label htmlFor="ends_on" className="mb-1 block text-xs font-semibold text-ink">
-                                        Sampai Dengan{' '}
+                                        Harga Berlaku Sampai{' '}
                                         <span aria-hidden="true" className="text-danger-text">*</span>
                                         <span className="sr-only"> (wajib diisi)</span>
                                     </label>
@@ -1387,7 +1421,7 @@ export default function Index({
                                     className="space-y-3 rounded-xl border border-line bg-surface-low/60 p-3.5"
                                 >
                                     <legend className="flex flex-wrap items-center gap-2 px-1.5 text-xs font-bold text-ink">
-                                        <span>Acuan pembelian</span>
+                                        <span>Rentang Referensi Harga Beli</span>
                                         <Badge variant="info">Khusus pemilik</Badge>
                                     </legend>
 
@@ -1506,7 +1540,7 @@ export default function Index({
                                             ) : startsOn ? (
                                                 <span>Bulan acuan belum dimulai. Pilih tanggal pembelian yang sudah lewat.</span>
                                             ) : (
-                                                <span>Isi Mulai Berlaku atau rentang acuan.</span>
+                                                <span>Isi Harga Berlaku Mulai atau rentang referensi.</span>
                                             )}
                                         </div>
                                     </div>
@@ -1791,20 +1825,17 @@ export default function Index({
                                                         </td>
                                                         <td className="block px-3 py-2 text-right align-top md:table-cell md:min-w-36">
                                                             <span className="float-left text-xs leading-8 md:hidden">Harga baru (Rp)</span>
-                                                            <input
+                                                            <RupiahInput
                                                                 ref={(el) => {
                                                                     draftRowInputRefs.current[x.id] = el;
                                                                 }}
                                                                 aria-label={`Harga ${x.name} ${x.unit}`}
-                                                                type="number"
-                                                                min="0"
-                                                                step="0.01"
                                                                 placeholder="Kosong"
-                                                                className={`${FORM_INPUT_CLASS} h-8 w-32 px-2.5 py-1 text-right text-xs tabular-nums ${
+                                                                className={`h-8 w-32 px-2.5 py-1 text-right text-xs tabular-nums ${
                                                                     isZero ? 'border-amber-500 bg-amber-50/70' : ''
                                                                 }`}
                                                                 value={value}
-                                                                onChange={(e) => {
+                                                                onValueChange={(nextValue) => {
                                                                     if ((undoStacks[x.id]?.length ?? 0) > 0) {
                                                                         setUndoStacks((prev) => {
                                                                             const next = { ...prev };
@@ -1814,7 +1845,7 @@ export default function Index({
                                                                     }
                                                                     form.setData('prices', {
                                                                         ...form.data.prices,
-                                                                        [x.id]: e.target.value,
+                                                                        [x.id]: nextValue,
                                                                     });
                                                                 }}
                                                             />
@@ -1985,7 +2016,7 @@ export default function Index({
                                 <Button type="submit" loading={form.processing} loadingText="Menyimpan...">
                                     Simpan Draf
                                 </Button>
-                                <Button type="button" variant="outline" onClick={() => setBase({})}>
+                                <Button type="button" variant="outline" onClick={closeDraft}>
                                     Batal
                                 </Button>
                             </div>
@@ -2125,7 +2156,7 @@ export default function Index({
 
                 {groupedHospitalPeriods.length === 0 && (
                     <div className="rounded-[20px] border border-dashed border-line bg-white px-6 py-10 text-center text-sm text-muted">
-                        Belum ada periode harga yang cocok dengan filter ini. Klik <strong>Buat Periode Harga</strong> untuk membuat draf baru.
+                        Belum ada periode kontrak yang cocok dengan filter ini. Hapus filter atau pilih rumah sakit lalu klik tombol buat periode pada kartu rumah sakit.
                     </div>
                 )}
 
@@ -2150,7 +2181,7 @@ export default function Index({
                                         </span>
                                         <div className="min-w-0">
                                             <div className="flex flex-wrap items-center gap-2">
-                                                <h2 className="truncate text-sm font-bold text-ink">{group.title}</h2>
+                                                <span className="truncate text-sm font-bold text-ink">{group.title}</span>
                                                 {group.notaCode && <Badge variant="info">{group.notaCode}</Badge>}
                                                 <Badge variant="neutral">{`${group.periods.length} periode`}</Badge>
                                             </div>
@@ -2159,7 +2190,7 @@ export default function Index({
                                                     const groupStatus = getPeriodLifecycleStatus(group.displayPublished, todayIso);
                                                     return (
                                                         <span className={`font-medium ${groupStatus.textClass}`}>
-                                                            {`${groupStatus.label}: ${formatCompactDate(group.displayPublished.starts_on)} — ${formatCompactDate(group.displayPublished.ends_on)}`}
+                                                            {`${groupStatus.label}: ${formatCompactDate(group.displayPublished.starts_on)} – ${formatCompactDate(group.displayPublished.ends_on)}`}
                                                         </span>
                                                     );
                                                 })() : group.customerId !== null && displayPublishedGlobal ? (
@@ -2181,20 +2212,33 @@ export default function Index({
                                             variant="outline"
                                             size="sm"
                                             onClick={() => {
+                                                const isHospitalCard = group.customerId !== null;
+                                                const targetCustomerId =
+                                                    isHospitalCard ? String(group.customerId) : '';
                                                 if (group.latestPublished) {
-                                                    openDraft(group.latestPublished);
-                                                } else {
-                                                    const targetCustomerId =
-                                                        group.customerId !== null ? String(group.customerId) : '';
-                                                    setSelectedCustomerFilter(
-                                                        group.customerId !== null ? String(group.customerId) : 'global',
+                                                    openDraft(
+                                                        group.latestPublished,
+                                                        false,
+                                                        targetCustomerId,
+                                                        undefined,
+                                                        isHospitalCard,
                                                     );
-                                                    openDraft(undefined, false, targetCustomerId);
+                                                } else {
+                                                    setSelectedCustomerFilter(
+                                                        isHospitalCard ? targetCustomerId : 'global',
+                                                    );
+                                                    openDraft(
+                                                        undefined,
+                                                        false,
+                                                        targetCustomerId,
+                                                        undefined,
+                                                        isHospitalCard,
+                                                    );
                                                 }
                                             }}
                                         >
                                             <Icon name="plus" className="h-3.5 w-3.5" />
-                                            <span>{group.latestPublished ? 'Buat Bulan Baru' : 'Buat Periode'}</span>
+                                            <span>{group.latestPublished ? 'Buat Periode Baru' : 'Buat Periode Kontrak'}</span>
                                         </Button>
                                     </div>
                                 </summary>
@@ -2252,7 +2296,7 @@ export default function Index({
                                                         <div className="min-w-0 flex-1">
                                                             <div className="flex flex-wrap items-center gap-1.5">
                                                                 <strong className="whitespace-nowrap text-sm font-bold text-ink">
-                                                                    {`${formatCompactDate(period.starts_on)} — ${formatCompactDate(period.ends_on)}`}
+                                                                    {`Masa berlaku harga: ${formatCompactDate(period.starts_on)} – ${formatCompactDate(period.ends_on)}`}
                                                                 </strong>
                                                                 <Badge
                                                                     variant={periodStatus.variant}
@@ -2362,7 +2406,15 @@ export default function Index({
                                                                         variant="outline"
                                                                         size="sm"
                                                                         className="shrink-0 whitespace-nowrap"
-                                                                        onClick={() => openDraft(period, true)}
+                                                                        onClick={() =>
+                                                                            openDraft(
+                                                                                period,
+                                                                                true,
+                                                                                undefined,
+                                                                                undefined,
+                                                                                period.customer_id !== null,
+                                                                            )
+                                                                        }
                                                                     >
                                                                         <Icon name="pencil" className="h-3.5 w-3.5" />
                                                                         <span>Edit Draf</span>
@@ -2581,7 +2633,7 @@ export default function Index({
                         <>
                             <DialogTitle>Ringkasan Sebelum Terbit</DialogTitle>
                             <DialogDescription className="mt-1">
-                                Periksa cakupan, masa berlaku, perubahan harga, dan barang tanpa harga sebelum mengunci periode ini.
+                                Periksa sumber kontrak, masa berlaku harga, perubahan harga, dan barang tanpa harga sebelum mengunci periode ini.
                             </DialogDescription>
 
                             <dl className="mt-4 grid gap-3 rounded-xl border border-line bg-[#F7FAF8] p-4 text-xs sm:grid-cols-2">
@@ -2598,9 +2650,9 @@ export default function Index({
                                     </dd>
                                 </div>
                                 <div>
-                                    <dt className="text-muted">Masa Berlaku</dt>
+                                    <dt className="text-muted">Masa Berlaku Harga</dt>
                                     <dd className="mt-1 font-semibold text-ink tabular-nums">
-                                        {`${formatCompactDate(publishSummary.period.starts_on)} — ${formatCompactDate(publishSummary.period.ends_on)}`}
+                                        {`${formatCompactDate(publishSummary.period.starts_on)} – ${formatCompactDate(publishSummary.period.ends_on)}`}
                                     </dd>
                                 </div>
                                 <div>
@@ -2651,7 +2703,7 @@ export default function Index({
                                 >
                                     <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0" />
                                     <span>
-                                        {`Periode ini bentrok dengan periode terbit ${formatCompactDate(publishSummary.overlap.starts_on)} — ${formatCompactDate(publishSummary.overlap.ends_on)} pada cakupan yang sama. Edit tanggal draf terlebih dahulu.`}
+                                        {`Periode ini bentrok dengan periode terbit ${formatCompactDate(publishSummary.overlap.starts_on)} – ${formatCompactDate(publishSummary.overlap.ends_on)} pada cakupan yang sama. Edit tanggal draf terlebih dahulu.`}
                                     </span>
                                 </div>
                             )}
