@@ -105,8 +105,14 @@ def test_flexible_invoice_period_selector_and_customer_portal_filters(page: Page
 
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto("/portal/invoices")
+    expect(page.locator("#billing-period")).to_have_count(1)
     expect(page.get_by_label("Dari tanggal")).to_be_visible()
     expect(page.get_by_label("Sampai tanggal")).to_be_visible()
+
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.get_by_label("Dari tanggal").fill("01/01/2020")
+    page.get_by_label("Sampai tanggal").fill("31/01/2020")
+    expect(page.locator("div.md\\:hidden").get_by_text("Tidak ada invoice untuk periode ini.")).to_be_visible()
     assert not errors, f"Unexpected browser errors: {errors}"
 
 

@@ -501,6 +501,14 @@ class SupplyOrderController extends Controller
                 $miParams['billing_period'] = $miPeriod;
                 $origin['mi_period'] = $miPeriod;
             }
+            $miPeriodStart = trim((string) $request->query('mi_period_start', ''));
+            $miPeriodEnd = trim((string) $request->query('mi_period_end', ''));
+            if ($this->isIsoDate($miPeriodStart) && $this->isIsoDate($miPeriodEnd) && $miPeriodStart <= $miPeriodEnd) {
+                $miParams['period_start'] = $miPeriodStart;
+                $miParams['period_end'] = $miPeriodEnd;
+                $origin['mi_period_start'] = $miPeriodStart;
+                $origin['mi_period_end'] = $miPeriodEnd;
+            }
             $miStatus = trim((string) $request->query('mi_status', ''));
             if (in_array($miStatus, ['draft', 'issued', 'sent', 'paid', 'overdue', 'awaiting_verification'], true)) {
                 $miParams['status'] = $miStatus;

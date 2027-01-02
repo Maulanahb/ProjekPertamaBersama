@@ -233,6 +233,10 @@ function InvoiceOrders({
         });
         if (returnQuery.customer_id) params.set('mi_customer_id', String(returnQuery.customer_id));
         if (returnQuery.billing_period) params.set('mi_period', String(returnQuery.billing_period));
+        if (returnQuery.period_start && returnQuery.period_end) {
+            params.set('mi_period_start', String(returnQuery.period_start));
+            params.set('mi_period_end', String(returnQuery.period_end));
+        }
         if (returnQuery.status) params.set('mi_status', String(returnQuery.status));
         const sep = orderUrl.includes('?') ? '&' : '?';
         return `${orderUrl}${sep}${params.toString()}`;

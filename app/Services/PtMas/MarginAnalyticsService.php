@@ -1058,7 +1058,7 @@ class MarginAnalyticsService
         return [
             'customer_id' => $customerId,
             'customer_name' => $customerName,
-            'city' => $customerCity,
+            'city' => $customerCity ?? '-',
             'order_ids' => [],
             'revenue' => 0.0,
             'invoice_adjustment' => 0.0,
@@ -1359,7 +1359,7 @@ class MarginAnalyticsService
             }
 
             $customerId = (int) $matchedInv->customer_id;
-            $hospitals[$customerId] ??= $this->emptyHospital($customerId, $matchedInv->customer_name ?? '-', $matchedInv->customer_city);
+            $hospitals[$customerId] ??= $this->emptyHospital($customerId, $matchedInv->customer_name ?? '-', $matchedInv->customer_city ?? '-');
             $totalInvoiceAdjustment += $adj;
             $hospitals[$customerId]['invoice_adjustment'] += $adj;
             $correctionEntries = collect(is_array($matchedInv->audit_trail) ? $matchedInv->audit_trail : [])

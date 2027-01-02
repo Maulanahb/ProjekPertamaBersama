@@ -419,6 +419,7 @@ class GeminiOrderParser
         }
 
         $sourceLines = preg_split('/\R/u', (string) $sourceText) ?: [];
+        $localTextParser = new LocalTextOrderParser;
         $warnings = [];
         $items = [];
         foreach ($decoded['items'] as $row) {
@@ -438,18 +439,9 @@ class GeminiOrderParser
             $rawUnit = trim((string) ($row['unit'] ?? ''));
             $unit = $rawUnit === '' ? '' : UnitNormalizer::normalize($rawUnit);
             $notes = trim((string) ($row['notes'] ?? ''));
-            $nominal = null;
-            if ($name !== '') {
-                // Consume each source line once when a PO repeats a name with different quantities.
-                $pattern = '/^\s*(?:[-*•]+\s+|\d+[.)]\s+)?('.preg_quote($name, '/').'\s*[:=]?\s*-?\s*(?:rp|rupiah|\d).*?)\s*(?:\([^)]*\))?$/iu';
-                foreach ($sourceLines as $index => $line) {
-                    if (preg_match($pattern, $line, $match)) {
-                        $nominal = LocalTextOrderParser::rupiahOrder($match[1]);
-                        unset($sourceLines[$index]);
-                        break;
-                    }
-                }
-            }
+            $nominal = $name !== ''
+                ? $this->matchNominalSourceLine($sourceLines, $localTextParser, $name, $qty, $unit, $poPrice, $notes)
+                : null;
             if ($nominal !== null) {
                 $warnings[] = $nominal['warning'];
                 if (! str_contains($notes, 'Pesanan nominal')) {
@@ -506,5 +498,102 @@ class GeminiOrderParser
             'parser_engine' => $parserEngine,
             'warnings' => $warnings,
         ];
+    }
+
+    /**
+     * Cocokkan baris sumber teks untuk item AI saat nama barang muncul berulang
+     * (mis. baris kuantitas biasa berdampingan dengan baris nominal rupiah).
+     *
+     * @param  array<int, string>  $sourceLines
+     * @return array{name: string, note: string, warning: string}|null
+     */
+    private function matchNominalSourceLine(
+        array &$sourceLines,
+        LocalTextOrderParser $localTextParser,
+        string $name,
+        float $qty,
+        string $unit,
+        ?float $poPrice,
+        string $notes,
+    ): ?array {
+        $pattern = '/^\s*(?:[-*•]+\s+|\d+[.)]\s+)?('.preg_quote($name, '/').'\s*[:=]?\s*-?\s*(?:rp|rupiah|\d).*?)\s*(?:\([^)]*\))?$/iu';
+        $firstRegularIndex = null;
+        $firstNominalIndex = null;
+        $firstNominal = null;
+        $matchedRegularIndex = null;
+
+        foreach ($sourceLines as $index => $line) {
+            if (! preg_match($pattern, $line, $match)) {
+                continue;
+            }
+
+            $candidateNominal = LocalTextOrderParser::rupiahOrder($match[1]);
+            if ($candidateNominal !== null) {
+                if ($firstNominalIndex === null) {
+                    $firstNominalIndex = $index;
+                    $firstNominal = $candidateNominal;
+                }
+
+                continue;
+            }
+
+            if ($firstRegularIndex === null) {
+                $firstRegularIndex = $index;
+            }
+
+            if ($matchedRegularIndex === null && $this->regularSourceLineMatchesRow($localTextParser, $line, $qty, $unit, $poPrice, $notes)) {
+                $matchedRegularIndex = $index;
+            }
+        }
+
+        if ($matchedRegularIndex !== null) {
+            unset($sourceLines[$matchedRegularIndex]);
+
+            return null;
+        }
+
+        if ($firstNominalIndex !== null) {
+            unset($sourceLines[$firstNominalIndex]);
+
+            return $firstNominal;
+        }
+
+        if ($firstRegularIndex !== null) {
+            unset($sourceLines[$firstRegularIndex]);
+        }
+
+        return null;
+    }
+
+    private function regularSourceLineMatchesRow(
+        LocalTextOrderParser $localTextParser,
+        string $line,
+        float $qty,
+        string $unit,
+        ?float $poPrice,
+        string $notes,
+    ): bool {
+        if ($qty <= 0 || str_contains(strtolower($notes), 'pesanan nominal')) {
+            return false;
+        }
+
+        $parsed = $localTextParser->parse($line)['items'][0] ?? null;
+        if (! is_array($parsed)) {
+            return false;
+        }
+
+        if (abs((float) $parsed['quantity'] - $qty) > 0.001) {
+            return false;
+        }
+
+        if ($parsed['unit'] !== '' && $unit !== '' && $parsed['unit'] !== $unit) {
+            return false;
+        }
+
+        if ($parsed['po_unit_price'] !== null && ($poPrice === null || abs((float) $parsed['po_unit_price'] - $poPrice) > 0.01)) {
+            return false;
+        }
+
+        return true;
     }
 }

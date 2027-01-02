@@ -197,6 +197,10 @@ function buildSupplyOrderFromInvoiceListHref(
     const params = new URLSearchParams({ from: 'monthly-invoices' });
     if (filters.customer_id) params.set('mi_customer_id', filters.customer_id);
     if (filters.billing_period) params.set('mi_period', filters.billing_period);
+    if (filters.is_custom_period && filters.period_start && filters.period_end) {
+        params.set('mi_period_start', filters.period_start);
+        params.set('mi_period_end', filters.period_end);
+    }
     if (filters.status) params.set('mi_status', filters.status);
     const sep = orderUrl.includes('?') ? '&' : '?';
     return `${orderUrl}${sep}${params.toString()}`;

@@ -924,4 +924,61 @@ class PtMasOrderParserAndMatcherTest extends TestCase
         $this->assertStringContainsString('nominal rupiah', $warnings);
         $this->assertStringContainsString('satuan-X', $warnings);
     }
+
+    public function test_gemini_does_not_let_earlier_quantity_line_consume_later_rupiah_line(): void
+    {
+        Http::preventStrayRequests();
+        config()->set('services.ai.provider', 'gemini');
+        config()->set('services.gemini.api_key', 'fake-gemini-key');
+        config()->set('services.gemini.model', 'gemini-2.5-flash');
+
+        Http::fake([
+            'generativelanguage.googleapis.com/*' => Http::response([
+                'candidates' => [[
+                    'content' => [
+                        'parts' => [[
+                            'text' => json_encode([
+                                'external_po_number' => null,
+                                'items' => [
+                                    ['raw_name' => 'wortel', 'quantity' => 10000, 'unit' => 'kg'],
+                                    ['raw_name' => 'wortel', 'quantity' => 2, 'unit' => 'kg'],
+                                ],
+                            ]),
+                        ]],
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $parser = app(GeminiOrderParser::class);
+        $result = $parser->parse('text', null, "- Wortel 2 kg\n- Wortel Rp10.000", null);
+
+        $this->assertNotNull($result);
+        $this->assertCount(2, $result['items']);
+        $this->assertSame(0.0, $result['items'][0]['quantity']);
+        $this->assertSame('', $result['items'][0]['unit']);
+        $this->assertStringContainsString('Pesanan nominal Rp10.000', (string) $result['items'][0]['notes']);
+        $this->assertSame(2.0, $result['items'][1]['quantity']);
+        $this->assertSame('kg', $result['items'][1]['unit']);
+        $this->assertStringContainsString('nominal rupiah', implode(' | ', $result['warnings']));
+    }
+
+    public function test_rupiah_order_normalizes_thousands_separator_before_ribu_suffix(): void
+    {
+        $large = LocalTextOrderParser::rupiahOrder('Telur 10.000 ribu');
+        $this->assertNotNull($large);
+        $this->assertStringContainsString('Rp10.000.000', $large['note']);
+
+        $millions = LocalTextOrderParser::rupiahOrder('Telur 1.500rb');
+        $this->assertNotNull($millions);
+        $this->assertStringContainsString('Rp1.500.000', $millions['note']);
+
+        $decimalDot = LocalTextOrderParser::rupiahOrder('Telur 1.5rb');
+        $this->assertNotNull($decimalDot);
+        $this->assertStringContainsString('Rp1.500', $decimalDot['note']);
+
+        $decimalComma = LocalTextOrderParser::rupiahOrder('Telur 1,5 ribu');
+        $this->assertNotNull($decimalComma);
+        $this->assertStringContainsString('Rp1.500', $decimalComma['note']);
+    }
 }

@@ -235,7 +235,7 @@ class FlexibleInvoicePeriodTest extends TestCase
 
     public function test_cross_month_invoice_adjustment_is_preserved_in_margin_report_without_first_month_deliveries(): void
     {
-        $customer = Customer::factory()->create(['is_active' => true]);
+        $customer = Customer::factory()->create(['is_active' => true, 'city' => null]);
         $owner = User::factory()->superAdmin()->create();
         $decemberOrder = $this->deliveredOrder($customer, '2026-12-05', '2026-12-05 08:00:00');
         $service = app(MonthlyInvoiceService::class);
@@ -248,8 +248,39 @@ class FlexibleInvoicePeriodTest extends TestCase
 
         $novReport = app(MarginAnalyticsService::class)->summary('2026-11');
         $this->assertSame(-15000.0, (float) $novReport['summary']['invoice_adjustment']);
+        $this->assertSame('-', $novReport['ownerReport']['by_hospital'][0]['city']);
         $decReport = app(MarginAnalyticsService::class)->summary('2026-12');
         $this->assertSame(0.0, (float) $decReport['summary']['invoice_adjustment']);
+    }
+
+    public function test_supply_order_back_context_preserves_custom_invoice_date_range(): void
+    {
+        $customer = Customer::factory()->create(['is_active' => true]);
+        $admin = User::factory()->admin()->create();
+        $order = $this->deliveredOrder($customer, '2026-12-05', '2026-12-05 08:00:00');
+
+        $this->actingAs($admin)
+            ->get(route('supply-orders.show', [
+                'supplyOrder' => $order->id,
+                'from' => 'monthly-invoices',
+                'mi_customer_id' => $customer->id,
+                'mi_period' => '2026-11',
+                'mi_period_start' => '2026-11-20',
+                'mi_period_end' => '2026-12-19',
+                'mi_status' => 'draft',
+            ]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('backUrl', route('monthly-invoices.index', [
+                    'customer_id' => $customer->id,
+                    'billing_period' => '2026-11',
+                    'period_start' => '2026-11-20',
+                    'period_end' => '2026-12-19',
+                    'status' => 'draft',
+                ]))
+                ->where('originQuery.mi_period_start', '2026-11-20')
+                ->where('originQuery.mi_period_end', '2026-12-19')
+            );
     }
 
     private function deliveredOrder(Customer $customer, string $scheduled, ?string $actual = null): SupplyOrder

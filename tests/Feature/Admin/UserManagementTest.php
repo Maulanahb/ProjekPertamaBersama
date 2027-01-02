@@ -6,8 +6,12 @@ use App\Enums\UserRole;
 use App\Enums\UserStatus;
 use App\Models\Customer;
 use App\Models\User;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -312,5 +316,74 @@ class UserManagementTest extends TestCase
             ->assertForbidden();
 
         $this->assertSame('google-uid-456', $targetUser->fresh()->google_id);
+    }
+
+    public function test_concurrent_archive_before_row_lock_blocks_update_and_toggle_status(): void
+    {
+        $owner = User::factory()->superAdmin()->create();
+        $targetForUpdate = User::factory()->gudang()->create(['name' => 'Nama Awal']);
+
+        $archivedOnce = false;
+        Event::listen(TransactionBeginning::class, function () use (&$archivedOnce, $targetForUpdate): void {
+            if ($archivedOnce) {
+                return;
+            }
+            $archivedOnce = true;
+            DB::table('users')
+                ->where('id', $targetForUpdate->id)
+                ->update(['deleted_at' => now()]);
+        });
+
+        $this->actingAs($owner)
+            ->put(route('admin.users.update', $targetForUpdate), [
+                'name' => 'Nama Diubah Saat Arsip',
+                'email' => $targetForUpdate->email,
+                'role' => UserRole::Gudang->value,
+                'status' => UserStatus::Aktif->value,
+            ])
+            ->assertForbidden();
+
+        $this->assertSame('Nama Awal', User::withTrashed()->findOrFail($targetForUpdate->id)->name);
+
+        $targetForToggle = User::factory()->gudang()->create(['status' => UserStatus::Aktif]);
+        $toggledArchiveOnce = false;
+        Event::listen(TransactionBeginning::class, function () use (&$toggledArchiveOnce, $targetForToggle): void {
+            if ($toggledArchiveOnce) {
+                return;
+            }
+            $toggledArchiveOnce = true;
+            DB::table('users')
+                ->where('id', $targetForToggle->id)
+                ->update(['deleted_at' => now()]);
+        });
+
+        $this->actingAs($owner)
+            ->patch(route('admin.users.toggle-status', $targetForToggle))
+            ->assertForbidden();
+
+        $this->assertSame(UserStatus::Aktif, User::withTrashed()->findOrFail($targetForToggle->id)->status);
+    }
+
+    public function test_toggle_status_locks_target_and_active_super_admins_in_single_ordered_query(): void
+    {
+        $ownerA = User::factory()->superAdmin()->create();
+        $ownerB = User::factory()->superAdmin()->create();
+
+        $userSelectQueries = [];
+        DB::listen(function (QueryExecuted $query) use (&$userSelectQueries): void {
+            $sql = strtolower($query->sql);
+            if (str_contains($sql, 'from "users"') && str_contains($sql, 'order by "id" asc')) {
+                $userSelectQueries[] = $sql;
+            }
+        });
+
+        $this->actingAs($ownerA)
+            ->patch(route('admin.users.toggle-status', $ownerB))
+            ->assertRedirect(route('admin.users.index', ['status' => UserStatus::TidakAktif->value]));
+
+        $this->assertCount(1, $userSelectQueries);
+        $this->assertStringContainsString('"users"."id" = ?', $userSelectQueries[0]);
+        $this->assertStringContainsString('"role" = ?', $userSelectQueries[0]);
+        $this->assertSame(UserStatus::TidakAktif, $ownerB->fresh()->status);
     }
 }

@@ -125,11 +125,6 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                 }
             />
 
-            <div className="mb-4 flex flex-wrap items-center gap-3">
-                <label htmlFor="billing-period">Bulan tagihan</label>
-                <MonthInput id="billing-period" value={month} onChange={setMonth} />
-                <Button variant="outline" onClick={() => setMonth('')}>Semua bulan</Button>
-            </div>
             <dl className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Card padding={false} className="p-4">
                     <dt className="text-xs font-semibold uppercase tracking-wider text-muted">Belum Lunas</dt>
@@ -191,7 +186,9 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                 <div className="divide-y divide-line md:hidden">
                     {published.length === 0 ? (
                         <div className="px-4 py-8 text-center text-sm text-muted">
-                            <p className="font-medium text-ink">Belum ada invoice bulanan yang diterbitkan.</p>
+                            <p className="font-medium text-ink">
+                                {hasFilter ? 'Tidak ada invoice untuk periode ini.' : 'Belum ada invoice bulanan yang diterbitkan.'}
+                            </p>
                             <p className="mt-1 text-xs text-muted">
                                 Invoice diterbitkan oleh {company} setelah nota pengiriman terealisasi direkap pada akhir periode.{' '}
                                 <AppLink href="/portal/orders" routeName="portal.orders.index" className="font-semibold text-primary underline">
@@ -208,7 +205,7 @@ export default function CustomerPortalInvoicesIndex({ customerName, invoices, pa
                                         <div className="min-w-0">
                                             <p className="font-mono font-bold text-ink">{inv.invoice_number}</p>
                                             <p className="text-muted tabular-nums">
-                                                {`${formatPeriodMonth(inv.billing_period)} · ${inv.nota_count} nota · TOP ${inv.payment_term_days} hari`}
+                                                {`${inv.period_label || formatPeriodMonth(inv.billing_period)} · ${inv.nota_count} nota · TOP ${inv.payment_term_days} hari`}
                                             </p>
                                             <p className="text-muted tabular-nums">{`Jatuh tempo ${formatCompactDate(inv.due_date)}`}</p>
                                         </div>

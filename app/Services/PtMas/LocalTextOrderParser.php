@@ -221,7 +221,7 @@ class LocalTextOrderParser
     /** @return array{name: string, note: string, warning: string}|null */
     public static function rupiahOrder(string $line): ?array
     {
-        if (! preg_match('/^(.+?)\s*[:=]?\s*(-)?\s*(?:(?:rp\.?|rupiah)\s*(-)?\s*(\d+(?:[.,]\d+)*)(?:\s*(ribu|rb|k))?|(\d+(?:[.,]\d+)?)\s*(ribu|rb|k))$/iu', $line, $match)) {
+        if (! preg_match('/^(.+?)\s*[:=]?\s*(-)?\s*(?:(?:rp\.?|rupiah)\s*(-)?\s*(\d+(?:[.,]\d+)*)(?:\s*(ribu|rb|k))?|(\d+(?:[.,]\d+)*)\s*(ribu|rb|k))$/iu', $line, $match)) {
             return null;
         }
 
@@ -232,7 +232,7 @@ class LocalTextOrderParser
 
         $number = $match[4] !== '' ? $match[4] : $match[6];
         $thousands = ! empty($match[5]) || ! empty($match[7]);
-        if (! $thousands && preg_match('/^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/', $number)) {
+        if (preg_match('/^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/', $number)) {
             $number = str_replace('.', '', $number);
         }
         $number = str_replace(',', '.', $number);

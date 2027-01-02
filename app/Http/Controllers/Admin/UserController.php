@@ -219,9 +219,8 @@ class UserController extends Controller
         }
 
         $lockError = DB::transaction(function () use ($user, $payload): ?string {
-            $otherActiveOwners = $this->lockOtherActiveAdminCount($user);
-            /** @var User $locked */
-            $locked = User::withTrashed()->lockForUpdate()->findOrFail($user->id);
+            ['locked' => $locked, 'otherActiveOwners' => $otherActiveOwners] = $this->lockTargetAndActiveSuperAdmins($user);
+            $this->abortIfArchived($locked);
 
             $wouldLoseSuperAdmin = $locked->isSuperAdmin()
                 && $locked->isActive()
@@ -268,8 +267,12 @@ class UserController extends Controller
         }
 
         DB::transaction(function () use ($user): void {
-            $user->update(['google_id' => null, 'avatar' => null]);
-            $this->revocation->revokeAll($user);
+            /** @var User $locked */
+            $locked = User::withTrashed()->lockForUpdate()->findOrFail($user->id);
+            $this->abortIfArchived($locked);
+
+            $locked->update(['google_id' => null, 'avatar' => null]);
+            $this->revocation->revokeAll($locked);
         });
 
         return redirect()
@@ -292,9 +295,8 @@ class UserController extends Controller
         }
 
         $result = DB::transaction(function () use ($user): array {
-            $otherActiveOwners = $this->lockOtherActiveAdminCount($user);
-            /** @var User $locked */
-            $locked = User::withTrashed()->lockForUpdate()->findOrFail($user->id);
+            ['locked' => $locked, 'otherActiveOwners' => $otherActiveOwners] = $this->lockTargetAndActiveSuperAdmins($user);
+            $this->abortIfArchived($locked);
             $newStatus = $locked->isActive() ? UserStatus::TidakAktif : UserStatus::Aktif;
 
             if ($newStatus === UserStatus::TidakAktif && $locked->isSuperAdmin() && $otherActiveOwners === 0) {
@@ -354,9 +356,8 @@ class UserController extends Controller
         $reason = trim((string) ($validated['archive_reason'] ?? ''));
 
         $lockError = DB::transaction(function () use ($user, $request, $reason): ?string {
-            $otherActiveOwners = $this->lockOtherActiveAdminCount($user);
-            /** @var User $locked */
-            $locked = User::withTrashed()->lockForUpdate()->findOrFail($user->id);
+            ['locked' => $locked, 'otherActiveOwners' => $otherActiveOwners] = $this->lockTargetAndActiveSuperAdmins($user);
+            $this->abortIfArchived($locked);
 
             if ($locked->isActive()) {
                 return 'Akun aktif tidak dapat langsung diarsipkan. Nonaktifkan akun terlebih dahulu sebelum mengarsipkan.';
@@ -483,8 +484,12 @@ class UserController extends Controller
         $plainPassword = $isAuto ? $this->generateTemporaryPassword() : (string) $request->validated('password');
 
         DB::transaction(function () use ($user, $plainPassword): void {
-            $user->update(['password' => Hash::make($plainPassword)]);
-            $this->revocation->revokeAll($user);
+            /** @var User $locked */
+            $locked = User::withTrashed()->lockForUpdate()->findOrFail($user->id);
+            $this->abortIfArchived($locked);
+
+            $locked->update(['password' => Hash::make($plainPassword)]);
+            $this->revocation->revokeAll($locked);
         });
 
         $redirect = redirect()
@@ -511,18 +516,41 @@ class UserController extends Controller
     }
 
     /**
-     * Kunci baris Super Admin aktif selain target di dalam transaksi aktif untuk mencegah race condition penghapusan pemilik terakhir.
+     * Kunci akun target bersama seluruh Super Admin aktif dalam satu urutan ID konsisten
+     * untuk mencegah deadlock maupun race condition penghapusan pemilik terakhir.
+     *
+     * @return array{locked: User, otherActiveOwners: int}
      */
-    private function lockOtherActiveAdminCount(User $targetUser): int
+    private function lockTargetAndActiveSuperAdmins(User $targetUser): array
     {
-        return User::notArchived()
-            ->where('role', UserRole::SuperAdmin)
-            ->where('status', UserStatus::Aktif)
-            ->where('id', '!=', $targetUser->id)
+        $lockedUsers = User::withTrashed()
+            ->where(function (Builder $query) use ($targetUser): void {
+                $query->whereKey($targetUser->id)
+                    ->orWhere(function (Builder $activeOwner): void {
+                        $activeOwner->notArchived()
+                            ->where('role', UserRole::SuperAdmin)
+                            ->where('status', UserStatus::Aktif);
+                    });
+            })
             ->orderBy('id')
             ->lockForUpdate()
-            ->get(['id'])
+            ->get();
+
+        /** @var User $locked */
+        $locked = $lockedUsers->firstWhere('id', $targetUser->id)
+            ?? User::withTrashed()->lockForUpdate()->findOrFail($targetUser->id);
+
+        $otherActiveOwners = $lockedUsers
+            ->filter(static fn (User $candidate): bool => $candidate->id !== $targetUser->id
+                && ! $candidate->isArchived()
+                && $candidate->isSuperAdmin()
+                && $candidate->isActive())
             ->count();
+
+        return [
+            'locked' => $locked,
+            'otherActiveOwners' => $otherActiveOwners,
+        ];
     }
 
     /**
