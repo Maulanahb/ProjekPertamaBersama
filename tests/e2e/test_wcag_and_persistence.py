@@ -626,7 +626,7 @@ def test_wcag14_date_month_invoice_legend_and_import_preview_privacy(page: Page,
     expect(price_input).to_have_value("90.000")
     price_input.focus()
     price_input.press("End")
-    price_input.insert_text("0")
+    page.keyboard.insert_text("0")
     expect(price_input).to_have_value("900.000")
     price_input.fill("90000,")
     price_input.blur()
